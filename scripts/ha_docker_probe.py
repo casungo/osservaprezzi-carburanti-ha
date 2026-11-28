@@ -40,7 +40,7 @@ LIVED_HISTORY_DAYS = 14
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Start the probe after Home Assistant has loaded all integrations."""
     settings = config.get(PROBE_DOMAIN, {})
-    hass.async_create_task(_run_probe(hass, settings), name="ha_docker_state_probe")
+    hass.async_create_background_task(_run_probe(hass, settings), name="ha_docker_state_probe")
     return True
 
 

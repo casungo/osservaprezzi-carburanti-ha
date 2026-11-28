@@ -69,7 +69,7 @@ async def _run_probe(hass: HomeAssistant, settings: dict[str, Any]) -> None:
 
 async def _wait_for_started(hass: HomeAssistant) -> None:
     """Wait until Home Assistant has finished its startup sequence."""
-    if str(getattr(hass, "state", "")).lower().endswith("running"):
+    if str(getattr(hass, "state", "")).lower().split(".")[-1] == "running":
         return
     started = asyncio.Event()
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda _event: started.set())

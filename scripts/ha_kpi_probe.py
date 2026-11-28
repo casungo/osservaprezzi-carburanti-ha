@@ -165,6 +165,8 @@ def _coordinators(hass: HomeAssistant) -> list[Any]:
         runtime = getattr(entry, "runtime_data", None)
         if runtime is not None and hasattr(runtime, "stations"):
             coordinators.extend(station.coordinator for station in runtime.stations.values())
+        elif runtime is not None and hasattr(runtime, "coordinator"):
+            coordinators.append(runtime.coordinator)
         else:
             data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
             if isinstance(data, dict) and "coordinator" in data:
@@ -198,6 +200,8 @@ async def _ready(hass: HomeAssistant, station_count: int) -> None:
                     tasks.extend(
                         station.initial_refresh_task for station in runtime.stations.values()
                     )
+                elif runtime is not None and hasattr(runtime, "initial_refresh_task"):
+                    tasks.append(runtime.initial_refresh_task)
             pending = [task for task in tasks if isinstance(task, asyncio.Task) and not task.done()]
             if pending:
                 await asyncio.wait_for(asyncio.gather(*pending), timeout=120)

@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-11-28
+
+General availability release promoting all changes validated across `v2.8.0-beta.1` through
+`v2.8.0-beta.4` after a 7-day zero-error soak period.
+
+### Highlights since `v2.7.0`
+
+- **Minimum Home Assistant version:** Requires Home Assistant `2026.3.0` or newer (Python 3.14).
+- **Interactive Map Picker, Zone Discovery & Reconfigure:** Search stations with Home Assistant's
+  `LocationSelector` map picker or near any configured Zone, including during station
+  reconfiguration.
+- **30-Day Rolling Price History & Trends:** Track up to 30 calendar days of daily prices per fuel
+  with `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, and `is_30d_low` attributes.
+- **Fuel & Service-Mode Filtering:** Limit created fuel sensors per station via `tracked_fuels` and
+  `tracked_service_modes` options.
+- **Price-Change Events & Blueprints:** Emit `osservaprezzi_carburanti_price_changed` events and
+  include two ready-to-use automation blueprints (`fuel_price_drop_alert.yaml` and
+  `cheapest_station_digest.yaml`).
+- **Enhanced Services:** Ranked `compare_stations` with filters, distance sorting, and refuel cost
+  calculator; nearby `search_registry`; `device_id`/`entity_id` selectors on `refresh_prices`;
+  entry-independent cache services.
+- **Guided Repairs & Real-Time Staleness:** Fixable repair flow for `404` stations, stale CSV
+  warning repair, opening-hours `self_service_available`/`servito_available` flags, and real-time
+  `price_is_stale` timer.
+- **Typed `entry.runtime_data` & Memory Optimizations:** Migrated runtime state to
+  `entry.runtime_data`, added idle full-registry RAM eviction, and direct `StationRecord` parsing.
+
 ## [2.8.0-beta.4] - 2026-11-22
 
 ### Changed

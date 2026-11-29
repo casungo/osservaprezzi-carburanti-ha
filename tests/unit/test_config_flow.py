@@ -1140,7 +1140,7 @@ def _make_station_flow(monkeypatch):
     station = MagicMock(
         subentry_id="sub", unique_id="123", subentry_type="station", data={CONF_STATION_ID: "123"}
     )
-    entry = MagicMock(subentries={"sub": station}, runtime_data=None)
+    entry = MagicMock(subentries={"sub": station}, options={}, runtime_data=None)
     flow.hass = MagicMock()
     flow._get_entry = MagicMock(return_value=entry)
     flow._get_reconfigure_subentry = MagicMock(return_value=station)
@@ -1212,7 +1212,8 @@ def test_station_subentry_reconfigure(monkeypatch):
         CONF_CRON_EXPRESSION: "invalid_cron_expression"
     }
     result = asyncio.run(flow.async_step_custom_cron({CONF_CRON_EXPRESSION: " 0 6 * * * "}))
-    assert result["data_updates"] == {
+    assert result["data"] == {
+        CONF_STATION_ID: "123",
         CONF_CRON_EXPRESSION: "0 6 * * *",
         CONF_PRICE_STALE_HOURS: 48,
         CONF_TRACKED_FUELS: ["HVO"],
@@ -1240,7 +1241,60 @@ def test_station_settings_save_preset(monkeypatch, schedule, cron):
             }
         )
     )
-    assert result["data_updates"][CONF_CRON_EXPRESSION] == cron
+    expected = {CONF_STATION_ID: "123"}
+    if schedule != "daily":
+        expected[CONF_CRON_EXPRESSION] = cron
+    assert result["data"] == expected
+
+
+@pytest.mark.parametrize("stale_hours", [48, 72])
+def test_station_settings_store_only_hub_overrides(monkeypatch, stale_hours):
+    flow, entry, station = _make_station_flow(monkeypatch)
+    entry.options = {
+        CONF_CRON_EXPRESSION: "0 6 * * *",
+        CONF_PRICE_STALE_HOURS: 48,
+        CONF_TRACKED_FUELS: ["Benzina"],
+        CONF_TRACKED_SERVICE_MODES: ["self"],
+    }
+    required = MagicMock()
+    optional = MagicMock()
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.config_flow.vol",
+        MagicMock(Required=required, Optional=optional),
+    )
+    next_run = MagicMock(return_value=datetime(2026, 10, 19, 6, tzinfo=UTC))
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.config_flow.get_next_run_time", next_run
+    )
+    settings_form = asyncio.run(flow.async_step_station_settings())
+    assert settings_form["description_placeholders"] == {"next_run": "2026-10-19 06:00 UTC"}
+    next_run.assert_called_once_with("0 6 * * *")
+    next_run.reset_mock()
+    required.assert_any_call(CONF_REFRESH_SCHEDULE, default="custom")
+    required.assert_any_call(CONF_PRICE_STALE_HOURS, default="48")
+    optional.assert_any_call(CONF_TRACKED_FUELS, default=["Benzina"])
+    optional.assert_any_call(CONF_TRACKED_SERVICE_MODES, default=["self"])
+
+    station.data.update({CONF_PRICE_STALE_HOURS: 24, "metadata": "preserved"})
+    form = asyncio.run(
+        flow.async_step_station_settings(
+            {
+                CONF_REFRESH_SCHEDULE: "custom",
+                CONF_PRICE_STALE_HOURS: str(stale_hours),
+                CONF_TRACKED_FUELS: ["Benzina"],
+                CONF_TRACKED_SERVICE_MODES: ["self"],
+            }
+        )
+    )
+    assert form["step_id"] == "custom_cron"
+    assert form["description_placeholders"] == {"next_run": "2026-10-19 06:00 UTC"}
+    next_run.assert_called_once_with("0 6 * * *")
+    required.assert_called_with(CONF_CRON_EXPRESSION, default="0 6 * * *")
+    result = asyncio.run(flow.async_step_custom_cron({CONF_CRON_EXPRESSION: "0 6 * * *"}))
+    expected = {CONF_STATION_ID: "123", "metadata": "preserved"}
+    if stale_hours == 72:
+        expected[CONF_PRICE_STALE_HOURS] = 72
+    assert result["data"] == expected
 
 
 @pytest.mark.parametrize("data", [None, {"fuels": {"hvo_servito": {}, "hvo_self": {}}}])

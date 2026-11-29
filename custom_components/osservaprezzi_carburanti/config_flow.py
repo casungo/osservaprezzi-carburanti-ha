@@ -882,7 +882,8 @@ class StationSubentryFlow(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """Choose a refresh schedule and which prices to track."""
-        current = self._get_reconfigure_subentry().data
+        hub_options = self._get_entry().options
+        current = {**hub_options, **self._get_reconfigure_subentry().data}
         current_cron = current.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
         current_schedule = next(
             (key for key, cron in REFRESH_SCHEDULES.items() if cron == current_cron), "custom"
@@ -960,7 +961,8 @@ class StationSubentryFlow(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """Validate a custom schedule before saving the station settings."""
-        current = self._get_reconfigure_subentry().data
+        hub_options = self._get_entry().options
+        current = {**hub_options, **self._get_reconfigure_subentry().data}
         current_cron = current.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -979,11 +981,24 @@ class StationSubentryFlow(
         )
 
     def _save_schedule(self, cron: str) -> SubentryFlowResult:
-        return self.async_update_reload_and_abort(
-            self._get_entry(),
-            self._get_reconfigure_subentry(),
-            data_updates={**self._station_settings, CONF_CRON_EXPRESSION: cron},
+        entry = self._get_entry()
+        subentry = self._get_reconfigure_subentry()
+        defaults = {
+            CONF_CRON_EXPRESSION: DEFAULT_CRON_EXPRESSION,
+            CONF_PRICE_STALE_HOURS: DEFAULT_PRICE_STALE_HOURS,
+            CONF_TRACKED_FUELS: [],
+            CONF_TRACKED_SERVICE_MODES: [],
+        }
+        settings = {**self._station_settings, CONF_CRON_EXPRESSION: cron}
+        data = {key: value for key, value in subentry.data.items() if key not in defaults}
+        data.update(
+            {
+                key: value
+                for key, value in settings.items()
+                if value != entry.options.get(key, defaults[key])
+            }
         )
+        return self.async_update_reload_and_abort(entry, subentry, data=data)
 
     def _fuel_options(self, tracked_fuels: list[str]) -> list[str]:
         """Combine common fuels, current prices and the saved selection."""

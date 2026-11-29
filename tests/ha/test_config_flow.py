@@ -324,6 +324,74 @@ async def test_custom_cron_validation(hass, monkeypatch) -> None:
     assert subentry.data["tracked_service_modes"] == ["served"]
 
 
+async def test_station_settings_inherit_hub_options(hass, monkeypatch) -> None:
+    """Persist only station overrides and inherit future Hub changes after a reset."""
+    entry = hub("123")
+    entry.add_to_hass(hass)
+    subentry = next(iter(entry.subentries.values()))
+    hub_options = {
+        "cron_expression": "0 7 * * *",
+        "price_stale_hours": 48,
+        "tracked_fuels": ["Benzina"],
+        "tracked_service_modes": ["self"],
+    }
+    hass.config_entries.async_update_entry(entry, options=hub_options)
+    monkeypatch.setattr(hass.config_entries, "async_reload", AsyncMock(return_value=True))
+    with monkeypatch.context() as clock:
+        rome = ZoneInfo("Europe/Rome")
+        clock.setattr(config_flow.dt_util, "DEFAULT_TIME_ZONE", rome)
+        clock.setattr(config_flow.dt_util, "now", lambda: datetime(2026, 10, 19, 6, tzinfo=rome))
+        flows = hass.config_entries.subentries
+
+        async def station_settings():
+            menu = await flows.async_init(
+                (entry.entry_id, "station"),
+                context={"source": "reconfigure", "subentry_id": subentry.subentry_id},
+            )
+            return await flows.async_configure(
+                menu["flow_id"], {"next_step_id": "station_settings"}
+            )
+
+        def defaults(form):
+            return {marker.schema: marker.default() for marker in form["data_schema"].schema}
+
+        async def save_stale_hours(form, hours):
+            fields = defaults(form)
+            fields["price_stale_hours"] = hours
+            cron_form = await flows.async_configure(form["flow_id"], fields)
+            assert cron_form["step_id"] == "custom_cron"
+            assert defaults(cron_form) == {"cron_expression": "0 7 * * *"}
+            assert cron_form["description_placeholders"] == {"next_run": "2026-10-19 07:00 CEST"}
+            result = await flows.async_configure(cron_form["flow_id"], defaults(cron_form))
+            assert result["type"] is FlowResultType.ABORT
+            await hass.async_block_till_done()
+
+        form = await station_settings()
+        assert defaults(form) == {
+            "refresh_schedule": "custom",
+            "price_stale_hours": "48",
+            "tracked_fuels": ["Benzina"],
+            "tracked_service_modes": ["self"],
+        }
+        assert form["description_placeholders"] == {"next_run": "2026-10-19 07:00 CEST"}
+        await save_stale_hours(form, "72")
+        assert subentry.data == {CONF_STATION_ID: "123", "price_stale_hours": 72}
+
+        form = await station_settings()
+        assert defaults(form)["price_stale_hours"] == "72"
+        await save_stale_hours(form, "48")
+        assert subentry.data == {CONF_STATION_ID: "123"}
+
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**hub_options, "cron_expression": "0 */6 * * *", "price_stale_hours": 24},
+        )
+        form = await station_settings()
+        assert defaults(form)["price_stale_hours"] == "24"
+        assert defaults(form)["refresh_schedule"] == "every_six_hours"
+        assert form["description_placeholders"] == {"next_run": "2026-10-19 12:00 CEST"}
+
+
 async def test_docker_probe_accepts_all_configured_search_results(hass, monkeypatch) -> None:
     """Keep the Docker regression compatible with the duplicate-free selectors."""
     from scripts import ha_docker_probe as probe

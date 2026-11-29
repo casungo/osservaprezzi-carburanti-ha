@@ -88,8 +88,13 @@ async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch
         device = devices.async_get_or_create(
             config_entry_id=entry.entry_id, identifiers={(DOMAIN, value)}
         )
+        fuel_suffix = "servito" if value == "123" else "self"
         entity = registry.async_get_or_create(
-            "sensor", DOMAIN, f"{value}_Benzina_self", config_entry=entry, device_id=device.id
+            "sensor",
+            DOMAIN,
+            f"{value}_Benzina_{fuel_suffix}",
+            config_entry=entry,
+            device_id=device.id,
         )
         original.append((device.id, entity.entity_id))
     old_hub_store = Store(hass, 1, f"{DOMAIN}.{entries[0].entry_id}.data")

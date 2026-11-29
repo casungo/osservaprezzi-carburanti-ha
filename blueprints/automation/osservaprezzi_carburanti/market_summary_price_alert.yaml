@@ -1,0 +1,44 @@
+blueprint:
+  name: Market Summary alert
+  description: Notify when a Market Summary price falls below a target.
+  domain: automation
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    summary_sensor:
+      name: Market Summary sensor
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              integration: osservaprezzi_carburanti
+    target_price:
+      name: Target price (€/L or €/kg)
+      selector:
+        number:
+          min: 0.001
+          max: 10
+          step: 0.001
+          mode: box
+    notify_action:
+      name: Notification action
+      description: Use {{ message }} as the notification message.
+      selector:
+        action: {}
+triggers:
+  - trigger: numeric_state
+    entity_id: !input summary_sensor
+    below: !input target_price
+conditions: []
+actions:
+  - variables:
+      message: >-
+        {% set price = trigger.to_state %}
+        {% set attributes = price.attributes %}
+        {% set station_details = [attributes.get('station_name'), attributes.get('brand'), attributes.get('service_mode')] | select | list %}
+        Market Summary price: {{ price.state }}
+        {%- if attributes.get('unit_of_measurement') %} {{ attributes.unit_of_measurement }}{% endif %}
+        {%- if station_details %} ({{ station_details | join(', ') }}){% endif %}.
+  - choose: []
+    default: !input notify_action
+mode: single

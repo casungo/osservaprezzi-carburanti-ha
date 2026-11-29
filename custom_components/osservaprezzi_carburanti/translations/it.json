@@ -199,6 +199,19 @@
     }
   },
   "entity": {
+    "event": {
+      "price_changed": {
+        "name": "Variazione prezzo",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "price_up": "Prezzo aumentato",
+              "price_down": "Prezzo diminuito"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
       "csv_registry_last_update": {
         "name": "Ultimo aggiornamento anagrafica impianti"

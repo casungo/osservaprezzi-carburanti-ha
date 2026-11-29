@@ -46,6 +46,19 @@ class _MockBinarySensorEntity(_MockEntity):
     """Minimal binary sensor entity test double."""
 
 
+class _MockEventEntity(_MockEntity):
+    """Minimal event entity test double."""
+
+    def _trigger_event(self, event_type, event_attributes):
+        """Mock event hook."""
+
+    def async_on_remove(self, unsubscribe):
+        """Mock removal callback registration."""
+
+    def async_write_ha_state(self):
+        """Mock state write."""
+
+
 class _MockCoordinatorEntity(_MockEntity):
     """Minimal coordinator entity test double."""
 
@@ -202,6 +215,7 @@ def _mock_ha_modules():
         "homeassistant.components.repairs",
         "homeassistant.components.sensor",
         "homeassistant.components.button",
+        "homeassistant.components.event",
         "homeassistant.components.binary_sensor",
         "homeassistant.config_entries",
         "homeassistant.core",
@@ -234,6 +248,7 @@ def _mock_ha_modules():
 
     sys.modules["homeassistant.components.repairs"].RepairsFlow = _MockConfigFlow
     sys.modules["homeassistant.components.button"].ButtonEntity = _MockEntity
+    sys.modules["homeassistant.components.event"].EventEntity = _MockEventEntity
     sys.modules[
         "homeassistant.components.sensor"
     ].SensorEntityDescription = _MockSensorEntityDescription
@@ -288,6 +303,7 @@ def _mock_ha_modules():
     sys.modules["homeassistant.const"].Platform = MagicMock(
         SENSOR="sensor",
         BUTTON="button",
+        EVENT="event",
         BINARY_SENSOR="binary_sensor",
     )
     sys.modules["homeassistant.exceptions"].HomeAssistantError = _SentinelHomeAssistantError
@@ -308,6 +324,7 @@ def _mock_ha_modules():
     sys.modules["homeassistant.config_entries"].ConfigFlowResult = dict
     sys.modules["homeassistant.config_entries"].OptionsFlow = _MockOptionsFlow
     sys.modules["homeassistant.config_entries"].SOURCE_IMPORT = "import"
+    sys.modules["homeassistant.core"].Event = object
     sys.modules["homeassistant.core"].callback = lambda f: f
     sys.modules["homeassistant.helpers.selector"].SelectOptionDict = dict
     for name in ("LocationSelector", "EntitySelector", "BooleanSelector"):

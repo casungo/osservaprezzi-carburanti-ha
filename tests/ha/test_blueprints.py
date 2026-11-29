@@ -239,3 +239,38 @@ async def test_price_drop_alert_filters_station_and_service_mode(
         )
         is expected
     )
+
+
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        (
+            {
+                "unit_of_measurement": "€/kg",
+                "station_name": "Station",
+                "brand": "Brand",
+                "service_mode": "self",
+            },
+            "Market Summary price: 1.6 €/kg (Station, Brand, self).",
+        ),
+        ({"unit_of_measurement": "€/L"}, "Market Summary price: 1.6 €/L."),
+        ({"brand": "Brand", "station_name": None}, "Market Summary price: 1.6 (Brand)."),
+        ({}, "Market Summary price: 1.6."),
+    ],
+)
+async def test_market_summary_price_alert(hass, attributes, expected) -> None:
+    from homeassistant.core import State
+
+    path = BLUEPRINT_DIR / "market_summary_price_alert.yaml"
+    blueprint = yaml.load(path.read_text(encoding="utf-8"), Loader=BlueprintLoader)  # noqa: S506
+    assert blueprint["triggers"] == [
+        {
+            "trigger": "numeric_state",
+            "entity_id": InputReference("summary_sensor"),
+            "below": InputReference("target_price"),
+        }
+    ]
+    assert blueprint["actions"][1]["default"] == InputReference("notify_action")
+    message = Template(blueprint["actions"][0]["variables"]["message"], hass)
+    state = State("sensor.market_summary", "1.6", attributes)
+    assert message.async_render({"trigger": {"to_state": state}}) == expected

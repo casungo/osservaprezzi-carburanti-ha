@@ -11,7 +11,7 @@ COMPONENT_ROOT = (
     Path(__file__).resolve().parents[2] / "custom_components" / "osservaprezzi_carburanti"
 )
 CORE_MANAGED_REQUIREMENTS = frozenset({"aiohttp", "cronsim", "homeassistant", "voluptuous"})
-ENTITY_BASES = frozenset({"BinarySensorEntity", "ButtonEntity", "SensorEntity"})
+ENTITY_BASES = frozenset({"BinarySensorEntity", "ButtonEntity", "EventEntity", "SensorEntity"})
 BLOCKING_OS_ATTRS = frozenset(
     {"listdir", "makedirs", "remove", "replace", "scandir", "stat", "unlink", "walk"}
 )
@@ -182,7 +182,7 @@ def test_concrete_entities_set_has_entity_name() -> None:
 
 def test_entity_properties_do_no_io_or_executor_calls() -> None:
     """Entity properties must stay synchronous, cheap, and free of I/O."""
-    for filename in ("entity.py", "sensor.py", "binary_sensor.py", "button.py"):
+    for filename in ("entity.py", "sensor.py", "binary_sensor.py", "button.py", "event.py"):
         path = COMPONENT_ROOT / filename
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for cls in tree.body:

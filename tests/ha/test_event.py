@@ -1,0 +1,68 @@
+"""Home Assistant contracts for station price change events."""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock
+
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from custom_components.osservaprezzi_carburanti.const import DOMAIN, EVENT_PRICE_CHANGED
+from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
+from tests.ha.test_hub import hub
+from tests.ha.test_init import _station_payload
+
+
+async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
+    prices = {"123": 1.7, "456": 1.8}
+
+    def station_payload(hass, station_id):
+        payload = _station_payload(station_id)
+        payload["fuels"][0]["price"] = prices[str(station_id)]
+        payload["fuels"][0]["insertDate"] = dt_util.utcnow().isoformat()
+        return payload
+
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(side_effect=station_payload),
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    listener_count = hass.bus.async_listeners().get(EVENT_PRICE_CHANGED, 0)
+    entry = hub(*prices)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.bus.async_listeners()[EVENT_PRICE_CHANGED] == listener_count + 2
+
+    registry = er.async_get(hass)
+    entities = {}
+    for subentry in entry.subentries.values():
+        station_id = subentry.unique_id
+        entity_id = registry.async_get_entity_id("event", DOMAIN, f"{station_id}_price_changed")
+        assert entity_id is not None
+        assert registry.async_get(entity_id).config_subentry_id == subentry.subentry_id
+        assert hass.states.get(entity_id).attributes["event_types"] == ["price_up", "price_down"]
+        entities[station_id] = entity_id
+
+    other_state = hass.states.get(entities["456"])
+    station = next(item for item in entry.subentries.values() if item.unique_id == "123")
+    coordinator = entry.runtime_data.stations[station.subentry_id].coordinator
+    for old_price, new_price, event_type in ((1.7, 1.6, "price_down"), (1.6, 1.75, "price_up")):
+        previous_state = hass.states.get(entities["123"])
+        prices["123"] = new_price
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+        state = hass.states.get(entities["123"])
+        assert dt_util.parse_datetime(state.state) is not None
+        assert state.state != previous_state.state
+        assert state.attributes["event_type"] == event_type
+        assert state.attributes["subentry_id"] == station.subentry_id
+        assert state.attributes["old_price"] == old_price
+        assert state.attributes["new_price"] == new_price
+        assert hass.states.get(entities["456"]) == other_state
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.bus.async_listeners().get(EVENT_PRICE_CHANGED, 0) == listener_count

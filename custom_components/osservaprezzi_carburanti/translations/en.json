@@ -199,6 +199,19 @@
     }
   },
   "entity": {
+    "event": {
+      "price_changed": {
+        "name": "Price change",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "price_up": "Price increased",
+              "price_down": "Price decreased"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
       "csv_registry_last_update": {
         "name": "Station registry last update"

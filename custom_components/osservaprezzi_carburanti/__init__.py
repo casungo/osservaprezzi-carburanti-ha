@@ -43,7 +43,12 @@ from .runtime import OsservaprezziConfigEntry, OsservaprezziRuntimeData, Station
 from .services import async_register_services as _async_register_services
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
+PLATFORMS: list[Platform] = [
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.EVENT,
+]
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
 _CSV_MANAGER = CSV_MANAGER_DATA_KEY

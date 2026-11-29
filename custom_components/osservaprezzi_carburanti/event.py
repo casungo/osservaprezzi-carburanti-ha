@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+from homeassistant.components.event import EventEntity
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .const import EVENT_PRICE_CHANGED, PriceDirection
+from .coordinator import CarburantiDataUpdateCoordinator
+from .entity import OsservaprezziBaseEntity
+from .runtime import OsservaprezziConfigEntry
+
+PARALLEL_UPDATES = 0
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: OsservaprezziConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up price change events for each station."""
+    for subentry_id, station in entry.runtime_data.stations.items():
+        coordinator = station.coordinator
+        async_add_entities(
+            [StationPriceChangeEventEntity(coordinator, coordinator.subentry)],
+            config_subentry_id=subentry_id,
+        )
+
+
+class StationPriceChangeEventEntity(OsservaprezziBaseEntity, EventEntity):
+    """Expose price changes for one station."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "price_changed"
+
+    def __init__(
+        self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
+    ) -> None:
+        """Initialize the station event entity."""
+        super().__init__(coordinator, subentry)
+        self._attr_unique_id = f"{self._station_id}_price_changed"
+        self._attr_event_types = ["price_up", "price_down"]
+
+    async def async_added_to_hass(self) -> None:
+        """Listen for price changes until the entity is removed."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.hass.bus.async_listen(EVENT_PRICE_CHANGED, self._async_price_changed)
+        )
+
+    @callback
+    def _async_price_changed(self, event: Event) -> None:
+        """Update the entity when a price changes at its station."""
+        if event.data.get("subentry_id") != self._subentry.subentry_id:
+            return
+        event_type = (
+            "price_up" if event.data.get("direction") == PriceDirection.UP else "price_down"
+        )
+        self._trigger_event(event_type, dict(event.data))
+        self.async_write_ha_state()

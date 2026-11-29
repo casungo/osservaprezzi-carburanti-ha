@@ -1385,7 +1385,7 @@ def test_cleanup_legacy_entity_registry_removes_legacy_service_sensors(monkeypat
 
 
 def test_platforms_include_sensor_and_binary_sensor() -> None:
-    assert init_module.PLATFORMS == ["sensor", "binary_sensor", "button"]
+    assert init_module.PLATFORMS == ["sensor", "binary_sensor", "button", "event"]
 
 
 def test_setup_entry_scheduled_refresh_reschedules(monkeypatch) -> None:

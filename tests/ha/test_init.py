@@ -15,7 +15,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import (
     area_registry,
     device_registry,
@@ -432,12 +432,17 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     assert hass.services.has_service(DOMAIN, SERVICE_SEARCH_REGISTRY)
     await hass.services.async_call(DOMAIN, SERVICE_FORCE_CSV_UPDATE, {}, blocking=True)
     await hass.services.async_call(DOMAIN, SERVICE_CLEAR_CACHE, {}, blocking=True)
+    location = {"latitude": 41.8759, "longitude": 12.4633, "radius": 1000}
     comparison = await hass.services.async_call(
-        DOMAIN, SERVICE_COMPARE_STATIONS, {"only_open": True}, blocking=True, return_response=True
+        DOMAIN,
+        SERVICE_COMPARE_STATIONS,
+        {"only_open": True, "location": location, "sort_by": "distance"},
+        blocking=True,
+        return_response=True,
     )
     assert comparison is not None
     assert hass.states.get(open_entity_id).state == "on"
-    assert comparison["ranking"]
+    assert comparison["ranking"][0]["distance_km"] == 0
     assert comparison["stations"][next(iter(entry.subentries))]["station_id"] == int(STATION_ID)
     json.dumps(comparison)
     refresh = await hass.services.async_call(
@@ -471,9 +476,29 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     listener_before_reload = next(iter(entry.runtime_data.stations.values())).listener
     assert listener_before_reload is not None
     csv_manager_before_reload = coordinator_before_reload.csv_manager
-    csv_manager_before_reload._stations_cache = {STATION_ID: StationRecord(id=STATION_ID)}
-    await csv_manager_before_reload.async_ensure_registry()
+    csv_manager_before_reload._stations_cache = {
+        STATION_ID: StationRecord(id=STATION_ID, latitude=41.8759, longitude=12.4633)
+    }
+    nearby = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SEARCH_REGISTRY,
+        {"location": location},
+        blocking=True,
+        return_response=True,
+    )
+    assert nearby["results"][0]["distance_km"] == 0
     assert csv_manager_before_reload._cancel_eviction is not None
+    for action in (SERVICE_COMPARE_STATIONS, SERVICE_SEARCH_REGISTRY):
+        with pytest.raises(ServiceValidationError) as error:
+            await hass.services.async_call(
+                DOMAIN,
+                action,
+                {"location": {"latitude": 41.8759}},
+                blocking=True,
+                return_response=True,
+            )
+        assert error.value.translation_key == "missing_coordinates"
+
     fetches_before_reload = fetch_station_data.await_count
 
     assert await hass.config_entries.async_reload(entry.entry_id)
@@ -522,6 +547,10 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     assert hass.states.get(market_id).state == "unavailable"
     assert registry.async_get(market_id).config_entry_id == entry.entry_id
     descriptions = (await service.async_get_all_descriptions(hass))[DOMAIN]
+    for action in (SERVICE_COMPARE_STATIONS, SERVICE_SEARCH_REGISTRY):
+        assert descriptions[action]["fields"]["location"]["selector"] == {
+            "location": {"radius": False}
+        }
     for action in (SERVICE_COMPARE_STATIONS, SERVICE_REFRESH_PRICES):
         target_spec = descriptions[action]["target"]
         for target_type in ("device", "entity"):

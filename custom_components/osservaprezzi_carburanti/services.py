@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any, cast
 
@@ -32,7 +32,13 @@ from .const import (
 )
 from .coordinator import CarburantiDataUpdateCoordinator
 from .csv_manager import RegistryUnavailableError, get_shared_csv_manager
-from .data_helpers import fuel_display_name, fuel_unit, normalize_service_mode, station_display_name
+from .data_helpers import (
+    fuel_display_name,
+    fuel_unit,
+    normalize_service_mode,
+    parse_coordinate,
+    station_display_name,
+)
 from .discovery import _haversine_distance_km, find_nearby_stations, find_stations_by_area
 from .price_metadata import price_metadata
 from .schedule import is_station_open
@@ -44,6 +50,27 @@ _STATION_TARGET_KEYS = ("area_id", "device_id", "entity_id", "floor_id", "label_
 _STATION_TARGET_FIELDS = {
     vol.Optional(key): vol.All(cv.ensure_list, [cv.string]) for key in _STATION_TARGET_KEYS
 }
+
+
+def _require_origin_coordinates(location: object) -> tuple[float, float]:
+    """Read a complete pair of valid coordinates."""
+    if isinstance(location, Mapping):
+        latitude = parse_coordinate(location.get("latitude"), -90, 90)
+        longitude = parse_coordinate(location.get("longitude"), -180, 180)
+        if latitude is not None and longitude is not None:
+            return latitude, longitude
+    raise ServiceValidationError(
+        "Both latitude and longitude are required",
+        translation_domain=DOMAIN,
+        translation_key="missing_coordinates",
+    )
+
+
+def _validate_location(location: Any) -> Any:
+    """Validate a location selector value without using its radius."""
+    _require_origin_coordinates(location)
+    return location
+
 
 _COMPARE_STATIONS_SCHEMA = vol.Schema(
     {
@@ -57,6 +84,7 @@ _COMPARE_STATIONS_SCHEMA = vol.Schema(
         vol.Optional("latitude"): vol.All(vol.Coerce(float), vol.Range(min=-90, max=90)),
         vol.Optional("longitude"): vol.All(vol.Coerce(float), vol.Range(min=-180, max=180)),
         vol.Optional("zone"): cv.entity_id,
+        vol.Optional("location"): _validate_location,
     }
 )
 _REFRESH_PRICES_SCHEMA = vol.Schema(
@@ -76,6 +104,7 @@ _SEARCH_REGISTRY_SCHEMA = vol.Schema(
             vol.Coerce(float), vol.Range(min=0, min_included=False)
         ),
         vol.Optional("zone"): cv.entity_id,
+        vol.Optional("location"): _validate_location,
         vol.Optional("query", default=""): str,
         vol.Optional("municipality", default=""): str,
         vol.Optional("province", default=""): str,
@@ -91,26 +120,18 @@ _SEARCH_REGISTRY_SCHEMA = vol.Schema(
 def _resolve_origin_coordinates(
     hass: HomeAssistant, data: dict[str, Any]
 ) -> tuple[float, float] | None:
-    """Resolve optional origin coordinates from zone or explicit latitude/longitude."""
-    latitude = data.get("latitude")
-    longitude = data.get("longitude")
-    zone = data.get("zone")
-    if zone:
+    """Resolve an optional origin from a zone, location selector, or legacy coordinates."""
+    if zone := data.get("zone"):
         state = hass.states.get(zone)
         if state is None:
             raise ServiceValidationError(
                 "Zone not found", translation_domain=DOMAIN, translation_key="zone_not_found"
             )
-        latitude = state.attributes.get("latitude")
-        longitude = state.attributes.get("longitude")
-    if zone or latitude is not None or longitude is not None:
-        if latitude is None or longitude is None:
-            raise ServiceValidationError(
-                "Both latitude and longitude are required",
-                translation_domain=DOMAIN,
-                translation_key="missing_coordinates",
-            )
-        return float(latitude), float(longitude)
+        return _require_origin_coordinates(state.attributes)
+    if "location" in data:
+        return _require_origin_coordinates(data["location"])
+    if "latitude" in data or "longitude" in data:
+        return _require_origin_coordinates(data)
     return None
 
 

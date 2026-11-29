@@ -106,20 +106,90 @@
           },
           "replace_station": {
             "title": "Replace station",
-            "data": {
-              "station_id": "Station ID"
+            "description": "Choose how to find the replacement station.",
+            "menu_options": {
+              "home": "Find stations near Home",
+              "coordinates": "Find stations near coordinates",
+              "area": "Search the station registry",
+              "station_id": "Enter a station ID",
+              "zone": "Find stations near a zone"
             }
           },
           "remove_station": {
             "title": "Remove station",
             "description": "Confirm removal of the station."
+          },
+          "home": {
+            "title": "Find stations near Home",
+            "description": "Your Home Assistant home location is used temporarily to calculate distances on this device. It is not stored or sent to MIMIT or another provider.",
+            "data": {
+              "radius_km": "Search radius (km)",
+              "text_filter": "Name, brand, address, or operator contains",
+              "station_type": "Station type contains",
+              "result_limit": "Maximum results"
+            }
+          },
+          "coordinates": {
+            "title": "Find stations near coordinates",
+            "description": "The coordinates are used only for this local search. They are not stored or sent to MIMIT or another provider.",
+            "data": {
+              "radius_km": "Search radius (km)",
+              "text_filter": "Name, brand, address, or operator contains",
+              "station_type": "Station type contains",
+              "result_limit": "Maximum results",
+              "location": "Location"
+            }
+          },
+          "zone": {
+            "title": "Find stations near a zone",
+            "data": {
+              "zone": "Zone",
+              "radius_km": "Search radius (km)",
+              "text_filter": "Name, brand, address, or operator contains",
+              "station_type": "Station type contains",
+              "result_limit": "Maximum results"
+            }
+          },
+          "area": {
+            "title": "Search the station registry",
+            "description": "Search the locally cached official registry by municipality and optional filters.",
+            "data": {
+              "municipality": "Municipality",
+              "province": "Province",
+              "text_filter": "Name, brand, address, or operator contains",
+              "station_type": "Station type contains",
+              "result_limit": "Maximum results"
+            }
+          },
+          "station_id": {
+            "title": "Enter a station ID",
+            "description": "Enter the station ID to monitor fuel prices.\n\nHow to find the station ID:\n1. Go to carburanti.mise.gov.it/ospzSearch/zona\n2. Search for and open the station details page\n3. Copy the ID from the URL (for example, 1111 from .../dettaglio/1111)",
+            "data": {
+              "station_id": "Station ID"
+            }
+          },
+          "select_station": {
+            "title": "Choose a station",
+            "description": "{result_count} matching stations; already configured: {configured_count}. Select one station. Cache updated: {registry_updated}. Maximum results: {result_limit}.",
+            "data": {
+              "station_id": "Station"
+            }
           }
         },
         "error": {
           "invalid_station": "Invalid station.",
           "already_configured": "Station already configured.",
           "rate_limited": "Too many requests. Try again later.",
-          "cannot_connect": "Unable to connect."
+          "cannot_connect": "Unable to connect.",
+          "unknown": "An unexpected error occurred",
+          "home_location_unavailable": "Home Assistant does not have a valid Home location. Set it in System > General or use a station ID.",
+          "invalid_location": "Enter valid latitude and longitude coordinates.",
+          "registry_unavailable": "The official station registry is currently unavailable. Try again or use a station ID.",
+          "no_stations_found": "No stations matched the search. Broaden the area or filters, or use a station ID.",
+          "all_stations_configured": "All matching stations are already configured. Expand the search or change the filters to add other stations."
+        },
+        "abort": {
+          "already_configured": "Station already configured."
         }
       }
     },
@@ -299,6 +369,10 @@
           "name": "Sort by",
           "description": "Sort results by price or distance."
         },
+        "location": {
+          "name": "Location",
+          "description": "Select the starting point on the map."
+        },
         "latitude": {
           "name": "Latitude",
           "description": "Latitude used to calculate distances."
@@ -346,6 +420,10 @@
         "limit": {
           "name": "Maximum results",
           "description": "Maximum number of stations to return."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Select the starting point on the map."
         },
         "latitude": {
           "name": "Latitude",

@@ -124,10 +124,24 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
     _add_hub(hass)
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, services_module.SERVICE_SEARCH_REGISTRY)]
-    for data in ({"latitude": 41.9, "longitude": 12.5}, {"zone": "zone.home"}):
+    location = {"latitude": 41.9, "longitude": 12.5, "radius": "unused"}
+    assert services_module._validate_location(location) == location
+    for data in (
+        {"latitude": 41.9, "longitude": 12.5},
+        {"location": location, "latitude": 0, "longitude": 0},
+        {"zone": "zone.home", "location": {"latitude": 0, "longitude": 0}},
+    ):
         result = asyncio.run(handler(SimpleNamespace(data=data)))
         assert result["results"][0]["distance_km"] == 0.11
-    for data in ({"zone": "zone.missing"}, {"latitude": 41.9}, {"zone": "zone.empty"}):
+    for data in (
+        {"zone": "zone.missing"},
+        {"latitude": 41.9},
+        {"longitude": 12.5},
+        {"location": None},
+        {"location": {"latitude": 91, "longitude": 12.5}},
+        {"location": {"latitude": 41.9, "longitude": float("nan")}},
+        {"zone": "zone.empty"},
+    ):
         if data.get("zone") == "zone.empty":
             hass.states.get = lambda zone: SimpleNamespace(attributes={})
         with pytest.raises(services_module.ServiceValidationError) as error:

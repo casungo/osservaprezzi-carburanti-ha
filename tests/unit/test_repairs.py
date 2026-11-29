@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
-from custom_components.osservaprezzi_carburanti import repairs
+from custom_components.osservaprezzi_carburanti import config_flow, repairs
 
 
 def test_repair_flow(monkeypatch):
@@ -24,18 +24,55 @@ def test_repair_flow(monkeypatch):
     flow.async_create_entry = MagicMock(return_value="done")
     flow.async_show_menu = MagicMock(return_value="menu")
     flow.async_show_form = MagicMock(return_value="form")
+    flow.async_abort = MagicMock(return_value="abort")
+    delete_issue = MagicMock()
+    monkeypatch.setattr(repairs.issue_registry, "async_delete_issue", delete_issue)
     assert asyncio.run(flow.async_step_init()) == "menu"
-    assert asyncio.run(flow.async_step_replace_station()) == "form"
-    assert asyncio.run(flow.async_step_replace_station({"station_id": " "})) == "form"
-    entry.subentries["two"] = SimpleNamespace(
-        subentry_id="two", unique_id="2", subentry_type="station", data={"station_id": "2"}
+    assert asyncio.run(flow.async_step_replace_station()) == "menu"
+    flow.async_show_menu.assert_called_with(
+        step_id="replace_station",
+        menu_options=["home", "coordinates", "zone", "area", "station_id"],
     )
-    assert asyncio.run(flow.async_step_replace_station({"station_id": "2"})) == "form"
-    for exc in (repairs.InvalidStation, repairs.RateLimited, repairs.CannotConnect):
-        monkeypatch.setattr(repairs, "_validate_station", AsyncMock(side_effect=exc))
-        assert asyncio.run(flow.async_step_replace_station({"station_id": "3"})) == "form"
-    monkeypatch.setattr(repairs, "_validate_station", AsyncMock(return_value={"name": "new"}))
-    assert asyncio.run(flow.async_step_replace_station({"station_id": "3"})) == "done"
+    assert asyncio.run(flow.async_step_station_id()) == "form"
+    assert asyncio.run(flow.async_step_station_id({"station_id": " "})) == "form"
+    assert flow.async_show_form.call_args.kwargs["step_id"] == "station_id"
+    assert flow.async_show_form.call_args.kwargs["errors"] == {"station_id": "invalid_station"}
+    duplicate = SimpleNamespace(subentry_id="two", unique_id="2")
+    entry.subentries["two"] = duplicate
+    entry.subentries["three"] = SimpleNamespace(subentry_id="three", unique_id=None)
+    assert asyncio.run(flow.async_step_station_id({"station_id": "2"})) == "abort"
+    flow.async_abort.assert_called_with(reason="already_configured")
+    for exc, error in (
+        (config_flow.InvalidStation, "invalid_station"),
+        (config_flow.RateLimited, "rate_limited"),
+        (config_flow.CannotConnect, "cannot_connect"),
+    ):
+        monkeypatch.setattr(config_flow, "_validate_station", AsyncMock(side_effect=exc))
+        assert asyncio.run(flow.async_step_station_id({"station_id": "3"})) == "form"
+        assert flow.async_show_form.call_args.kwargs["errors"] == {"station_id": error}
+
+    async def validate_duplicate(hass, station_id):
+        duplicate.unique_id = station_id
+        return {"name": "new"}
+
+    monkeypatch.setattr(config_flow, "_validate_station", validate_duplicate)
+    assert asyncio.run(flow.async_step_station_id({"station_id": "3"})) == "abort"
+    entries.async_update_subentry.assert_not_called()
+    delete_issue.assert_not_called()
+
+    validate = AsyncMock(return_value={"name": "new"})
+    monkeypatch.setattr(config_flow, "_validate_station", validate)
+    station.data["price_stale_hours"] = 24
+    assert asyncio.run(flow.async_step_station_id({"station_id": " 4 "})) == "done"
+    validate.assert_awaited_once_with(hass, "4")
+    entries.async_update_subentry.assert_called_once_with(
+        entry,
+        station,
+        unique_id="4",
+        title="new",
+        data={"station_id": "4", "price_stale_hours": 24},
+    )
+    delete_issue.assert_called_once_with(hass, repairs.DOMAIN, "station_not_found_one")
     assert asyncio.run(flow.async_step_remove_station()) == "form"
     store = MagicMock(async_remove=AsyncMock())
     store_class = MagicMock(return_value=store)
@@ -47,6 +84,8 @@ def test_repair_flow(monkeypatch):
     entries.async_entries.return_value = []
     assert asyncio.run(flow.async_step_init()) == "done"
     assert asyncio.run(flow.async_step_replace_station()) == "done"
+    assert asyncio.run(flow.async_step_station_id({"station_id": "4"})) == "done"
+    entries.async_update_subentry.assert_called_once()
     assert (
         asyncio.run(repairs.async_create_fix_flow(hass, "x", {"entry_id": "one"})).entry_id == "one"
     )

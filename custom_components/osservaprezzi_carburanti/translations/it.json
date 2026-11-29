@@ -106,20 +106,90 @@
           },
           "replace_station": {
             "title": "Sostituisci stazione",
-            "data": {
-              "station_id": "ID stazione"
+            "description": "Scegli come trovare la stazione sostitutiva.",
+            "menu_options": {
+              "home": "Trova stazioni vicino a casa",
+              "coordinates": "Trova stazioni vicino a coordinate",
+              "area": "Cerca nel registro delle stazioni",
+              "station_id": "Inserisci l'ID della stazione",
+              "zone": "Trova stazioni vicino a una zona"
             }
           },
           "remove_station": {
             "title": "Rimuovi stazione",
             "description": "Conferma la rimozione della stazione."
+          },
+          "home": {
+            "title": "Trova stazioni vicino a casa",
+            "description": "La posizione di casa configurata in Home Assistant viene usata temporaneamente per calcolare le distanze su questo dispositivo. Non viene salvata né inviata al MIMIT o ad altri servizi.",
+            "data": {
+              "radius_km": "Raggio di ricerca (km)",
+              "text_filter": "Nome, marchio, indirizzo o gestore contiene",
+              "station_type": "Tipologia impianto contiene",
+              "result_limit": "Numero massimo di risultati"
+            }
+          },
+          "coordinates": {
+            "title": "Trova stazioni vicino a coordinate",
+            "description": "Le coordinate vengono usate solo per questa ricerca locale. Non vengono salvate né inviate al MIMIT o ad altri servizi.",
+            "data": {
+              "radius_km": "Raggio di ricerca (km)",
+              "text_filter": "Nome, marchio, indirizzo o gestore contiene",
+              "station_type": "Tipologia impianto contiene",
+              "result_limit": "Numero massimo di risultati",
+              "location": "Posizione"
+            }
+          },
+          "zone": {
+            "title": "Trova stazioni vicino a una zona",
+            "data": {
+              "zone": "Zona",
+              "radius_km": "Raggio di ricerca (km)",
+              "text_filter": "Nome, marchio, indirizzo o gestore contiene",
+              "station_type": "Tipologia impianto contiene",
+              "result_limit": "Numero massimo di risultati"
+            }
+          },
+          "area": {
+            "title": "Cerca nel registro delle stazioni",
+            "description": "Cerca nel registro ufficiale memorizzato localmente per comune e filtri opzionali.",
+            "data": {
+              "municipality": "Comune",
+              "province": "Provincia",
+              "text_filter": "Nome, marchio, indirizzo o gestore contiene",
+              "station_type": "Tipologia impianto contiene",
+              "result_limit": "Numero massimo di risultati"
+            }
+          },
+          "station_id": {
+            "title": "Inserisci l'ID della stazione",
+            "description": "Inserisci l'ID della stazione da monitorare.\n\nCome trovare l'ID stazione:\n1. Vai su carburanti.mise.gov.it/ospzSearch/zona\n2. Cerca e apri la pagina di dettaglio della stazione\n3. Copia l'ID dall'URL (per esempio 1111 da .../dettaglio/1111)",
+            "data": {
+              "station_id": "ID stazione"
+            }
+          },
+          "select_station": {
+            "title": "Scegli una stazione",
+            "description": "Stazioni trovate: {result_count}; già configurate: {configured_count}. Seleziona una stazione. Cache aggiornata: {registry_updated}. Risultati massimi: {result_limit}.",
+            "data": {
+              "station_id": "Stazione"
+            }
           }
         },
         "error": {
           "invalid_station": "Stazione non valida.",
           "already_configured": "Stazione già configurata.",
           "rate_limited": "Troppe richieste. Riprova più tardi.",
-          "cannot_connect": "Connessione non riuscita."
+          "cannot_connect": "Connessione non riuscita.",
+          "unknown": "Si è verificato un errore imprevisto",
+          "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
+          "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
+          "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
+          "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
+          "all_stations_configured": "Tutte le stazioni trovate sono già configurate. Amplia la ricerca o modifica i filtri per aggiungerne altre."
+        },
+        "abort": {
+          "already_configured": "Stazione già configurata."
         }
       }
     },
@@ -299,6 +369,10 @@
           "name": "Ordina per",
           "description": "Ordina i risultati per prezzo o distanza."
         },
+        "location": {
+          "name": "Posizione",
+          "description": "Scegli il punto di partenza sulla mappa."
+        },
         "latitude": {
           "name": "Latitudine",
           "description": "Latitudine usata per calcolare le distanze."
@@ -346,6 +420,10 @@
         "limit": {
           "name": "Risultati massimi",
           "description": "Numero massimo di stazioni da restituire."
+        },
+        "location": {
+          "name": "Posizione",
+          "description": "Scegli il punto di partenza sulla mappa."
         },
         "latitude": {
           "name": "Latitudine",

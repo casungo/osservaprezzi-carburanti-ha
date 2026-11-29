@@ -103,3 +103,66 @@ async def test_capped_search_selection_uses_real_flow_handler(hass, monkeypatch)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == {}
     assert next(iter(result["result"].subentries.values())).unique_id == "123"
+
+
+async def test_repair_replaces_station_from_local_registry(hass: HomeAssistant, monkeypatch):
+    """Complete a repair using a selectable registry result."""
+    from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN
+    from homeassistant.helpers import issue_registry
+    from homeassistant.setup import async_setup_component
+
+    from custom_components.osservaprezzi_carburanti.csv_manager import RegistrySnapshot
+
+    assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
+    assert await async_setup_component(hass, DOMAIN, {})
+    entry = hub("123", "456")
+    entry.add_to_hass(hass)
+    subentry = next(s for s in entry.subentries.values() if s.unique_id == "123")
+    issue_id = f"station_not_found_{subentry.subentry_id}"
+    issue_registry.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=True,
+        severity=issue_registry.IssueSeverity.ERROR,
+        translation_key="station_not_found",
+        data={"entry_id": entry.entry_id, "subentry_id": subentry.subentry_id},
+    )
+
+    manager = MagicMock()
+    manager.registry_station_types.return_value = ()
+    manager.async_ensure_registry = AsyncMock(
+        return_value=RegistrySnapshot(
+            stations=(
+                {"id": "456", "name": "Configured", "municipality": "Roma"},
+                {"id": "789", "name": "Replacement", "municipality": "Roma"},
+            ),
+            updated_at=None,
+            is_stale=False,
+        )
+    )
+    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
+    validate_station = AsyncMock(return_value={"name": "Verified replacement"})
+    monkeypatch.setattr(config_flow, "_validate_station", validate_station)
+
+    flow_manager = hass.data[REPAIRS_DOMAIN]["flow_manager"]
+    result = await flow_manager.async_init(DOMAIN, data={"issue_id": issue_id})
+    flow_id = result["flow_id"]
+    result = await flow_manager.async_configure(flow_id, {"next_step_id": "replace_station"})
+    assert result["menu_options"] == ["home", "coordinates", "zone", "area", "station_id"]
+    result = await flow_manager.async_configure(flow_id, {"next_step_id": "area"})
+    assert result["step_id"] == "area"
+    result = await flow_manager.async_configure(flow_id, {"municipality": "Roma"})
+    assert result["step_id"] == "select_station"
+    selector = result["data_schema"].schema[CONF_STATION_ID]
+    assert selector.config["multiple"] is False
+    assert [option["value"] for option in selector.config["options"]] == ["789"]
+    result = await flow_manager.async_configure(flow_id, {CONF_STATION_ID: "789"})
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    validate_station.assert_awaited_once_with(hass, "789")
+    replacement = entry.subentries[subentry.subentry_id]
+    assert replacement.unique_id == "789"
+    assert replacement.title == "Verified replacement"
+    assert replacement.data == {**subentry.data, CONF_STATION_ID: "789"}
+    assert issue_registry.async_get(hass).async_get_issue(DOMAIN, issue_id) is None

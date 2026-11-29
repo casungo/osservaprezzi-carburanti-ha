@@ -2,15 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
-
-from homeassistant.components.repairs import RepairsFlow
+from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowContext
 from homeassistant.helpers import issue_registry
 from homeassistant.helpers.storage import Store
 
-from .config_flow import CannotConnect, InvalidStation, RateLimited, _validate_station
+from .config_flow import DISCOVERY_STEPS, _StationDiscoveryMixin
 from .const import CONF_STATION_ID, DOMAIN, SUBENTRY_TYPE_STATION
 from .runtime import OsservaprezziConfigEntry
 
@@ -28,7 +27,9 @@ async def async_create_fix_flow(
     )
 
 
-class StationNotFoundRepairFlow(RepairsFlow):
+class StationNotFoundRepairFlow(
+    _StationDiscoveryMixin[FlowContext, RepairsFlowResult, str], RepairsFlow
+):
     """Replace or remove a missing station subentry."""
 
     def __init__(
@@ -38,6 +39,7 @@ class StationNotFoundRepairFlow(RepairsFlow):
         issue_id: str,
         station_id: str | None = None,
     ) -> None:
+        super().__init__()
         self.entry_id = entry_id
         self.subentry_id = subentry_id or issue_id.removeprefix("station_not_found_")
         self.station_id = station_id
@@ -66,46 +68,46 @@ class StationNotFoundRepairFlow(RepairsFlow):
             step_id="init", menu_options=["replace_station", "remove_station"]
         )
 
-    async def async_step_replace_station(self, user_input: dict[str, Any] | None = None) -> Any:
-        """Validate and replace the station."""
+    async def async_step_replace_station(
+        self, user_input: dict[str, Any] | None = None
+    ) -> RepairsFlowResult:
+        """Choose how to find a replacement station."""
+        if self._find_station() is None:
+            return self.async_create_entry(data={})
+        return self.async_show_menu(step_id="replace_station", menu_options=DISCOVERY_STEPS)
+
+    def _configured_station_ids(self) -> set[str]:
+        """Return station IDs already configured on other subentries."""
+        found = self._find_station()
+        if found is None:
+            return set()
+        entry, subentry = found
+        return {
+            other.unique_id
+            for other in entry.subentries.values()
+            if other.subentry_id != subentry.subentry_id and other.unique_id is not None
+        }
+
+    async def _async_create_selected_stations(
+        self, station_ids: list[str], station_info: dict[str, dict[str, Any]]
+    ) -> RepairsFlowResult:
+        """Save one replacement on the original subentry."""
         found = self._find_station()
         if found is None:
             return self.async_create_entry(data={})
         entry, subentry = found
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            station_id = str(user_input.get(CONF_STATION_ID, "")).strip()
-            if not station_id:
-                errors[CONF_STATION_ID] = "invalid_station"
-            elif any(
-                other.subentry_id != subentry.subentry_id and other.unique_id == station_id
-                for other in entry.subentries.values()
-            ):
-                errors[CONF_STATION_ID] = "already_configured"
-            else:
-                try:
-                    info = await _validate_station(self.hass, station_id)
-                except InvalidStation:
-                    errors[CONF_STATION_ID] = "invalid_station"
-                except RateLimited:
-                    errors[CONF_STATION_ID] = "rate_limited"
-                except CannotConnect:
-                    errors[CONF_STATION_ID] = "cannot_connect"
-                else:
-                    self.hass.config_entries.async_update_subentry(
-                        entry,
-                        subentry,
-                        unique_id=station_id,
-                        title=info["name"],
-                        data={**subentry.data, CONF_STATION_ID: station_id},
-                    )
-                    issue_registry.async_delete_issue(self.hass, DOMAIN, self.issue_id)
-                    return self.async_create_entry(data={})
-        return self.async_show_form(
-            step_id="replace_station",
-            data_schema=vol.Schema({vol.Required(CONF_STATION_ID): str}),
-            errors=errors,
+        (station_id,) = station_ids
+        if station_id in self._configured_station_ids():
+            return self.async_abort(reason="already_configured")
+        self.hass.config_entries.async_update_subentry(
+            entry,
+            subentry,
+            unique_id=station_id,
+            title=station_info[station_id]["name"],
+            data={**subentry.data, CONF_STATION_ID: station_id},
         )
+        issue_registry.async_delete_issue(self.hass, DOMAIN, self.issue_id)
+        return self.async_create_entry(data={})
 
     async def async_step_remove_station(self, user_input: dict[str, Any] | None = None) -> Any:
         """Confirm removal of the station."""

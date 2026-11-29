@@ -51,14 +51,34 @@ def test_station_events_register_and_dispatch_by_subentry(monkeypatch) -> None:
     trigger_event.assert_not_called()
     write_state.assert_not_called()
 
+    public_attributes = {
+        "station_id": "123",
+        "station_name": "Station",
+        "fuel": "blue diesel",
+        "fuel_name": "Blue Diesel",
+        "service_mode": "served",
+        "old_price": 1.7,
+        "new_price": 1.8,
+        "delta": 0.1,
+        "unit": "€/L",
+    }
     for direction, event_type in (
         (PriceDirection.UP, "price_up"),
         (PriceDirection.DOWN, "price_down"),
     ):
-        payload = {"subentry_id": subentries[0].subentry_id, "direction": direction}
+        payload = {
+            **public_attributes,
+            "subentry_id": subentries[0].subentry_id,
+            "direction": direction,
+            "fuel_key": "blue diesel_servito",
+            "is_self": False,
+        }
         listener(SimpleNamespace(data=MappingProxyType(payload)))
-        trigger_event.assert_called_once_with(event_type, payload)
+        trigger_event.assert_called_once_with(event_type, public_attributes)
         assert isinstance(trigger_event.call_args.args[1], dict)
         write_state.assert_called_once_with()
         trigger_event.reset_mock()
         write_state.reset_mock()
+
+    listener(SimpleNamespace(data={"subentry_id": subentries[0].subentry_id, "fuel": "GPL"}))
+    trigger_event.assert_called_once_with("price_down", {"fuel": "GPL"})

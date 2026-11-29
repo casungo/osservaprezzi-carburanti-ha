@@ -56,5 +56,17 @@ class StationPriceChangeEventEntity(OsservaprezziBaseEntity, EventEntity):
         event_type = (
             "price_up" if event.data.get("direction") == PriceDirection.UP else "price_down"
         )
-        self._trigger_event(event_type, dict(event.data))
+        public_attributes = (
+            "station_id",
+            "station_name",
+            "fuel",
+            "fuel_name",
+            "service_mode",
+            "old_price",
+            "new_price",
+            "delta",
+            "unit",
+        )
+        event_attributes = {key: event.data[key] for key in public_attributes if key in event.data}
+        self._trigger_event(event_type, event_attributes)
         self.async_write_ha_state()

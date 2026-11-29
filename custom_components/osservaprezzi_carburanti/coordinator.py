@@ -402,6 +402,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                             "subentry_id": self.subentry.subentry_id,
                             "station_name": data.get("name") or data.get("nomeImpianto"),
                             "fuel": fuel_name,
+                            "fuel_name": fuel_display_name(fuel_name),
                             "unit": fuel_unit(fuel_name),
                             "fuel_key": fuel_key,
                             "is_self": bool(fuel.get("isSelf")),

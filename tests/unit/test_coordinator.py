@@ -254,7 +254,7 @@ class TestStationProcessing:
                 {
                     "id": 123,
                     "name": "Station",
-                    "fuels": [{"name": "Benzina", "isSelf": True, "price": price}],
+                    "fuels": [{"name": "hvo", "isSelf": True, "price": price}],
                 }
             )
 
@@ -268,8 +268,9 @@ class TestStationProcessing:
                 "station_id": "123",
                 "subentry_id": "station-123",
                 "station_name": "Station",
-                "fuel": "Benzina",
-                "fuel_key": "Benzina_self",
+                "fuel": "hvo",
+                "fuel_name": "HVO",
+                "fuel_key": "hvo_self",
                 "unit": "€/L",
                 "is_self": True,
                 "service_mode": "self",

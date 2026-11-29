@@ -2,7 +2,15 @@
   "entity": {
     "event": {
       "price_changed": {
-        "default": "mdi:cash-sync"
+        "default": "mdi:cash-sync",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "price_up": "mdi:trending-up",
+              "price_down": "mdi:trending-down"
+            }
+          }
+        }
       }
     },
     "sensor": {

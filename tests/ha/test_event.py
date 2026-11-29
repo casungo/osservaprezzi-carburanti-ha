@@ -18,6 +18,7 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
 
     def station_payload(hass, station_id):
         payload = _station_payload(station_id)
+        payload["fuels"][0]["name"] = "blue diesel"
         payload["fuels"][0]["price"] = prices[str(station_id)]
         payload["fuels"][0]["insertDate"] = dt_util.utcnow().isoformat()
         return payload
@@ -58,9 +59,19 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
         assert dt_util.parse_datetime(state.state) is not None
         assert state.state != previous_state.state
         assert state.attributes["event_type"] == event_type
-        assert state.attributes["subentry_id"] == station.subentry_id
-        assert state.attributes["old_price"] == old_price
-        assert state.attributes["new_price"] == new_price
+        expected_attributes = {
+            "station_id": "123",
+            "station_name": "UNION - BORGHESANO LUCCHESE",
+            "fuel": "blue diesel",
+            "fuel_name": "Blue Diesel",
+            "service_mode": "self",
+            "old_price": old_price,
+            "new_price": new_price,
+            "delta": round(new_price - old_price, 3),
+            "unit": "€/L",
+        }
+        assert {key: state.attributes[key] for key in expected_attributes} == expected_attributes
+        assert {"subentry_id", "fuel_key", "is_self", "direction"}.isdisjoint(state.attributes)
         assert hass.states.get(entities["456"]) == other_state
 
     assert await hass.config_entries.async_unload(entry.entry_id)

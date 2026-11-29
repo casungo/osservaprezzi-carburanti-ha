@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 from homeassistant.util import dt as dt_util
 
 if TYPE_CHECKING:
-    from cronsim import CronSim, CronSimError
+    from cronsim import CronSim
+    from cronsim import CronSimError as CronSimError
 else:
     try:
         from cronsim import CronSim, CronSimError

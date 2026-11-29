@@ -496,16 +496,40 @@
         },
         "reconfigure": {
           "title": "Configure station",
+          "menu_options": {
+            "station_settings": "Station settings",
+            "change_station": "Change station"
+          }
+        },
+        "change_station": {
+          "title": "Change station",
+          "menu_options": {
+            "home": "Find stations near Home",
+            "coordinates": "Find stations near coordinates",
+            "area": "Search the station registry",
+            "station_id": "Enter a station ID",
+            "zone": "Find stations near a zone"
+          }
+        },
+        "station_settings": {
+          "title": "Configure station",
           "data": {
-            "station_id": "Station ID",
-            "cron_expression": "Cron expression",
+            "refresh_schedule": "Refresh schedule",
             "price_stale_hours": "Mark prices stale after (hours)",
             "tracked_fuels": "Tracked fuels",
             "tracked_service_modes": "Service modes"
           },
           "data_description": {
             "tracked_fuels": "Leave empty to track all fuels reported by the station.",
-            "tracked_service_modes": "Leave empty to track both Self and Servito prices."
+            "tracked_service_modes": "Leave empty to track both self-service and served prices."
+          },
+          "description": "Next refresh with the current schedule: {next_run}."
+        },
+        "custom_cron": {
+          "title": "Custom schedule",
+          "description": "Next refresh with the current schedule: {next_run}.",
+          "data": {
+            "cron_expression": "Cron expression"
           }
         }
       },
@@ -522,7 +546,8 @@
         "rate_limited": "The service received too many requests. Wait a moment and retry.",
         "station_validation_failed": "Could not validate {failed_station} (ID {failed_station_id}). Check the selection and retry.",
         "invalid_cron_expression": "The cron expression is invalid. Example: 30 7 * * * (daily at 07:30).",
-        "invalid_stale_hours": "Choose one of the supported price freshness thresholds."
+        "invalid_stale_hours": "Choose one of the supported price freshness thresholds.",
+        "invalid_schedule": "Choose one of the available schedules."
       },
       "abort": {
         "already_configured": "This configuration is already set up",

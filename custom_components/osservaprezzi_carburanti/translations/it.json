@@ -496,9 +496,25 @@
         },
         "reconfigure": {
           "title": "Configura stazione",
+          "menu_options": {
+            "station_settings": "Impostazioni della stazione",
+            "change_station": "Cambia stazione"
+          }
+        },
+        "change_station": {
+          "title": "Cambia stazione",
+          "menu_options": {
+            "home": "Trova stazioni vicino a casa",
+            "coordinates": "Trova stazioni vicino a coordinate",
+            "area": "Cerca nel registro delle stazioni",
+            "station_id": "Inserisci l'ID della stazione",
+            "zone": "Trova stazioni vicino a una zona"
+          }
+        },
+        "station_settings": {
+          "title": "Configura stazione",
           "data": {
-            "station_id": "ID stazione",
-            "cron_expression": "Espressione cron",
+            "refresh_schedule": "Pianificazione degli aggiornamenti",
             "price_stale_hours": "Considera i prezzi obsoleti dopo (ore)",
             "tracked_fuels": "Carburanti monitorati",
             "tracked_service_modes": "Modalità di servizio"
@@ -506,6 +522,14 @@
           "data_description": {
             "tracked_fuels": "Lascia vuoto per monitorare tutti i carburanti della stazione.",
             "tracked_service_modes": "Lascia vuoto per monitorare sia Self che Servito."
+          },
+          "description": "Prossimo aggiornamento previsto con la pianificazione attiva: {next_run}."
+        },
+        "custom_cron": {
+          "title": "Pianificazione personalizzata",
+          "description": "Prossimo aggiornamento previsto con la pianificazione attiva: {next_run}.",
+          "data": {
+            "cron_expression": "Espressione cron"
           }
         }
       },
@@ -522,7 +546,8 @@
         "rate_limited": "Il servizio ha ricevuto troppe richieste. Attendi qualche istante e riprova.",
         "station_validation_failed": "Impossibile verificare {failed_station} (ID {failed_station_id}). Controlla la selezione e riprova.",
         "invalid_cron_expression": "L'espressione cron non è valida. Esempio: 30 7 * * * (ogni giorno alle 07:30).",
-        "invalid_stale_hours": "Scegli una delle soglie di freschezza supportate."
+        "invalid_stale_hours": "Scegli una delle soglie di freschezza supportate.",
+        "invalid_schedule": "Scegli una pianificazione disponibile."
       },
       "abort": {
         "already_configured": "Questa configurazione è già stata impostata",

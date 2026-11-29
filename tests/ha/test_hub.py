@@ -127,10 +127,12 @@ async def test_subentry_add_and_reconfigure(hass, monkeypatch):
         context={"source": "reconfigure", "subentry_id": subentry.subentry_id},
     )
     result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "station_settings"}
+    )
+    result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
         {
-            CONF_STATION_ID: "456",
-            "cron_expression": "0 6 * * *",
+            "refresh_schedule": "every_six_hours",
             "price_stale_hours": "48",
             "tracked_fuels": ["Benzina"],
             "tracked_service_modes": ["self"],
@@ -138,7 +140,7 @@ async def test_subentry_add_and_reconfigure(hass, monkeypatch):
     )
     assert result["type"] is FlowResultType.ABORT
     assert subentry.data["price_stale_hours"] == 48
-    assert subentry.data["cron_expression"] == "0 6 * * *"
+    assert subentry.data["cron_expression"] == "0 */6 * * *"
 
 
 async def test_market_summary_tracks_station_updates(hass, monkeypatch):

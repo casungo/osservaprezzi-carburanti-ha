@@ -274,6 +274,7 @@ def _mock_ha_modules():
     sys.modules["homeassistant.config_entries"].ConfigSubentryData = dict
     sys.modules["homeassistant.config_entries"].ConfigSubentryFlow = _MockConfigSubentryFlow
     sys.modules["homeassistant.config_entries"].ConfigEntries = _MockConfigEntries
+    sys.modules["homeassistant.config_entries"].SOURCE_RECONFIGURE = "reconfigure"
     sys.modules["homeassistant.config_entries"].ConfigFlowResult = dict
     sys.modules["homeassistant.config_entries"].OptionsFlow = _MockOptionsFlow
     sys.modules["homeassistant.config_entries"].SOURCE_IMPORT = "import"

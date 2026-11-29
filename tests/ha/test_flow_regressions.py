@@ -59,17 +59,13 @@ async def test_reconfigure_duplicate_is_rejected_before_station_api(
         (entry.entry_id, "station"),
         context={"source": "reconfigure", "subentry_id": subentry.subentry_id},
     )
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {
-            CONF_STATION_ID: "456",
-            "cron_expression": "30 8 * * *",
-            "price_stale_hours": "24",
-            "tracked_fuels": [],
-            "tracked_service_modes": [],
-        },
-    )
-    assert result["errors"] == {CONF_STATION_ID: "already_configured"}
+    configure = hass.config_entries.subentries.async_configure
+    result = await configure(result["flow_id"], {"next_step_id": "change_station"})
+    result = await configure(result["flow_id"], {"next_step_id": "station_id"})
+    result = await configure(result["flow_id"], {CONF_STATION_ID: "456"})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert subentry.unique_id == "123"
     validate_station.assert_not_awaited()
 
 

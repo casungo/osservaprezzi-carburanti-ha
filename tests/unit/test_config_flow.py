@@ -19,6 +19,7 @@ from custom_components.osservaprezzi_carburanti.config_flow import (
     CONF_MUNICIPALITY,
     CONF_PROVINCE,
     CONF_RADIUS_KM,
+    CONF_REFRESH_SCHEDULE,
     CONF_RESULT_LIMIT,
     CONF_STATION_TYPE,
     CONF_TEXT_FILTER,
@@ -32,6 +33,8 @@ from custom_components.osservaprezzi_carburanti.const import (
     CONF_CRON_EXPRESSION,
     CONF_PRICE_STALE_HOURS,
     CONF_STATION_ID,
+    CONF_TRACKED_FUELS,
+    CONF_TRACKED_SERVICE_MODES,
 )
 from custom_components.osservaprezzi_carburanti.csv_manager import (
     RegistrySnapshot,
@@ -1133,10 +1136,11 @@ def _make_station_flow(monkeypatch):
     from custom_components.osservaprezzi_carburanti.config_flow import StationSubentryFlow
 
     flow = StationSubentryFlow()
+    flow.context = {"source": "user"}
     station = MagicMock(
         subentry_id="sub", unique_id="123", subentry_type="station", data={CONF_STATION_ID: "123"}
     )
-    entry = MagicMock(subentries={"sub": station})
+    entry = MagicMock(subentries={"sub": station}, runtime_data=None)
     flow.hass = MagicMock()
     flow._get_entry = MagicMock(return_value=entry)
     flow._get_reconfigure_subentry = MagicMock(return_value=station)
@@ -1178,21 +1182,91 @@ def test_station_subentry_add_and_duplicate(monkeypatch):
 
 def test_station_subentry_reconfigure(monkeypatch):
     flow, entry, station = _make_station_flow(monkeypatch)
+    assert asyncio.run(flow.async_step_reconfigure())["menu_options"] == [
+        "station_settings",
+        "change_station",
+    ]
+    assert asyncio.run(flow.async_step_change_station())["menu_options"] == [
+        "home",
+        "coordinates",
+        "zone",
+        "area",
+        "station_id",
+    ]
+    station.data[CONF_TRACKED_SERVICE_MODES] = ["servito"]
+    station.data[CONF_CRON_EXPRESSION] = "0 6 * * *"
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow._validate_station",
-        AsyncMock(return_value={"name": "New"}),
+        "custom_components.osservaprezzi_carburanti.config_flow.get_next_run_time",
+        lambda cron: datetime(2026, 10, 19, 6, tzinfo=UTC),
     )
-    assert asyncio.run(flow.async_step_reconfigure())["type"] == "form"
-    values = {CONF_STATION_ID: "456", CONF_CRON_EXPRESSION: "bad", CONF_PRICE_STALE_HOURS: "5"}
-    result = asyncio.run(flow.async_step_reconfigure(values))
-    assert result["errors"] == {
-        CONF_CRON_EXPRESSION: "invalid_cron_expression",
-        CONF_PRICE_STALE_HOURS: "invalid_stale_hours",
+    form = asyncio.run(flow.async_step_station_settings())
+    assert form["description_placeholders"] == {"next_run": "2026-10-19 06:00 UTC"}
+    values = {
+        CONF_REFRESH_SCHEDULE: "custom",
+        CONF_PRICE_STALE_HOURS: "48",
+        CONF_TRACKED_FUELS: ["HVO"],
+        CONF_TRACKED_SERVICE_MODES: ["servito", "self"],
     }
-    values.update({CONF_CRON_EXPRESSION: "0 6 * * *", CONF_PRICE_STALE_HOURS: "48"})
-    result = asyncio.run(flow.async_step_reconfigure(values))
-    assert result["type"] == "abort"
-    assert result["data_updates"][CONF_STATION_ID] == "456"
+    assert asyncio.run(flow.async_step_station_settings(values))["step_id"] == "custom_cron"
+    assert asyncio.run(flow.async_step_custom_cron({CONF_CRON_EXPRESSION: "bad"}))["errors"] == {
+        CONF_CRON_EXPRESSION: "invalid_cron_expression"
+    }
+    result = asyncio.run(flow.async_step_custom_cron({CONF_CRON_EXPRESSION: " 0 6 * * * "}))
+    assert result["data_updates"] == {
+        CONF_CRON_EXPRESSION: "0 6 * * *",
+        CONF_PRICE_STALE_HOURS: 48,
+        CONF_TRACKED_FUELS: ["HVO"],
+        CONF_TRACKED_SERVICE_MODES: ["served", "self"],
+    }
+    assert flow.async_update_reload_and_abort.call_args.args == (entry, station)
+
+
+@pytest.mark.parametrize(
+    ("schedule", "cron"),
+    [
+        ("daily", "30 8 * * *"),
+        ("twice_daily", "30 7,19 * * *"),
+        ("every_six_hours", "0 */6 * * *"),
+        ("weekdays", "0 8 * * 1-5"),
+    ],
+)
+def test_station_settings_save_preset(monkeypatch, schedule, cron):
+    flow, _, _ = _make_station_flow(monkeypatch)
+    result = asyncio.run(
+        flow.async_step_station_settings(
+            {
+                CONF_REFRESH_SCHEDULE: schedule,
+                CONF_PRICE_STALE_HOURS: "24",
+            }
+        )
+    )
+    assert result["data_updates"][CONF_CRON_EXPRESSION] == cron
+
+
+@pytest.mark.parametrize("data", [None, {"fuels": {"hvo_servito": {}, "hvo_self": {}}}])
+def test_station_fuel_options(monkeypatch, data):
+    flow, entry, _ = _make_station_flow(monkeypatch)
+    entry.runtime_data = MagicMock(stations={"sub": MagicMock(coordinator=MagicMock(data=data))})
+    expected = ["benzina", "Premium", "Gasolio", "GPL", "Metano"]
+    if data:
+        expected.append("HVO")
+    assert flow._fuel_options(["benzina", "Premium"]) == expected
+    entry.runtime_data.stations.clear()
+    assert flow._fuel_options([]) == ["Benzina", "Gasolio", "GPL", "Metano"]
+
+
+def test_station_replacement_updates_existing_subentry(monkeypatch):
+    flow, entry, station = _make_station_flow(monkeypatch)
+    flow.context = {"source": "reconfigure"}
+    result = asyncio.run(
+        flow._async_create_selected_stations(["456"], {"456": {"name": "New Station"}})
+    )
+    assert result == {
+        "type": "abort",
+        "title": "New Station",
+        "unique_id": "456",
+        "data_updates": {CONF_STATION_ID: "456"},
+    }
     assert flow.async_update_reload_and_abort.call_args.args == (entry, station)
 
 
@@ -1213,56 +1287,26 @@ def test_station_selection_rechecks_duplicates(monkeypatch):
     assert result == {"type": "abort", "reason": "already_configured"}
 
 
-@pytest.mark.parametrize(
-    ("station_id", "stale", "expected"),
-    [
-        (
-            "",
-            "invalid",
-            {CONF_STATION_ID: "invalid_station", CONF_PRICE_STALE_HOURS: "invalid_stale_hours"},
-        ),
-        ("456", "24", {CONF_STATION_ID: "already_configured"}),
-    ],
-)
-def test_station_reconfigure_rejects_invalid_values(monkeypatch, station_id, stale, expected):
-    flow, entry, _ = _make_station_flow(monkeypatch)
-    entry.subentries["other"] = MagicMock(subentry_id="other", unique_id="456")
+@pytest.mark.parametrize("stale", ["invalid", "5"])
+def test_station_settings_reject_invalid_values(monkeypatch, stale):
+    flow, _, _ = _make_station_flow(monkeypatch)
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.config_flow.get_next_run_time",
+        MagicMock(side_effect=ImportError),
+    )
     result = asyncio.run(
-        flow.async_step_reconfigure(
+        flow.async_step_station_settings(
             {
-                CONF_STATION_ID: station_id,
-                CONF_CRON_EXPRESSION: "0 6 * * *",
+                CONF_REFRESH_SCHEDULE: "invalid",
                 CONF_PRICE_STALE_HOURS: stale,
             }
         )
     )
-    assert result["errors"] == expected
-
-
-@pytest.mark.parametrize(
-    ("exception", "error"),
-    [
-        (InvalidStation("missing"), "invalid_station"),
-        (RateLimited("limited"), "rate_limited"),
-        (CannotConnect("offline"), "cannot_connect"),
-    ],
-)
-def test_station_reconfigure_reports_validation_errors(monkeypatch, exception, error):
-    flow, _, _ = _make_station_flow(monkeypatch)
-    monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow._validate_station",
-        AsyncMock(side_effect=exception),
-    )
-    result = asyncio.run(
-        flow.async_step_reconfigure(
-            {
-                CONF_STATION_ID: "123",
-                CONF_CRON_EXPRESSION: "0 6 * * *",
-                CONF_PRICE_STALE_HOURS: "24",
-            }
-        )
-    )
-    assert result["errors"] == {CONF_STATION_ID: error}
+    assert result["errors"] == {
+        CONF_REFRESH_SCHEDULE: "invalid_schedule",
+        CONF_PRICE_STALE_HOURS: "invalid_stale_hours",
+    }
+    assert result["description_placeholders"] == {"next_run": "—"}
 
 
 def test_hub_options_reject_invalid_cron_and_store_valid_values(monkeypatch):

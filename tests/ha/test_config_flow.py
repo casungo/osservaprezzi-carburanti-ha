@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
+from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
@@ -134,6 +135,28 @@ async def test_reconfigure_changes_station_in_place(
     entry = hub("123")
     entry.add_to_hass(hass)
     subentry = next(iter(entry.subentries.values()))
+    original_settings = {
+        "cron_expression": "0 6 * * *",
+        "price_stale_hours": 48,
+        "tracked_fuels": ["HVO"],
+        "tracked_service_modes": ["served"],
+    }
+    hass.config_entries.async_update_subentry(
+        entry, subentry, data={CONF_STATION_ID: "123", **original_settings}
+    )
+    manager = MagicMock()
+    manager.registry_station_types.return_value = ()
+    manager.async_ensure_registry = AsyncMock(
+        return_value=RegistrySnapshot(
+            stations=(
+                {"id": "123", "name": "Current", "municipality": "Roma"},
+                {"id": "456", "name": "Replacement", "municipality": "Roma"},
+            ),
+            updated_at=datetime.now(UTC),
+            is_stale=False,
+        )
+    )
+    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
     validate_station = AsyncMock(return_value={"name": "New Station"})
     monkeypatch.setattr(config_flow, "_validate_station", validate_station)
     monkeypatch.setattr(hass.config_entries, "async_reload", AsyncMock(return_value=True))
@@ -141,20 +164,23 @@ async def test_reconfigure_changes_station_in_place(
         (entry.entry_id, "station"),
         context={"source": "reconfigure", "subentry_id": subentry.subentry_id},
     )
-    assert result["type"] is FlowResultType.FORM
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {
-            CONF_STATION_ID: "456",
-            "cron_expression": "30 8 * * *",
-            "price_stale_hours": "24",
-            "tracked_fuels": [],
-            "tracked_service_modes": [],
-        },
-    )
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["station_settings", "change_station"]
+    configure = hass.config_entries.subentries.async_configure
+    result = await configure(result["flow_id"], {"next_step_id": "change_station"})
+    assert result["menu_options"] == ["home", "coordinates", "zone", "area", "station_id"]
+    result = await configure(result["flow_id"], {"next_step_id": "area"})
+    result = await configure(result["flow_id"], {"municipality": "Roma"})
+    assert result["step_id"] == "select_station"
+    selector = next(iter(result["data_schema"].schema.values()))
+    assert selector.config["multiple"] is False
+    assert [option["value"] for option in selector.config["options"]] == ["456"]
+    result = await configure(result["flow_id"], {CONF_STATION_ID: "456"})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
-    assert subentry.data[CONF_STATION_ID] == "456"
+    assert subentry.data == {CONF_STATION_ID: "456", **original_settings}
+    assert len(entry.subentries) == 1
+    validate_station.assert_awaited_once_with(hass, "456")
     assert subentry.unique_id == "456"
     assert subentry.title == "New Station"
 
@@ -230,28 +256,72 @@ async def test_custom_cron_validation(hass, monkeypatch) -> None:
     entry = hub("123")
     entry.add_to_hass(hass)
     subentry = next(iter(entry.subentries.values()))
-    monkeypatch.setattr(
-        config_flow, "_validate_station", AsyncMock(return_value={"name": "Station"})
+    hass.config_entries.async_update_subentry(
+        entry,
+        subentry,
+        data={
+            CONF_STATION_ID: "123",
+            "tracked_service_modes": ["servito"],
+            "tracked_fuels": ["Premium"],
+        },
     )
-    monkeypatch.setattr(hass.config_entries, "async_reload", AsyncMock(return_value=True))
-    result = await hass.config_entries.subentries.async_init(
-        (entry.entry_id, "station"),
-        context={"source": "reconfigure", "subentry_id": subentry.subentry_id},
+    entry.runtime_data = MagicMock(
+        stations={
+            subentry.subentry_id: MagicMock(
+                coordinator=MagicMock(data={"fuels": {"hvo_servito": {}}})
+            )
+        }
     )
-    values = {
-        CONF_STATION_ID: "123",
-        "cron_expression": "bad",
-        "price_stale_hours": "72",
-        "tracked_fuels": [],
-        "tracked_service_modes": [],
-    }
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], values)
-    assert result["errors"] == {"cron_expression": "invalid_cron_expression"}
-    values["cron_expression"] = "0 6 * * *"
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], values)
+    with monkeypatch.context() as clock:
+        rome = ZoneInfo("Europe/Rome")
+        clock.setattr(config_flow.dt_util, "DEFAULT_TIME_ZONE", rome)
+        clock.setattr(config_flow.dt_util, "now", lambda: datetime(2026, 10, 19, 6, tzinfo=rome))
+        monkeypatch.setattr(hass.config_entries, "async_reload", AsyncMock(return_value=True))
+        result = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, "station"),
+            context={"source": "reconfigure", "subentry_id": subentry.subentry_id},
+        )
+        configure = hass.config_entries.subentries.async_configure
+        result = await configure(result["flow_id"], {"next_step_id": "station_settings"})
+        assert result["description_placeholders"] == {"next_run": "2026-10-19 08:30 CEST"}
+        fields = {
+            marker.schema: (marker.default(), selector.config)
+            for marker, selector in result["data_schema"].schema.items()
+        }
+        assert fields["refresh_schedule"][0] == "daily"
+        assert fields["refresh_schedule"][1]["translation_key"] == "refresh_schedule"
+        assert fields["price_stale_hours"][1]["translation_key"] == "price_stale_hours"
+        saved_modes, modes = fields["tracked_service_modes"]
+        assert saved_modes == ["served"]
+        assert modes["options"] == ["self", "served"]
+        assert modes["translation_key"] == "service_mode"
+        saved_fuels, fuels = fields["tracked_fuels"]
+        assert saved_fuels == ["Premium"]
+        assert set(fuels["options"]) == {"Premium", "Benzina", "Gasolio", "GPL", "Metano", "HVO"}
+        assert fuels["multiple"]
+        assert fuels["custom_value"]
+        original = dict(subentry.data)
+        result = await configure(
+            result["flow_id"],
+            {
+                "refresh_schedule": "custom",
+                "price_stale_hours": "72",
+                "tracked_fuels": ["Premium", "HVO"],
+                "tracked_service_modes": ["served"],
+            },
+        )
+        assert result["step_id"] == "custom_cron"
+        assert result["description_placeholders"] == {"next_run": "2026-10-19 08:30 CEST"}
+        result = await configure(result["flow_id"], {"cron_expression": "bad"})
+        assert result["errors"] == {"cron_expression": "invalid_cron_expression"}
+        assert _suggestions(result)["cron_expression"] == "bad"
+        assert subentry.data == original
+        result = await configure(result["flow_id"], {"cron_expression": "0 6 * * *"})
     assert result["type"] is FlowResultType.ABORT
     assert subentry.data["cron_expression"] == "0 6 * * *"
     assert subentry.data["price_stale_hours"] == 72
+    assert subentry.data["tracked_fuels"] == ["Premium", "HVO"]
+    assert subentry.data["tracked_service_modes"] == ["served"]
 
 
 async def test_docker_probe_accepts_all_configured_search_results(hass, monkeypatch) -> None:

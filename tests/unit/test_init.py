@@ -2000,15 +2000,15 @@ def test_unload_entry_cancels_initial_refresh_task() -> None:
     assert pending_task.cancelled()
 
 
-def test_migrate_entry_version_one_removes_config_type() -> None:
+def test_migrate_entry_rejects_unsupported_version(caplog) -> None:
     hass = MagicMock()
-    entry = SimpleNamespace(version=1, data={"station_id": "123", "config_type": "old"})
+    entry = SimpleNamespace(version=1)
 
-    assert asyncio.run(init_module.async_migrate_entry(hass, entry)) is True
-    hass.config_entries.async_update_entry.assert_called_once_with(
-        entry,
-        data={"station_id": "123"},
-        version=2,
+    assert asyncio.run(init_module.async_migrate_entry(hass, entry)) is False
+    hass.config_entries.async_update_entry.assert_not_called()
+    assert (
+        "Unsupported config entry version 1; please remove and re-add the integration"
+        in caplog.text
     )
 
 

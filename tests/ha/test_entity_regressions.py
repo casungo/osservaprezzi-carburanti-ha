@@ -70,6 +70,7 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
 
     entry = MockConfigEntry(
         domain=DOMAIN,
+        version=2,
         title="Station",
         unique_id=STATION_ID,
         data={CONF_STATION_ID: STATION_ID},
@@ -270,6 +271,7 @@ async def test_price_units_in_entities_comparison_and_events(hass, monkeypatch) 
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: None)
     entry = MockConfigEntry(
         domain=DOMAIN,
+        version=2,
         title="Station",
         unique_id=STATION_ID,
         data={CONF_STATION_ID: STATION_ID},

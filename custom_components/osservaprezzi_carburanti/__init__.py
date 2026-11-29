@@ -506,12 +506,12 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
     """Migrate older config entries to the current schema."""
     _LOGGER.debug("Migrating config entry from version %s", config_entry.version)
 
-    if config_entry.version == 1:
-        new_data = config_entry.data.copy()
-        new_data.pop("config_type", None)
-
-        hass.config_entries.async_update_entry(config_entry, data=new_data, version=2)
-        _LOGGER.info("Migrated config entry from version 1 to 2, removed config_type")
+    if config_entry.version < 2:
+        _LOGGER.error(
+            "Unsupported config entry version %s; please remove and re-add the integration",
+            config_entry.version,
+        )
+        return False
 
     if config_entry.version == 2:
         station_id = str(config_entry.data[CONF_STATION_ID])

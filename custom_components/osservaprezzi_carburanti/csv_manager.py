@@ -114,10 +114,6 @@ class CSVStationManager:
         self._csv_last_modified: str | None = None
         self._cache_path = hass.config.path(STORAGE_DIR, f"{DOMAIN}_cache.json")
         self._metadata_path = hass.config.path(STORAGE_DIR, f"{DOMAIN}_cache_metadata.json")
-        self._legacy_csv_paths = (
-            hass.config.path("osservaprezzi_stations.csv"),
-            hass.config.path(STORAGE_DIR, f"{DOMAIN}_stations.csv"),
-        )
         self._detected_separator = "|"
         self._operation_lock = asyncio.Lock()
         self._cache_generation = 0
@@ -146,33 +142,6 @@ class CSVStationManager:
 
         cancel = async_call_later(self.hass, CSV_IDLE_EVICTION_SECONDS, evict)
         self._cancel_eviction = cancel
-
-    async def _async_migrate_legacy_files(self) -> None:
-        """Migrate the legacy JSON cache and remove obsolete raw CSV files."""
-        old_cache = self.hass.config.path("osservaprezzi_cache.json")
-        old_exists = await self.hass.async_add_executor_job(os.path.exists, old_cache)
-        if old_exists:
-            new_exists = await self.hass.async_add_executor_job(os.path.exists, self._cache_path)
-            if not new_exists:
-                try:
-                    await self.hass.async_add_executor_job(os.replace, old_cache, self._cache_path)
-                    _LOGGER.info("Migrated legacy JSON station cache")
-                except OSError as err:
-                    _LOGGER.warning("Failed to migrate legacy JSON station cache: %s", err)
-
-        await self._async_remove_legacy_csv_files()
-
-    async def _async_remove_legacy_csv_files(self) -> None:
-        """Best-effort remove raw CSV caches created by released versions."""
-        for file_path in self._legacy_csv_paths:
-            try:
-                exists = await self.hass.async_add_executor_job(os.path.exists, file_path)
-                if not exists:
-                    continue
-                await self.hass.async_add_executor_job(os.remove, file_path)
-                _LOGGER.info("Removed legacy raw station cache")
-            except OSError as err:
-                _LOGGER.warning("Failed to remove legacy raw station cache: %s", err)
 
     @property
     def last_update(self) -> datetime | None:
@@ -727,7 +696,6 @@ class CSVStationManager:
     async def _async_initialize(self) -> bool:
         """Initialize the CSV manager while the operation lock is held."""
         _LOGGER.info("Initializing CSV station data")
-        await self._async_migrate_legacy_files()
 
         cache_loaded = await self._async_load_cached_data()
         _LOGGER.info(
@@ -814,7 +782,6 @@ class CSVStationManager:
                 _LOGGER.error("Error clearing CSV cache: %s", err)
                 success = False
 
-            await self._async_remove_legacy_csv_files()
             if success:
                 _LOGGER.info("CSV cache cleared successfully")
             return success

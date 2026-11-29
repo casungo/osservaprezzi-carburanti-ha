@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import callback
@@ -15,6 +15,8 @@ from .const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, ScheduleChangeType
 from .coordinator import CarburantiDataUpdateCoordinator
 from .data_helpers import station_display_name
 from .schedule import compute_next_change
+
+_SUPPORTS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__annotations__", {})
 
 
 def hub_device_info() -> DeviceInfo:
@@ -61,10 +63,8 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
         """Return the device info shared by all station entities."""
         station_info = self.station_info
         station_name = station_display_name(station_info, self._station_id)
-        # HA 2026.3 uses via_device. Newer releases still accept it at runtime.
-        return DeviceInfo(  # type: ignore[typeddict-unknown-key]
+        device_info = DeviceInfo(
             identifiers={(DOMAIN, self._station_id)},
-            via_device=(DOMAIN, HUB_UNIQUE_ID),
             entry_type=DeviceEntryType.SERVICE,
             name=station_name,
             manufacturer=station_info.get("brand"),
@@ -73,6 +73,16 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
                 f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{self._station_id}"
             ),
         )
+        if (
+            _SUPPORTS_VIA_DEVICE_ID
+            and (hub_device_id := self.coordinator.config_entry.runtime_data.hub_device_id)
+            is not None
+        ):
+            device_info["via_device_id"] = hub_device_id
+        else:
+            # Home Assistant versions before 2026.8 use the hub identifier.
+            cast(dict[str, object], device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
+        return device_info
 
 
 class ScheduleAwareEntity(OsservaprezziBaseEntity):

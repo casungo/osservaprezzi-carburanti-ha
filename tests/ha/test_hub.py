@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -159,7 +160,7 @@ async def test_subentry_add_and_reconfigure(hass, monkeypatch):
     assert subentry.data["cron_expression"] == "0 */6 * * *"
 
 
-async def test_market_summary_tracks_station_updates(hass, monkeypatch):
+async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     def fresh_payload(hass, station_id):
         payload = _station_payload(station_id)
         payload["fuels"][0]["insertDate"] = dt_util.utcnow().isoformat()
@@ -185,10 +186,17 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
         device_id=legacy_market.id,
     )
     registry.async_update_entity(legacy_average.entity_id, name="My average")
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    with caplog.at_level(logging.WARNING, logger="homeassistant.helpers.frame"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert not [
+        record.message
+        for record in caplog.records
+        if record.name == "homeassistant.helpers.frame" and record.levelno >= logging.WARNING
+    ]
     hub_device = devices.async_get_device_by_identifier((DOMAIN, HUB_UNIQUE_ID), entry.entry_id)
     assert hub_device is not None
+    assert entry.runtime_data.hub_device_id == hub_device.id
     assert hub_device.name == "Osservaprezzi Carburanti"
     assert hub_device.manufacturer == "MIMIT"
     assert hub_device.model == "Osservaprezzi Carburanti"

@@ -1323,7 +1323,7 @@ def test_stale_cleanup_matches_each_entity_to_its_own_subentry(monkeypatch) -> N
     )
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: registry)
 
-    init_module._async_cleanup_stale_registry(MagicMock(), entry)
+    init_module._async_cleanup_stale_registry(MagicMock(), entry, MagicMock(), "hub_device")
 
     assert registry.removed == ["sensor.replaced", "sensor.removed"]
     assert registry.updated == []
@@ -2103,7 +2103,6 @@ def test_stale_cleanup_removes_orphaned_devices(monkeypatch, modern) -> None:
         async_update_entity=MagicMock(),
     )
     device_registry = SimpleNamespace(
-        async_get_or_create=MagicMock(return_value=SimpleNamespace(id="dev_hub")),
         async_update_device=MagicMock(),
         async_remove_device=MagicMock(),
     )
@@ -2116,7 +2115,6 @@ def test_stale_cleanup_removes_orphaned_devices(monkeypatch, modern) -> None:
     other = SimpleNamespace(id="dev_other", identifiers={("other_domain", "100")})
 
     monkeypatch.setattr(init_module.er, "async_get", lambda _hass: entity_registry)
-    monkeypatch.setattr(init_module.dr, "async_get", lambda _hass: device_registry)
     monkeypatch.setattr(
         init_module.dr,
         "async_entries_for_config_entry",
@@ -2124,7 +2122,7 @@ def test_stale_cleanup_removes_orphaned_devices(monkeypatch, modern) -> None:
     )
 
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_stale_registry(hass, entry)
+    init_module._async_cleanup_stale_registry(hass, entry, device_registry, "dev_hub")
 
     if modern:
         device_registry.async_remove_device.assert_called_once_with("dev_old")
@@ -2183,9 +2181,7 @@ def test_cleanup_moves_market_summary_to_hub(monkeypatch) -> None:
         entities=entities, async_remove=MagicMock(), async_update_entity=MagicMock()
     )
     devices = MagicMock()
-    devices.async_get_or_create.return_value.id = "hub_device"
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: registry)
-    monkeypatch.setattr(init_module.dr, "async_get", lambda hass: devices)
     monkeypatch.setattr(
         init_module.dr,
         "async_entries_for_config_entry",
@@ -2200,13 +2196,10 @@ def test_cleanup_moves_market_summary_to_hub(monkeypatch) -> None:
         init_module.er, "async_entries_for_device", MagicMock(return_value=entities.values())
     )
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_stale_registry(MagicMock(), entry)
+    init_module._async_cleanup_stale_registry(MagicMock(), entry, devices, "hub_device")
     registry.async_remove.assert_not_called()
     for entity in entities.values():
         registry.async_update_entity.assert_any_call(entity.entity_id, device_id="hub_device")
-    devices.async_get_or_create.assert_called_once_with(
-        config_entry_id=entry.entry_id, **init_module.hub_device_info()
-    )
     devices.async_update_device.assert_not_called()
     devices.async_remove_device.assert_called_once_with("market")
 

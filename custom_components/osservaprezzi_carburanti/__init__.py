@@ -306,7 +306,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
         for subentry in entry.subentries.values():
             if subentry.subentry_type == SUBENTRY_TYPE_STATION:
                 await _setup_station(subentry)
-        _async_cleanup_stale_registry(hass, entry)
+        device_registry = dr.async_get(hass)
+        hub_device = device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id, **hub_device_info()
+        )
+        entry.runtime_data.hub_device_id = hub_device.id
+        _async_cleanup_stale_registry(hass, entry, device_registry, hub_device.id)
         existing = {id(platform) for platform in entity_platform.async_get_platforms(hass, DOMAIN)}
         setup_task = hass.async_create_task(
             hass.config_entries.async_forward_entry_setups(entry, PLATFORMS),
@@ -388,7 +393,12 @@ def _async_cleanup_legacy_entity_registry(
             entity_registry.async_update_entity(entity.entity_id, name=None)
 
 
-def _async_cleanup_stale_registry(hass: HomeAssistant, entry: OsservaprezziConfigEntry) -> None:
+def _async_cleanup_stale_registry(
+    hass: HomeAssistant,
+    entry: OsservaprezziConfigEntry,
+    device_registry: dr.DeviceRegistry,
+    hub_device_id: str,
+) -> None:
     """Remove registry records for obsolete station associations."""
     station_ids = {
         subentry_id: str(subentry.data[CONF_STATION_ID])
@@ -403,10 +413,6 @@ def _async_cleanup_stale_registry(hass: HomeAssistant, entry: OsservaprezziConfi
         if station_id is None or not entity.unique_id.startswith(f"{station_id}_"):
             entity_registry.async_remove(entity.entity_id)
 
-    device_registry = dr.async_get(hass)
-    hub_device = device_registry.async_get_or_create(
-        config_entry_id=entry.entry_id, **hub_device_info()
-    )
     expected_identifiers = {(DOMAIN, station_id) for station_id in station_ids.values()}
     expected_identifiers.add((DOMAIN, HUB_UNIQUE_ID))
     for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
@@ -414,7 +420,7 @@ def _async_cleanup_stale_registry(hass: HomeAssistant, entry: OsservaprezziConfi
         if identifiers & expected_identifiers:
             continue
         if (DOMAIN, "market_summary") in identifiers:
-            _async_move_market_summary(entity_registry, device_registry, device.id, hub_device.id)
+            _async_move_market_summary(entity_registry, device_registry, device.id, hub_device_id)
             continue
         if any(
             isinstance(item, tuple)

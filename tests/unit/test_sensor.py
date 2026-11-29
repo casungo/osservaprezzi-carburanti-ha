@@ -17,7 +17,7 @@ sys.path.insert(0, ".")
 
 from custom_components.osservaprezzi_carburanti import entity as entity_module
 from custom_components.osservaprezzi_carburanti import sensor as sensor_module
-from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
+from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID
 from custom_components.osservaprezzi_carburanti.entity import _get_available_service_ids
 from custom_components.osservaprezzi_carburanti.runtime import OsservaprezziRuntimeData
 from custom_components.osservaprezzi_carburanti.schedule import (
@@ -273,6 +273,32 @@ class TestEntitySetupRegression:
 
         assert entity.device_info["name"] == "12345"
         assert entity.device_info["model"] == "Fuel Station"
+
+    @pytest.mark.parametrize(
+        ("supports_via_device_id", "hub_device_id", "expected_link"),
+        [
+            (True, "hub_device", {"via_device_id": "hub_device"}),
+            (True, None, {"via_device": (DOMAIN, HUB_UNIQUE_ID)}),
+            (False, "hub_device", {"via_device": (DOMAIN, HUB_UNIQUE_ID)}),
+        ],
+    )
+    def test_station_device_hub_link(
+        self, monkeypatch, supports_via_device_id, hub_device_id, expected_link
+    ):
+        monkeypatch.setattr(entity_module, "_SUPPORTS_VIA_DEVICE_ID", supports_via_device_id)
+        coordinator = SimpleNamespace(
+            data=None,
+            config_entry=SimpleNamespace(
+                runtime_data=OsservaprezziRuntimeData(stations={}, hub_device_id=hub_device_id)
+            ),
+        )
+        subentry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
+
+        device_info = StationLocationSensor(coordinator, subentry).device_info
+
+        assert {
+            key: device_info[key] for key in ("via_device_id", "via_device") if key in device_info
+        } == expected_link
 
     def test_price_sensor_handles_missing_data_and_unknown_fuel(self):
         coordinator = SimpleNamespace(data=None, hass=SimpleNamespace())

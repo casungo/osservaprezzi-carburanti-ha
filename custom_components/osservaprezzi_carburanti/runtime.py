@@ -28,6 +28,7 @@ class OsservaprezziRuntimeData:
     """Resources owned by a loaded config entry."""
 
     stations: dict[str, StationRuntimeData]
+    hub_device_id: str | None = None
 
 
 type OsservaprezziConfigEntry = ConfigEntry[OsservaprezziRuntimeData]

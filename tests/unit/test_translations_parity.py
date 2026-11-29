@@ -97,6 +97,7 @@ def test_service_field_parity() -> None:
 
 def test_static_translation_keys() -> None:
     document = translations()[0]
+    exception_keys: set[str] = set()
     for path in ROOT.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         constants = {
@@ -140,6 +141,7 @@ def test_static_translation_keys() -> None:
                         section = document["entity"][path.stem]
                     else:
                         section = document["exceptions"]
+                        exception_keys.add(key)
                     assert key in section, f"{path.name}:{node.lineno}: {key}"
             elif isinstance(node, (ast.Assign, ast.AnnAssign)):
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]
@@ -155,6 +157,17 @@ def test_static_translation_keys() -> None:
                             assert value.value in document["entity"][path.stem], (
                                 f"{path.name}:{node.lineno}: {value.value}"
                             )
+
+    orphaned_exceptions = document["exceptions"].keys() - exception_keys
+    assert not orphaned_exceptions, (
+        f"Orphaned exception translations: {sorted(orphaned_exceptions)}"
+    )
+
+
+def test_removed_station_sensor_translation_keys() -> None:
+    removed = {"station_display_name", "station_id", "station_brand"}
+    orphaned = removed & translations()[0]["entity"]["sensor"].keys()
+    assert not orphaned, f"Removed station sensor translations: {sorted(orphaned)}"
 
 
 def test_service_entity_translation_keys() -> None:

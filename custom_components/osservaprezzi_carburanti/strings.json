@@ -88,9 +88,7 @@
       "station_validation_failed": "Could not validate {failed_station} (ID {failed_station_id}). Check the selection and retry."
     },
     "abort": {
-      "already_configured": "This configuration is already set up",
-      "invalid_station": "Invalid station ID or station not found.",
-      "reconfigure_successful": "The monitored station was changed successfully."
+      "already_configured": "This configuration is already set up"
     }
   },
   "issues": {
@@ -149,15 +147,6 @@
             }
           }
         }
-      },
-      "station_display_name": {
-        "name": "Station Name"
-      },
-      "station_id": {
-        "name": "Osservaprezzi ID"
-      },
-      "station_brand": {
-        "name": "Brand"
       },
       "station_company": {
         "name": "Company"
@@ -393,9 +382,6 @@
   "exceptions": {
     "refresh_failed": {
       "message": "Unable to refresh station prices. Try again later."
-    },
-    "no_active_entries": {
-      "message": "No active Osservaprezzi entries."
     },
     "no_matching_entries": {
       "message": "No matching active Osservaprezzi entries."

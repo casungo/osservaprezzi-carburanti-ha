@@ -4,6 +4,8 @@
 
 Integrazione custom per Home Assistant che monitora prezzi, orari e servizi dei distributori italiani dalle fonti ufficiali [Osservaprezzi del MIMIT](https://carburanti.mise.gov.it/).
 
+Questa guida descrive la v3.0 a partire dalla v3.0.0-beta.2. L’integrazione richiede Home Assistant 2026.3 o successivo.
+
 ## Anteprima
 
 Prezzi di due stazioni pubbliche mostrati con le schede integrate di Home Assistant:
@@ -29,10 +31,11 @@ Seleziona una o più stazioni dai risultati in un unico flusso di configurazione
 
 ## Funzionalità principali
 
-- **Sensori dei prezzi carburante** — sensori automatici in `€/L` (3 decimali) per ogni carburante e modalità (Self / Servito), con variazione, direzione (`up`/`down`/`unchanged`/`new`), rilevamento prezzi obsoleti e statistiche mobili a 30 giorni (`min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`).
-- **5 metodi di ricerca e configurazione** — ricerca locale sull'anagrafica ufficiale MIMIT in cache vicino a Casa, a coordinate manuali, a una zona Home Assistant o per comune/provincia, oltre all'inserimento diretto dell'ID stazione. Supporta selezione multipla e azione **Riconfigura**.
+- **Sensori dei prezzi carburante** — sensori automatici dei prezzi (3 decimali) per ogni carburante e modalità (Self / Servito), con variazione, direzione (`up`/`down`/`unchanged`/`new`), rilevamento prezzi obsoleti e statistiche mobili a 30 giorni (`min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`).
+- **Market Summary** — prezzo più economico e prezzo medio tra le stazioni configurate nell’Hub.
+- **5 metodi di ricerca e configurazione** — ricerca locale sull'anagrafica ufficiale MIMIT in cache vicino a Casa, a coordinate manuali, a una zona Home Assistant o per comune/provincia, oltre all'inserimento diretto dell'ID stazione. Puoi selezionare più stazioni e modificare le impostazioni tramite **Configura stazione**.
 - **Privacy locale** — coordinate e zone vengono usate solo in memoria in Home Assistant per calcolare le distanze; non vengono mai salvate dall'integrazione né inviate al MIMIT.
-- **Aggiornamento e filtri flessibili** — frequenze preimpostate o espressioni cron a 5 campi (nel fuso di Home Assistant), soglia di obsolescenza configurabile (6–168 ore), filtri opzionali su carburanti e modalità Self/Servito, più pulsante **Aggiorna prezzi** per ogni stazione.
+- **Aggiornamento e filtri flessibili** — frequenze basate su espressioni cron a 5 campi (nel fuso di Home Assistant), soglia di obsolescenza configurabile (6–168 ore), filtri opzionali su carburanti e modalità Self/Servito, più pulsante **Aggiorna prezzi** per ogni stazione.
 - **Orari, servizi e metadati** — sensore binario aperto/chiuso, sensore prossimo cambio orario (con festività nazionali italiane), sensori informativi e posizione GPS, e sensori binari diagnostici per 11 servizi di stazione.
 - **Azioni, eventi e blueprint** — confronto con classifica ordinata (incluso costo/risparmio per litri di rifornimento e ordinamento per distanza), aggiornamento mirato, ricerca nel registro locale, evento `osservaprezzi_carburanti_price_changed` e blueprint pronti all'uso.
 - **Resilienza e Riparazioni** — mantiene l'ultimo payload valido tra riavvii e disservizi temporanei, apre riparazioni guidate quando una stazione non esiste più (404) e segnala se l'anagrafica CSV condivisa è obsoleta.
@@ -73,7 +76,9 @@ Disattiva lo switch per tornare alle sole release stabili negli aggiornamenti fu
 
 ## Configurazione
 
-Vai su **Impostazioni → Dispositivi e servizi → + Aggiungi integrazione**, cerca **Osservaprezzi Carburanti**, oppure clicca qui:
+Home Assistant ha un solo Hub **Osservaprezzi Carburanti** con una sottovoce (subentry) per ogni stazione monitorata. Ogni stazione ha il proprio dispositivo e le proprie entità.
+
+Per configurare l’Hub, vai su **Impostazioni → Dispositivi e servizi → + Aggiungi integrazione** e cerca **Osservaprezzi Carburanti**. Puoi anche usare questo collegamento.
 
 [![Apri la tua istanza di Home Assistant e avvia la configurazione di una nuova integrazione.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=osservaprezzi_carburanti)
 
@@ -85,15 +90,24 @@ Vai su **Impostazioni → Dispositivi e servizi → + Aggiungi integrazione**, c
 - **Cerca nel registro delle stazioni** — filtra per comune, provincia, testo libero e tipologia impianto (senza distinzione tra maiuscole/accenti, 1–100 risultati).
 - **Inserisci ID stazione** — inserimento diretto usando l'ID nell'URL `https://carburanti.mise.gov.it/ospzSearch/dettaglio/<ID>`.
 
-Usa **Riconfigura** su una stazione già configurata per cambiarla in qualsiasi momento senza rimuovere e ricreare l'integrazione.
+Scegli una o più stazioni durante la configurazione dell’Hub. Per aggiungerne una in seguito, apri l’Hub e scegli **Aggiungi stazione**. Usa **Configura stazione** sulla sottovoce per modificare l’ID o le impostazioni della stazione.
 
-### Opzioni
+### Opzioni dell’Hub e delle stazioni
 
-Per ogni stazione configurata puoi impostare:
+Apri le opzioni dell’Hub per impostare la frequenza di aggiornamento e la soglia di obsolescenza predefinite. Puoi impostare valori diversi nella sottovoce di ogni stazione.
 
-- **Frequenza di aggiornamento** — preimpostazioni: giornaliero alle 08:30 (default, `30 8 * * *`), due volte al giorno alle 07:30 e 19:30 (`30 7,19 * * *`), ogni 6 ore (`0 */6 * * *`), giorni feriali alle 08:00 (`0 8 * * 1-5`), oppure cron **Personalizzata** a 5 campi (puoi validarla su [Crontab Guru](https://crontab.guru/)). Mostra l'anteprima del prossimo aggiornamento nel fuso orario di Home Assistant.
-- **Soglia prezzo obsoleto** — considera un prezzo obsoleto dopo `6`, `12`, `24` (default), `48`, `72` o `168` ore.
-- **Carburanti e modalità tracciati** — opzionalmente limita la creazione dei sensori solo ai carburanti e/o modalità (Self / Servito) scelti (lascia vuoto per tracciarli tutti).
+- **Frequenza di aggiornamento** — inserisci un’espressione cron a 5 campi nel fuso orario di Home Assistant. Il valore predefinito è ogni giorno alle 08:30 (`30 8 * * *`). Ad esempio, `30 7,19 * * *` aggiorna i prezzi alle 07:30 e alle 19:30. [Crontab Guru](https://crontab.guru/)
+- **Soglia di obsolescenza** — per impostazione predefinita, i prezzi sono considerati obsoleti dopo 24 ore.
+- **Market Summary** — scegli quali carburanti riepilogare tra quelli rilevati nelle stazioni configurate e se escludere i prezzi obsoleti dal riepilogo. L’Hub espone i sensori **Più economico** e **Media** per i carburanti selezionati.
+- **Carburanti e modalità tracciati** — nella sottovoce di ogni stazione puoi limitare i sensori di prezzo a determinati carburanti e/o modalità Self e Servito. Lascia vuota la selezione per tracciarli tutti.
+
+### Aggiornamento da v2.x a v3.0
+
+- Home Assistant sposta automaticamente le stazioni esistenti nelle sottovoci dell’Hub. Conserva gli ID e lo storico Recorder delle entità mantenute, oltre agli ID dei dispositivi delle stazioni.
+- Sostituisci i riferimenti ai sensori rimossi di nome, ID Osservaprezzi e marchio nelle dashboard, nei template e nelle automazioni. Nome e marchio sono disponibili come attributi dei sensori di prezzo e del sensore Posizione.
+- **Prossimo cambio orario** ora ha una data e ora come stato e indica il tipo di cambio in `change_type`. Leggi la data e l’ora dallo stato al posto di `next_change_time`. Per i calcoli, usa lo stato al posto di `minutes_until_change` e l’attributo `last_update` del sensore di prezzo al posto di `price_age_minutes`. Usa `price_is_stale` per sapere se un prezzo è obsoleto.
+- Verifica le unità nei template che usano prezzi di Metano, GNL, CNG o LNG. Questi prezzi sono espressi in `€/kg`.
+- Usa `target:` di Home Assistant per selezionare dispositivi o entità nelle azioni di aggiornamento e confronto. Nei template che leggono le classifiche, usa `subentry_id` per la sottovoce di Home Assistant e `station_id` per l’ID Osservaprezzi.
 
 ---
 
@@ -101,9 +115,10 @@ Per ogni stazione configurata puoi impostare:
 
 | Piattaforma | Entità | Dettagli |
 | --- | --- | --- |
-| **Sensor** | Prezzi carburante (uno per carburante e modalità Self/Servito) | Stato in `€/L` (3 decimali). Attributi: `fuel_type_name`, `is_self_service`, `last_update`, `validity_date`, `previous_price`, `price_changed_at`, `price_delta`, `price_direction`, `price_is_stale`, `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, più metadati stazione. |
-| **Sensor** | Informazioni stazione (`Nome Stazione`, `ID Osservaprezzi`, `Marchio`, `Società`, `Telefono`, `Email`, `Sito Web`, `Posizione`) | Metadati diagnostici; `Posizione` espone le coordinate GPS per le schede mappa. |
-| **Sensor** | `Prossimo cambio orario` | Data e ora della prossima apertura o chiusura, tenendo conto delle festività nazionali. L’attributo `change_type` indica il tipo di cambio o descrive gli orari quando la data e l’ora non sono disponibili. |
+| **Sensor** | Prezzi carburante (uno per carburante e modalità Self/Servito) | Stato in `€/L` o in `€/kg` per Metano, GNL, CNG e LNG (3 decimali). Attributi: `fuel_type_name`, `is_self_service`, `last_update`, `validity_date`, `previous_price`, `price_changed_at`, `price_delta`, `price_direction`, `price_is_stale`, `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, più metadati stazione. |
+| **Sensor** | Market Summary (Più economico e Media per carburante) | Sull’Hub. Stato in `€/L` o in `€/kg` per Metano, GNL, CNG e LNG (3 decimali). Il sensore del prezzo più economico indica anche stazione e modalità di servizio. |
+| **Sensor** | Informazioni stazione (`Società`, `Telefono`, `Email`, `Sito Web`, `Posizione`) | Metadati diagnostici. `Posizione` è abilitato di default ed espone le coordinate GPS per le schede mappa. |
+| **Sensor** | `Prossimo cambio orario` | Data e ora (`TIMESTAMP` di Home Assistant) della prossima apertura o chiusura, tenendo conto delle festività nazionali italiane. Se non è previsto alcun cambio, la data e l’ora sono assenti. L’attributo `change_type` indica `opens_at`, `closes_at`, `always_open`, `no_schedule` o `no_opening`. |
 | **Binary sensor** | `Aperta` | Stato aperto/chiuso corrente con attributi `today_schedule`, `self_service_available` e `served_available`. |
 | **Binary sensor** | Servizi stazione (disabilitati di default, diagnostici) | Food & Beverage, Officina, Area Sosta Camper/Tir, Scarico Camper, Area Bambini, Bancomat, Servizi per Disabili, Wi-Fi, Gommista, Autolavaggio, Ricarica Elettrica. |
 | **Button** | `Aggiorna prezzi` | Aggiorna manualmente solo quella stazione; utile anche per riprovare dopo errori temporanei. |
@@ -116,18 +131,24 @@ Tutte le azioni sono registrate globalmente sotto `osservaprezzi_carburanti`. Le
 
 | Azione | Risposta | Descrizione |
 | --- | --- | --- |
-| `compare_stations` | Obbligatoria (`stations`, `ranking`) | Confronta le stazioni caricate e restituisce una classifica ordinata. Supporta `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `liters` (calcola `estimated_total_eur` e `savings_eur`), `sort_by` (`price`/`distance`) e origine (`latitude`/`longitude` o `zone`). |
-| `refresh_prices` | Opzionale (`refreshed_station_ids`, `refreshed_count`) | Aggiorna tutte le stazioni attive, oppure solo quelle indicate tramite `device_id`, `entity_id` o `station_ids`. Segnala errore se non riesce a recuperare dati aggiornati. |
-| `search_registry` | Obbligatoria (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Cerca nel registro locale in cache per area (`municipality`, `province`, `query`, `station_type`) o vicinanza (`latitude`/`longitude` o `zone`, `radius_km`), fino a `limit` (1–50), indicando le stazioni già configurate. |
+| `compare_stations` | Obbligatoria (`stations`, `ranking`) | Confronta le stazioni caricate e restituisce una classifica con `subentry_id` e l’unità di prezzo `unit`. Usa `target:` per limitare il confronto ai dispositivi o alle entità delle stazioni selezionate. Supporta `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `liters` (calcola `estimated_total_eur` e `savings_eur`), `sort_by` (`price`/`distance`) e origine (`latitude`/`longitude` o `zone`). |
+| `refresh_prices` | Opzionale (`refreshed_station_ids`, `refreshed_count`) | Aggiorna tutte le stazioni attive, oppure solo quelle selezionate con `target:` (`device_id` o `entity_id`) o `data.station_ids`. Segnala errore se non riesce a recuperare dati aggiornati. |
+| `search_registry` | Obbligatoria (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Cerca nel registro locale in cache per area (`municipality`, `province`, `query`, `station_type`) o vicinanza (`latitude`/`longitude` o `zone`, `radius_km`), fino a `limit` (1–50), indicando le stazioni già configurate. I risultati per vicinanza includono `distance_km`. |
 | `force_csv_update` | Nessuna | Scarica subito il CSV ufficiale dell'anagrafica MIMIT e aggiorna tutte le stazioni caricate. |
 | `clear_cache` | Nessuna | Svuota la cache CSV condivisa, scarica una copia nuova e aggiorna tutte le stazioni caricate. |
 
 <details>
 <summary>Esempi YAML per le azioni</summary>
 
+Sostituisci gli ID delle entità di esempio con i tuoi. Ometti `target:` per confrontare tutte le stazioni caricate.
+
 ```yaml
-# Confronta il gasolio self-service tra le stazioni aperte per un pieno da 50L
+# Confronta 50 L di gasolio self-service nelle stazioni selezionate aperte
 action: osservaprezzi_carburanti.compare_stations
+target:
+  entity_id:
+    - sensor.station_one_diesel
+    - sensor.station_two_diesel
 data:
   fuel_type: gasolio
   service_mode: self
@@ -139,19 +160,19 @@ response_variable: station_comparison
 ```
 
 ```yaml
-# Aggiorna stazioni specifiche per ID (oppure usa device_id / entity_id)
+# Aggiorna la stazione a cui appartiene questa entità
 action: osservaprezzi_carburanti.refresh_prices
-data:
-  station_ids:
-    - "54233"
+target:
+  entity_id: sensor.station_one_diesel
 response_variable: refresh_result
 ```
 
 ```yaml
-# Cerca nel registro locale per comune o vicino a una zona
+# Cerca nel registro locale entro 5 km da Casa
 action: osservaprezzi_carburanti.search_registry
 data:
-  municipality: Roma
+  zone: zone.home
+  radius_km: 5
   query: Eni
   limit: 10
 response_variable: registry_results
@@ -167,7 +188,7 @@ response_variable: registry_results
 
 Ogni volta che un prezzo cambia durante un aggiornamento, l'integrazione emette `osservaprezzi_carburanti_price_changed` con:
 
-`station_id`, `station_name`, `fuel`, `fuel_key`, `is_self`, `old_price`, `new_price`, `delta` e `direction` (`up` / `down`).
+`station_id`, `station_name`, `fuel`, `fuel_key`, `is_self`, `old_price`, `new_price`, `delta`, `unit` (`€/L` o `€/kg`) e `direction` (`up` / `down`).
 
 ### Blueprint
 
@@ -185,7 +206,7 @@ Copia i file in `<config>/blueprints/automation/osservaprezzi_carburanti/` nella
 <details>
 <summary>Schede Lovelace integrate (Mappa, classifica Markdown, Entità)</summary>
 
-Sostituisci gli ID di esempio con quelli delle tue stazioni (abilita il sensore `Posizione` nel registro entità per usarlo nella mappa):
+Sostituisci gli ID di esempio con quelli delle tue stazioni. Usa direttamente il sensore `Posizione` della stazione nella scheda mappa.
 
 ```yaml
 type: map
@@ -277,9 +298,9 @@ Per mostrare tutti i carburanti raggruppati per nome, sostituisci `filter` con u
 ## Diagnostica e risoluzione dei problemi
 
 - **Diagnostica sicura per la privacy**: il download diagnostico di Home Assistant include opzioni, stato/conteggi del coordinator e stato del registro condiviso; ID stazione, nomi, indirizzi e coordinate sono oscurati o esclusi.
-- **I prezzi risultano obsoleti**: verifica l'espressione cron e la soglia di obsolescenza nelle opzioni dell'integrazione, poi esegui `osservaprezzi_carburanti.refresh_prices` (o premi il pulsante **Aggiorna prezzi** sul dispositivo).
+- **I prezzi risultano obsoleti**: verifica l'espressione cron e la soglia di obsolescenza nelle opzioni dell’Hub e verifica eventuali valori specifici della stazione, poi esegui `osservaprezzi_carburanti.refresh_prices` (o premi il pulsante **Aggiorna prezzi** sul dispositivo).
 - **La ricerca nel registro non trova nulla**: la copia locale del registro potrebbe essere datata — esegui `osservaprezzi_carburanti.force_csv_update` (o `clear_cache`) e riprova.
-- **Stazione non trovata (404)**: apri **Impostazioni → Sistema → Riparazioni** per sostituire l'ID stazione o rimuovere la configurazione.
+- **Stazione non trovata (404)**: apri **Impostazioni → Sistema → Riparazioni** per sostituire l’ID stazione o rimuovere la sottovoce.
 
 ---
 

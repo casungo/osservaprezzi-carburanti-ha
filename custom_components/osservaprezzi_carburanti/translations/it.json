@@ -88,9 +88,7 @@
       "station_validation_failed": "Impossibile verificare {failed_station} (ID {failed_station_id}). Controlla la selezione e riprova."
     },
     "abort": {
-      "already_configured": "Questa configurazione è già stata impostata",
-      "invalid_station": "ID stazione non valido o stazione non trovata.",
-      "reconfigure_successful": "La stazione monitorata è stata cambiata."
+      "already_configured": "Questa configurazione è già stata impostata"
     }
   },
   "issues": {
@@ -149,15 +147,6 @@
             }
           }
         }
-      },
-      "station_display_name": {
-        "name": "Nome impianto"
-      },
-      "station_id": {
-        "name": "ID Osservaprezzi"
-      },
-      "station_brand": {
-        "name": "Marchio"
       },
       "station_company": {
         "name": "Società"
@@ -393,9 +382,6 @@
   "exceptions": {
     "refresh_failed": {
       "message": "Non è stato possibile aggiornare i prezzi della stazione. Riprova più tardi."
-    },
-    "no_active_entries": {
-      "message": "Nessuna stazione Osservaprezzi attiva."
     },
     "no_matching_entries": {
       "message": "Nessuna stazione attiva corrisponde agli ID indicati."

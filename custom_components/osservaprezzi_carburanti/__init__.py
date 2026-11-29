@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
@@ -385,15 +386,20 @@ async def _async_cleanup_orphaned_stations(hass: HomeAssistant) -> None:
 def _async_cleanup_legacy_entity_registry(
     hass: HomeAssistant, entry: OsservaprezziConfigEntry, station_id: str
 ) -> None:
-    """Remove retired sensors and reset old default names during migration."""
+    """Remove retired entities and reset old default names during migration."""
     entity_registry = er.async_get(hass)
     prefix = f"{station_id}_"
     for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
         if not entity.unique_id.startswith(prefix):
             continue
         suffix = entity.unique_id.removeprefix(prefix)
-        if suffix in _LEGACY_REMOVED_ENTITY_UNIQUE_ID_SUFFIXES or (
-            entity.domain == "sensor" and suffix.startswith("service_")
+        if entity.domain == "geo_location" or (
+            entity.domain == "sensor"
+            and (
+                suffix in _LEGACY_REMOVED_ENTITY_UNIQUE_ID_SUFFIXES
+                or suffix == "open_closed"
+                or suffix.startswith("service_")
+            )
         ):
             entity_registry.async_remove(entity.entity_id)
         elif entity.name in _LEGACY_DEFAULT_ENTITY_NAMES:
@@ -509,15 +515,46 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
     """Migrate older config entries to the current schema."""
     _LOGGER.debug("Migrating config entry from version %s", config_entry.version)
 
-    if config_entry.version == 1:
-        new_data = config_entry.data.copy()
-        new_data.pop("config_type", None)
+    if config_entry.version in (1, 2):
+        raw_station_id = config_entry.data.get(CONF_STATION_ID)
+        station_id = (
+            ""
+            if raw_station_id is None or isinstance(raw_station_id, bool)
+            else str(raw_station_id).strip()
+        )
+        if not station_id:
+            _LOGGER.error(
+                "Legacy config entry %s has no valid station ID and cannot be migrated automatically",
+                config_entry.entry_id,
+            )
+            return False
 
-        hass.config_entries.async_update_entry(config_entry, data=new_data, version=2)
-        _LOGGER.info("Migrated config entry from version 1 to 2, removed config_type")
+        if config_entry.version == 1:
+            new_data = config_entry.data.copy()
+            new_options = config_entry.options.copy()
+            new_data.pop("config_type", None)
+            if "update_time" in new_options or "update_time" in new_data:
+                data_update_time = new_data.pop("update_time", None)
+                update_time = new_options.pop("update_time", data_update_time)
+                if CONF_CRON_EXPRESSION not in new_options and CONF_CRON_EXPRESSION not in new_data:
+                    match = (
+                        re.fullmatch(
+                            r"([01]?[0-9]|2[0-3]):([0-5][0-9])(?::[0-5][0-9])?",
+                            update_time.strip(),
+                        )
+                        if isinstance(update_time, str)
+                        else None
+                    )
+                    if match:
+                        hour, minute = map(int, match.groups())
+                        new_options[CONF_CRON_EXPRESSION] = f"{minute} {hour} * * *"
+                    else:
+                        _LOGGER.warning("Ignoring invalid legacy update_time: %r", update_time)
 
-    if config_entry.version == 2:
-        station_id = str(config_entry.data[CONF_STATION_ID])
+            hass.config_entries.async_update_entry(
+                config_entry, data=new_data, options=new_options, version=2
+            )
+
         _async_cleanup_legacy_entity_registry(hass, config_entry, station_id)
         station_title = config_entry.title
         station_data: dict[str, Any] = {CONF_STATION_ID: station_id}

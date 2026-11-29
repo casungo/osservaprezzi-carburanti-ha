@@ -27,6 +27,8 @@ from custom_components.osservaprezzi_carburanti import (
     diagnostics,
 )
 from custom_components.osservaprezzi_carburanti.const import (
+    CONF_CRON_EXPRESSION,
+    CONF_PRICE_STALE_HOURS,
     CONF_STATION_ID,
     CONF_TRACKED_SERVICE_MODES,
     CSV_REGISTRY_STALE_ISSUE,
@@ -63,6 +65,116 @@ def hub(*stations: str) -> MockConfigEntry:
     )
 
 
+@pytest.mark.parametrize(
+    ("version", "data", "options", "fuel_suffix", "cron", "retired"),
+    [
+        pytest.param(
+            1,
+            {"station_id": "123"},
+            {"update_time": "07:15:00"},
+            "self",
+            "15 7 * * *",
+            [],
+            id="v1.1.x",
+        ),
+        pytest.param(
+            1,
+            {"station_id": " 123 ", "config_type": "station"},
+            {"cron_expression": "0 6 * * *"},
+            "self",
+            "0 6 * * *",
+            [("sensor", "open_closed"), ("sensor", "service_1")],
+            id="v2.0.0-station",
+        ),
+        pytest.param(
+            2,
+            {"station_id": 123, "config_type": "station"},
+            {},
+            "servito",
+            None,
+            [
+                ("sensor", "open_closed"),
+                ("sensor", "service_1"),
+                ("geo_location", "geo"),
+                ("sensor", "brand"),
+            ],
+            id="v2.1.5",
+        ),
+    ],
+)
+async def test_historical_station_setup(
+    hass, monkeypatch, version, data, options, fuel_suffix, cron, retired
+):
+    payload = _station_payload("123")
+    payload["fuels"][0]["isSelf"] = fuel_suffix == "self"
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(return_value=payload),
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    entry = MockConfigEntry(domain=DOMAIN, version=version, data=data, options=options)
+    entry.add_to_hass(hass)
+    registry, devices = er.async_get(hass), dr.async_get(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, "123")}
+    )
+    preserved = {}
+    for suffix in (f"Benzina_{fuel_suffix}", "location"):
+        entity = registry.async_get_or_create(
+            "sensor",
+            DOMAIN,
+            f"123_{suffix}",
+            config_entry=entry,
+            device_id=device.id,
+            suggested_object_id=f"my_{suffix}",
+        )
+        registry.async_update_entity(entity.entity_id, name=f"My {suffix}")
+        preserved[suffix] = entity.entity_id
+    removed = [
+        registry.async_get_or_create(
+            domain,
+            DOMAIN,
+            f"123_{suffix}",
+            config_entry=entry,
+            device_id=device.id,
+        ).entity_id
+        for domain, suffix in retired
+    ]
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.version == 3
+    assert entry.unique_id == HUB_UNIQUE_ID
+    subentry = next(iter(entry.subentries.values()))
+    assert subentry.unique_id == subentry.data[CONF_STATION_ID] == "123"
+    assert subentry.data.get(CONF_CRON_EXPRESSION) == cron
+    assert "update_time" not in (entry.data.keys() | entry.options.keys() | subentry.data.keys())
+    for suffix, entity_id in preserved.items():
+        entity = registry.async_get(entity_id)
+        assert entity is not None
+        assert entity.name == f"My {suffix}"
+        assert entity.device_id == device.id
+        assert entity.config_subentry_id == subentry.subentry_id
+    assert all(registry.async_get(entity_id) is None for entity_id in removed)
+    open_entity_id = registry.async_get_entity_id("binary_sensor", DOMAIN, "123_open_closed")
+    assert open_entity_id is not None
+    assert hass.states.get(open_entity_id) is not None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_migration_rejects_v2_zone_entry(hass, caplog):
+    data = {"config_type": "zone", "latitude": 41.9, "longitude": 12.5}
+    entry = MockConfigEntry(domain=DOMAIN, version=1, data=data)
+    entry.add_to_hass(hass)
+
+    assert await async_migrate_entry(hass, entry) is False
+    assert entry.version == 1
+    assert entry.data == data
+    assert "has no valid station ID and cannot be migrated automatically" in caplog.text
+
+
 async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch):
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
@@ -76,7 +188,13 @@ async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch
             version=2,
             unique_id=f"station_{value}",
             data={CONF_STATION_ID: value, CONF_TRACKED_SERVICE_MODES: ["servito", "self"]},
-            options={CONF_TRACKED_SERVICE_MODES: ["servito"]} if value == "123" else {},
+            options={
+                CONF_TRACKED_SERVICE_MODES: ["servito"],
+                CONF_CRON_EXPRESSION: "15 7 * * *",
+                CONF_PRICE_STALE_HOURS: 48,
+            }
+            if value == "123"
+            else {},
             title=f"Station {value}",
         )
         for value in ("123", "456")
@@ -96,9 +214,27 @@ async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch
             config_entry=entry,
             device_id=device.id,
         )
+        registry.async_update_entity(entity.entity_id, name=f"My fuel {value}")
         original.append((device.id, entity.entity_id))
     old_hub_store = Store(hass, 1, f"{DOMAIN}.{entries[0].entry_id}.data")
-    cached_payload = {"cached": True}
+    now = dt_util.utcnow()
+    history = [
+        {"date": (now - timedelta(days=days)).date().isoformat(), "price": 1.798}
+        for days in range(29, -1, -1)
+    ]
+    cached_payload = {
+        "station_info": {"id": 123},
+        "fuels": {
+            "Benzina_servito": {
+                "price": 1.798,
+                "last_update": now.isoformat(),
+                "price_history": history,
+            }
+        },
+        "last_update": now.isoformat(),
+        "opening_hours": [],
+        "services": [],
+    }
     await old_hub_store.async_save(cached_payload)
     assert old_hub_store.key in hass_storage
     assert await async_migrate_entry(hass, entries[0])
@@ -131,8 +267,12 @@ async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch
     assert hub_device is not None
     assert migrated_summary.device_id == hub_device.id
     assert len(entries[0].subentries) == 2
+    assert first_station.data[CONF_CRON_EXPRESSION] == "15 7 * * *"
+    assert first_station.data[CONF_PRICE_STALE_HOURS] == 48
     assert await hass.config_entries.async_setup(entries[0].entry_id)
     await hass.async_block_till_done()
+    coordinator = entries[0].runtime_data.stations[first_station.subentry_id].coordinator
+    assert coordinator.data["fuels"]["Benzina_servito"]["price_history"] == history
     for value, (device_id, entity_id) in zip(("123", "456"), original, strict=True):
         subentry = next(s for s in entries[0].subentries.values() if s.unique_id == value)
         assert subentry.data[CONF_TRACKED_SERVICE_MODES] == (
@@ -142,6 +282,7 @@ async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch
         assert entity.config_entry_id == entries[0].entry_id
         assert entity.config_subentry_id == subentry.subentry_id
         assert entity.device_id == device_id
+        assert entity.name == f"My fuel {value}"
         assert devices.async_get(device_id) is not None
     assert await hass.config_entries.async_unload(entries[0].entry_id)
 

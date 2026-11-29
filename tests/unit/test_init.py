@@ -1441,35 +1441,51 @@ def test_cleanup_legacy_entity_registry_removes_stale_sensors(monkeypatch, suffi
     assert registry.removed == ["sensor.station_address"]
 
 
-def test_cleanup_legacy_entity_registry_removes_legacy_service_sensors(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("domain", "suffix", "removed"),
+    [
+        ("sensor", "service_1", True),
+        ("sensor", "open_closed", True),
+        ("binary_sensor", "open_closed", False),
+        *(("binary_sensor", f"service_{number}", False) for number in range(1, 12)),
+        ("button", "refresh_prices", False),
+        *(
+            ("sensor", suffix, False)
+            for suffix in (
+                "Benzina_self",
+                "Benzina_servito",
+                "location",
+                "next_change",
+                "company",
+                "phoneNumber",
+                "email",
+                "website",
+            )
+        ),
+        ("geo_location", "geo", True),
+    ],
+)
+def test_cleanup_legacy_entity_registry_respects_domain(monkeypatch, domain, suffix, removed):
+    entity_id = f"{domain}.station_{suffix}"
     registry = FakeEntityRegistry(
         {
-            "sensor.station_service": SimpleNamespace(
-                domain="sensor",
-                entity_id="sensor.station_service",
+            entity_id: SimpleNamespace(
+                domain=domain,
+                entity_id=entity_id,
                 platform=init_module.DOMAIN,
                 config_entry_id="entry_1",
-                unique_id="123_service_1",
-                name="Food & Beverage",
-            ),
-            "binary_sensor.station_service": SimpleNamespace(
-                domain="binary_sensor",
-                entity_id="binary_sensor.station_service",
-                platform=init_module.DOMAIN,
-                config_entry_id="entry_1",
-                unique_id="123_service_1",
+                unique_id=f"123_{suffix}",
                 name=None,
             ),
         }
     )
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: registry)
-    entry = SimpleNamespace(entry_id="entry_1", data={"station_id": "123"})
+    entry = SimpleNamespace(entry_id="entry_1")
 
-    entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry, entry.data["station_id"])
+    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry, "123")
 
     assert registry.updated == []
-    assert registry.removed == ["sensor.station_service"]
+    assert registry.removed == ([entity_id] if removed else [])
 
 
 def test_platforms_include_sensor_and_binary_sensor() -> None:
@@ -2001,16 +2017,70 @@ def test_unload_entry_cancels_initial_refresh_task() -> None:
     assert pending_task.cancelled()
 
 
-def test_migrate_entry_version_one_removes_config_type() -> None:
+@pytest.mark.parametrize(
+    ("data", "options", "cron", "invalid"),
+    [
+        ({}, {}, None, False),
+        ({}, {"update_time": "07:30"}, "30 7 * * *", False),
+        ({"update_time": "07:15:00"}, {}, "15 7 * * *", False),
+        ({"update_time": "06:00"}, {"update_time": "07:15:00"}, "15 7 * * *", False),
+        ({}, {"update_time": "7:15"}, "15 7 * * *", False),
+        ({}, {"update_time": " 07:15 "}, "15 7 * * *", False),
+        ({}, {"update_time": "24:00"}, None, True),
+        ({}, {"update_time": "07:60"}, None, True),
+        ({}, {"update_time": "07:30:60"}, None, True),
+        ({}, {"update_time": None}, None, True),
+        ({"update_time": "bad"}, {"cron_expression": "0 6 * * *"}, "0 6 * * *", False),
+        ({"cron_expression": "0 6 * * *"}, {"update_time": "bad"}, None, False),
+    ],
+)
+def test_migrate_entry_version_one_schedule(monkeypatch, caplog, data, options, cron, invalid):
     hass = MagicMock()
-    entry = SimpleNamespace(version=1, data={"station_id": "123", "config_type": "old"})
+    entry = SimpleNamespace(
+        version=1,
+        entry_id="old",
+        data={"station_id": "123", "config_type": "station", **data},
+        options=options,
+        title="Station",
+        subentries={},
+    )
+
+    def update(entry, **kwargs):
+        for key, value in kwargs.items():
+            setattr(entry, key, value)
+
+    hass.config_entries.async_update_entry.side_effect = update
+    monkeypatch.setattr(
+        init_module,
+        "Store",
+        MagicMock(
+            return_value=MagicMock(
+                async_load=AsyncMock(return_value=None),
+            )
+        ),
+    )
 
     assert asyncio.run(init_module.async_migrate_entry(hass, entry)) is True
-    hass.config_entries.async_update_entry.assert_called_once_with(
+    hass.config_entries.async_update_entry.assert_any_call(
         entry,
-        data={"station_id": "123"},
+        data={"station_id": "123", **{k: v for k, v in data.items() if k != "update_time"}},
+        options={} if cron is None else {"cron_expression": cron},
         version=2,
     )
+    subentry = hass.config_entries.async_add_subentry.call_args.args[1]
+    assert subentry.data.get("cron_expression") == data.get("cron_expression", cron)
+    assert "update_time" not in subentry.data
+    assert ("Ignoring invalid legacy update_time" in caplog.text) is invalid
+
+
+@pytest.mark.parametrize("data", [{}, {"station_id": True}, {"station_id": "  "}])
+def test_migrate_entry_version_two_rejects_invalid_station_id(caplog, data):
+    hass = MagicMock()
+    entry = SimpleNamespace(version=2, entry_id="old", data=data)
+
+    assert asyncio.run(init_module.async_migrate_entry(hass, entry)) is False
+    hass.config_entries.async_update_entry.assert_not_called()
+    assert "has no valid station ID and cannot be migrated automatically" in caplog.text
 
 
 def test_migrate_entry_current_version_is_noop() -> None:

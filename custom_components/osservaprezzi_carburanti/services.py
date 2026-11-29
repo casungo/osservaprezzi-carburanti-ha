@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -39,8 +40,14 @@ from .price_metadata import price_metadata
 _LOGGER = logging.getLogger(__name__)
 _SERVICES_REGISTERED = f"{DOMAIN}_services_registered"
 
+_STATION_TARGET_KEYS = ("area_id", "device_id", "entity_id", "floor_id", "label_id")
+_STATION_TARGET_FIELDS = {
+    vol.Optional(key): vol.All(cv.ensure_list, [cv.string]) for key in _STATION_TARGET_KEYS
+}
+
 _COMPARE_STATIONS_SCHEMA = vol.Schema(
     {
+        **_STATION_TARGET_FIELDS,
         vol.Optional("fuel_type", default=""): str,
         vol.Optional("service_mode", default="any"): vol.In(["any", "self", "served", "servito"]),
         vol.Optional("exclude_stale", default=False): bool,
@@ -58,8 +65,7 @@ _REFRESH_PRICES_SCHEMA = vol.Schema(
             cv.ensure_list,
             [cv.string],
         ),
-        vol.Optional("device_id"): vol.All(cv.ensure_list, [cv.string]),
-        vol.Optional("entity_id"): vol.All(cv.ensure_list, [cv.string]),
+        **_STATION_TARGET_FIELDS,
     }
 )
 _SEARCH_REGISTRY_SCHEMA = vol.Schema(
@@ -142,6 +148,43 @@ def async_register_services(hass: HomeAssistant) -> None:
             for subentry_id, station in runtime.stations.items():
                 coordinators.append((subentry_id, station.coordinator))
         return coordinators
+
+    def _targeted_coordinators(
+        call: ServiceCall,
+    ) -> list[tuple[str, CarburantiDataUpdateCoordinator]]:
+        """Select loaded stations by Home Assistant target or explicit station ID."""
+        data = call.data
+        coordinators = _iter_coordinators()
+        has_target = any(key in data for key in _STATION_TARGET_KEYS)
+        if not has_target and "station_ids" not in data:
+            return coordinators
+
+        station_ids = {
+            station_id.strip() for station_id in data.get("station_ids", []) if station_id.strip()
+        }
+        subentry_ids: set[str] = set()
+        if has_target:
+            selected = async_extract_referenced_entity_ids(hass, TargetSelection(data))
+            devices = dr.async_get(hass)
+            for device_id in selected.referenced_devices:
+                if (device := devices.async_get(device_id)) is not None:
+                    station_ids.update(
+                        identifier
+                        for domain, identifier in device.identifiers
+                        if domain == DOMAIN
+                        and identifier not in {HUB_UNIQUE_ID, "market_summary"}
+                    )
+            entities = er.async_get(hass)
+            for entity_id in selected.referenced | selected.indirectly_referenced:
+                entity = entities.async_get(entity_id)
+                if entity is not None and entity.platform == DOMAIN and entity.config_subentry_id:
+                    subentry_ids.add(entity.config_subentry_id)
+
+        return [
+            (subentry_id, coordinator)
+            for subentry_id, coordinator in coordinators
+            if subentry_id in subentry_ids or coordinator.station_id in station_ids
+        ]
 
     async def _async_refresh_coordinators(
         coordinators: list[tuple[str, CarburantiDataUpdateCoordinator]],
@@ -235,9 +278,11 @@ def async_register_services(hass: HomeAssistant) -> None:
 
     async def _handle_compare_stations(call: ServiceCall) -> ServiceResponse:
         _LOGGER.info("Service compare_stations triggered")
-        call_data = getattr(call, "data", None) or {}
+        call_data = call.data
         fuel_filter = str(call_data.get("fuel_type", "")).strip().lower()
         service_mode = str(call_data.get("service_mode", "any")).strip().lower()
+        if service_mode == "servito":
+            service_mode = "served"
         exclude_stale = bool(call_data.get("exclude_stale", False))
         only_open = bool(call_data.get("only_open", False))
         liters = float(call_data.get("liters", 0.0) or 0.0)
@@ -246,11 +291,11 @@ def async_register_services(hass: HomeAssistant) -> None:
 
         comparison: dict[str, Any] = {}
         ranking: list[dict[str, Any]] = []
-        for entry_id, coordinator in _iter_coordinators():
+        for subentry_id, coordinator in _targeted_coordinators(call):
             if not coordinator.data:
                 continue
             station_info = coordinator.data.get("station_info", {})
-            station_name = station_display_name(station_info, entry_id)
+            station_name = station_display_name(station_info, subentry_id)
             configured_stale_hours = coordinator.subentry.data.get(
                 CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS
             )
@@ -269,10 +314,11 @@ def async_register_services(hass: HomeAssistant) -> None:
                     "previous_price": fuel_info.get("previous_price"),
                     "price_changed_at": fuel_info.get("price_changed_at"),
                     "is_self": fuel_info.get("is_self"),
+                    "service_mode": "self" if fuel_info.get("is_self") else "served",
                     "last_update": fuel_info.get("last_update"),
                     **meta,
                 }
-            comparison[entry_id] = {
+            comparison[subentry_id] = {
                 "station_name": station_name,
                 "station_id": station_info.get("id"),
                 "brand": station_info.get("brand"),
@@ -298,9 +344,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 if not isinstance(price, (int, float)):
                     continue
                 is_self = bool(fuel_entry.get("is_self"))
-                if service_mode == "self" and not is_self:
-                    continue
-                if service_mode in ("served", "servito") and is_self:
+                if service_mode != "any" and service_mode != fuel_entry["service_mode"]:
                     continue
                 if exclude_stale and fuel_entry.get("price_is_stale") is True:
                     continue
@@ -313,7 +357,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 ):
                     continue
                 row: dict[str, Any] = {
-                    "entry_id": entry_id,
+                    "subentry_id": subentry_id,
                     "station_id": station_info.get("id"),
                     "station_name": station_name,
                     "brand": station_info.get("brand"),
@@ -321,6 +365,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                     "fuel_key": fuel_key,
                     "fuel_name": display_fuel,
                     "is_self": is_self,
+                    "service_mode": fuel_entry["service_mode"],
                     "price": float(price),
                     "unit": fuel_entry["unit"],
                     "price_is_stale": fuel_entry.get("price_is_stale"),
@@ -349,41 +394,8 @@ def async_register_services(hass: HomeAssistant) -> None:
         return cast(ServiceResponse, {"stations": comparison, "ranking": ranking})
 
     async def _handle_refresh_prices(call: ServiceCall) -> ServiceResponse:
-        """Refresh all active stations or a requested station/device/entity subset."""
-        raw_station_ids = call.data.get("station_ids")
-        raw_device_ids = call.data.get("device_id")
-        raw_entity_ids = call.data.get("entity_id")
-        coordinators = _iter_coordinators()
-        if raw_station_ids is not None or raw_device_ids is not None or raw_entity_ids is not None:
-            requested_station_ids = {
-                str(station_id).strip()
-                for station_id in (raw_station_ids or [])
-                if str(station_id).strip()
-            }
-            requested_subentry_ids: set[str] = set()
-            if raw_device_ids:
-                dev_reg = dr.async_get(hass)
-                for dev_id in raw_device_ids:
-                    device = dev_reg.async_get(dev_id)
-                    if device is not None:
-                        requested_station_ids.update(
-                            identifier
-                            for domain, identifier in device.identifiers
-                            if domain == DOMAIN
-                            and identifier not in {HUB_UNIQUE_ID, "market_summary"}
-                        )
-            if raw_entity_ids:
-                ent_reg = er.async_get(hass)
-                for ent_id in raw_entity_ids:
-                    entity_entry = ent_reg.async_get(ent_id)
-                    if entity_entry is not None and entity_entry.config_subentry_id:
-                        requested_subentry_ids.add(entity_entry.config_subentry_id)
-            coordinators = [
-                (entry_id, coordinator)
-                for entry_id, coordinator in coordinators
-                if coordinator.station_id in requested_station_ids
-                or entry_id in requested_subentry_ids
-            ]
+        """Refresh prices for the selected active stations."""
+        coordinators = _targeted_coordinators(call)
         if not coordinators:
             raise ServiceValidationError(
                 "No matching active Osservaprezzi entries",
@@ -402,7 +414,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         )
 
     async def _handle_search_registry(call: ServiceCall) -> ServiceResponse:
-        """Search the shared official station registry without location data."""
+        """Search the shared official station registry by location or text."""
         try:
             snapshot = await get_shared_csv_manager(hass).async_ensure_registry(allow_stale=True)
         except RegistryUnavailableError as err:
@@ -447,6 +459,11 @@ def async_register_services(hass: HomeAssistant) -> None:
                     "province": candidate.province,
                     "station_type": candidate.station_type,
                     "configured": candidate.station_id in configured_station_ids,
+                    **(
+                        {"distance_km": round(candidate.distance_km, 2)}
+                        if candidate.distance_km is not None
+                        else {}
+                    ),
                 }
                 for candidate in candidates
             ],
@@ -479,9 +496,3 @@ def async_register_services(hass: HomeAssistant) -> None:
     for name, handler, options in registrations:
         hass.services.async_register(DOMAIN, name, handler, **options)
     hass.data[_SERVICES_REGISTERED] = tuple(name for name, _, _ in registrations)
-
-
-def async_unregister_services(hass: HomeAssistant) -> None:
-    """Remove actions after the last station unloads."""
-    for name in hass.data.pop(_SERVICES_REGISTERED, ()):
-        hass.services.async_remove(DOMAIN, name)

@@ -102,7 +102,11 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
     import pytest
 
     registry = _ServiceRegistry()
-    snapshot = SimpleNamespace(stations=(), updated_at=None, is_stale=False)
+    snapshot = SimpleNamespace(
+        stations=({"id": "123", "latitude": 41.901, "longitude": 12.5},),
+        updated_at=None,
+        is_stale=False,
+    )
     manager = SimpleNamespace(async_ensure_registry=AsyncMock(return_value=snapshot))
     monkeypatch.setattr(services_module, "get_shared_csv_manager", lambda hass: manager)
     hass = SimpleNamespace(
@@ -121,7 +125,8 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, services_module.SERVICE_SEARCH_REGISTRY)]
     for data in ({"latitude": 41.9, "longitude": 12.5}, {"zone": "zone.home"}):
-        assert asyncio.run(handler(SimpleNamespace(data=data)))["results"] == []
+        result = asyncio.run(handler(SimpleNamespace(data=data)))
+        assert result["results"][0]["distance_km"] == 0.11
     for data in ({"zone": "zone.missing"}, {"latitude": 41.9}, {"zone": "zone.empty"}):
         if data.get("zone") == "zone.empty":
             hass.states.get = lambda zone: SimpleNamespace(attributes={})
@@ -243,11 +248,14 @@ def test_compare_stations_ranking_filters_open_distance_and_liters(monkeypatch) 
     res_served = asyncio.run(
         handler(
             SimpleNamespace(
-                data={"service_mode": "served", "only_open": True, "exclude_stale": True}
+                data={"service_mode": "servito", "only_open": True, "exclude_stale": True}
             )
         )
     )
     assert [item["fuel_key"] for item in res_served["ranking"]] == ["Benzina_servito"]
+
+    assert res_served["ranking"][0]["service_mode"] == "served"
+    assert res_served["stations"]["e1"]["fuels"]["Benzina_servito"]["service_mode"] == "served"
 
     # Exclude stale removes old Gasolio_self
     res_fresh = asyncio.run(
@@ -291,24 +299,34 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
     hub_target = _RefreshCoord(HUB_UNIQUE_ID)
     legacy_target = _RefreshCoord("market_summary")
     devices = {
-        "dev1": SimpleNamespace(identifiers={(DOMAIN, "101")}),
+        "dev1": SimpleNamespace(
+            identifiers={(DOMAIN, "101"), (DOMAIN, "market_summary"), ("other", "202")}
+        ),
         "hub": SimpleNamespace(identifiers={(DOMAIN, HUB_UNIQUE_ID)}),
         "legacy": SimpleNamespace(identifiers={(DOMAIN, "market_summary")}),
     }
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", _RefreshCoord)
     monkeypatch.setattr(
+        services_module,
+        "async_extract_referenced_entity_ids",
+        lambda hass, target: SimpleNamespace(
+            referenced_devices={"dev1", "hub", "legacy", "missing_dev"},
+            referenced={"sensor.s2", "sensor.missing", "sensor.foreign", "sensor.summary"},
+            indirectly_referenced=set(),
+        ),
+    )
+    monkeypatch.setattr(
         services_module.dr,
         "async_get",
         lambda _hass: SimpleNamespace(async_get=devices.get),
     )
+    entities = {
+        "sensor.s2": SimpleNamespace(platform=DOMAIN, config_subentry_id="e2"),
+        "sensor.foreign": SimpleNamespace(platform="other", config_subentry_id="e2"),
+        "sensor.summary": SimpleNamespace(platform=DOMAIN, config_subentry_id=None),
+    }
     monkeypatch.setattr(
-        services_module.er,
-        "async_get",
-        lambda _hass: SimpleNamespace(
-            async_get=lambda ent_id: (
-                SimpleNamespace(config_subentry_id="e2") if ent_id == "sensor.s2" else None
-            )
-        ),
+        services_module.er, "async_get", lambda hass: SimpleNamespace(async_get=entities.get)
     )
 
     registry = _ServiceRegistry()

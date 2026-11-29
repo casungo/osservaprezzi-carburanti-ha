@@ -255,7 +255,7 @@
     },
     "compare_stations": {
       "name": "Confronta prezzi stazioni",
-      "description": "Restituisce un confronto dei prezzi dei carburanti tra tutte le stazioni configurate.",
+      "description": "Confronta i prezzi dei carburanti nelle stazioni selezionate. Senza una selezione, confronta tutte le stazioni caricate.",
       "fields": {
         "fuel_type": {
           "name": "Tipo di carburante",
@@ -297,19 +297,11 @@
     },
     "refresh_prices": {
       "name": "Aggiorna prezzi carburanti",
-      "description": "Aggiorna tutte le stazioni attive oppure solo gli ID stazione richiesti.",
+      "description": "Aggiorna i prezzi delle stazioni selezionate o indicate tramite ID. Senza una selezione o un ID, aggiorna tutte le stazioni attive.",
       "fields": {
         "station_ids": {
           "name": "ID delle stazioni",
           "description": "Elenco facoltativo degli ID delle stazioni configurate da aggiornare."
-        },
-        "device_id": {
-          "name": "Stazioni (dispositivi)",
-          "description": "Dispositivi delle stazioni da aggiornare, facoltativi."
-        },
-        "entity_id": {
-          "name": "Entità delle stazioni",
-          "description": "Entità delle stazioni da aggiornare, facoltative."
         }
       }
     },
@@ -375,6 +367,19 @@
         "48": "48 ore",
         "72": "72 ore",
         "168": "168 ore"
+      }
+    },
+    "compare_service_mode": {
+      "options": {
+        "any": "Tutte",
+        "self": "Self",
+        "served": "Servito"
+      }
+    },
+    "compare_sort_by": {
+      "options": {
+        "price": "Prezzo",
+        "distance": "Distanza"
       }
     }
   },

@@ -255,7 +255,7 @@
     },
     "compare_stations": {
       "name": "Compare station prices",
-      "description": "Returns a comparison of fuel prices across all configured stations.",
+      "description": "Compares fuel prices across the selected stations. If no target is set, compares all loaded stations.",
       "fields": {
         "fuel_type": {
           "name": "Fuel type",
@@ -297,19 +297,11 @@
     },
     "refresh_prices": {
       "name": "Refresh fuel prices",
-      "description": "Refreshes all active stations, or only the requested station IDs.",
+      "description": "Refreshes prices for stations selected by target or station ID. If neither is set, refreshes all active stations.",
       "fields": {
         "station_ids": {
           "name": "Station IDs",
           "description": "Optional list of configured station IDs to refresh."
-        },
-        "device_id": {
-          "name": "Stations (devices)",
-          "description": "Optional station devices to refresh."
-        },
-        "entity_id": {
-          "name": "Station entities",
-          "description": "Optional station entities whose stations should be refreshed."
         }
       }
     },
@@ -375,6 +367,19 @@
         "48": "48 hours",
         "72": "72 hours",
         "168": "168 hours"
+      }
+    },
+    "compare_service_mode": {
+      "options": {
+        "any": "Any",
+        "self": "Self",
+        "served": "Served"
+      }
+    },
+    "compare_sort_by": {
+      "options": {
+        "price": "Price",
+        "distance": "Distance"
       }
     }
   },

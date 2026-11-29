@@ -16,7 +16,15 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_platform, issue_registry
+from homeassistant.helpers import (
+    area_registry,
+    device_registry,
+    entity_platform,
+    floor_registry,
+    issue_registry,
+    label_registry,
+    service,
+)
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
@@ -491,7 +499,53 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     assert market_id is not None
     assert hass.states.get(market_id).state == "1.798"
     assert registry.async_get(market_id).config_entry_id == entry.entry_id
-    first_subentry_id = next(iter(entry.subentries))
+    descriptions = (await service.async_get_all_descriptions(hass))[DOMAIN]
+    for action in (SERVICE_COMPARE_STATIONS, SERVICE_REFRESH_PRICES):
+        target_spec = descriptions[action]["target"]
+        for target_type in ("device", "entity"):
+            assert target_spec[target_type] == [{"integration": DOMAIN}]
+
+    price_entry = registry.async_get(price_entity_id)
+    assert price_entry is not None
+    first_subentry_id = price_entry.config_subentry_id
+    assert first_subentry_id is not None
+    floor = floor_registry.async_get(hass).async_create("Station floor")
+    area = area_registry.async_get(hass).async_create("Station area", floor_id=floor.floor_id)
+    label = label_registry.async_get(hass).async_create("Station label")
+    device_registry.async_get(hass).async_update_device(price_entry.device_id, area_id=area.id)
+    registry.async_update_entity(price_entity_id, labels={label.label_id})
+
+    comparison = await hass.services.async_call(
+        DOMAIN, SERVICE_COMPARE_STATIONS, blocking=True, return_response=True
+    )
+    assert set(comparison["stations"]) == {first_subentry_id, second.subentry_id}
+    for target in (
+        {"device_id": price_entry.device_id},
+        {"entity_id": price_entity_id},
+        {"area_id": area.id},
+        {"floor_id": floor.floor_id},
+        {"label_id": label.label_id},
+    ):
+        comparison = await hass.services.async_call(
+            DOMAIN, SERVICE_COMPARE_STATIONS, target=target, blocking=True, return_response=True
+        )
+        assert set(comparison["stations"]) == {first_subentry_id}
+        assert comparison["ranking"][0]["subentry_id"] == first_subentry_id
+        refresh = await hass.services.async_call(
+            DOMAIN, SERVICE_REFRESH_PRICES, target=target, blocking=True, return_response=True
+        )
+        assert refresh == {"refreshed_station_ids": [STATION_ID], "refreshed_count": 1}
+
+    for service_mode in ("served", "servito"):
+        comparison = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_COMPARE_STATIONS,
+            {"service_mode": service_mode},
+            blocking=True,
+            return_response=True,
+        )
+        assert comparison["ranking"] == []
+
     first_store = Store(hass, 1, f"{DOMAIN}.{first_subentry_id}.data")
     second_store = Store(hass, 1, f"{DOMAIN}.{second.subentry_id}.data")
     assert await first_store.async_load() is not None
@@ -533,11 +587,11 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     await hass.async_block_till_done()
     assert "csv_manager" not in hass.data[DOMAIN]
     assert "csv_update_listener" not in hass.data[DOMAIN]
-    assert not hass.services.has_service(DOMAIN, SERVICE_FORCE_CSV_UPDATE)
-    assert not hass.services.has_service(DOMAIN, SERVICE_CLEAR_CACHE)
-    assert not hass.services.has_service(DOMAIN, SERVICE_COMPARE_STATIONS)
-    assert not hass.services.has_service(DOMAIN, SERVICE_REFRESH_PRICES)
-    assert not hass.services.has_service(DOMAIN, SERVICE_SEARCH_REGISTRY)
+    assert hass.services.has_service(DOMAIN, SERVICE_FORCE_CSV_UPDATE)
+    assert hass.services.has_service(DOMAIN, SERVICE_CLEAR_CACHE)
+    assert hass.services.has_service(DOMAIN, SERVICE_COMPARE_STATIONS)
+    assert hass.services.has_service(DOMAIN, SERVICE_REFRESH_PRICES)
+    assert hass.services.has_service(DOMAIN, SERVICE_SEARCH_REGISTRY)
     enabled_entity_ids_after_reload = {
         entity_id
         for entity_id in entity_ids_after_reload

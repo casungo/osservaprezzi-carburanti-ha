@@ -41,7 +41,6 @@ from .csv_manager import (
 from .entity import hub_device_info
 from .runtime import OsservaprezziConfigEntry, OsservaprezziRuntimeData, StationRuntimeData
 from .services import async_register_services as _async_register_services
-from .services import async_unregister_services
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
@@ -234,7 +233,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
     """Set up a hub and its station coordinators."""
     if entry.data.get(CONF_MIGRATED_TO_HUB):
         return True
-    _async_register_services(hass)
     domain_data = hass.data.setdefault(DOMAIN, {})
     csv_manager = get_shared_csv_manager(hass)
     if domain_data.get(_CSV_UPDATE_LISTENER) is None:
@@ -446,20 +444,19 @@ def _async_move_market_summary(
     device_registry.async_remove_device(market_device_id)
 
 
-def _async_remove_csv_owner_if_unused(hass: HomeAssistant) -> bool:
+def _async_remove_csv_owner_if_unused(hass: HomeAssistant) -> None:
     """Remove registry-wide resources when no config entries remain."""
     domain_data = hass.data.get(DOMAIN, {})
     if any(
         getattr(entry, "runtime_data", None) is not None
         for entry in hass.config_entries.async_entries(DOMAIN)
     ):
-        return False
+        return
 
     listener = domain_data.pop(_CSV_UPDATE_LISTENER, None)
     if listener is not None:
         listener()
     domain_data.pop(_CSV_MANAGER, None)
-    return True
 
 
 async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziConfigEntry) -> bool:
@@ -606,8 +603,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntr
     stations = entry.runtime_data.stations
     await _async_release_stations(stations)
     del entry.runtime_data
-    if _async_remove_csv_owner_if_unused(hass):
-        async_unregister_services(hass)
+    _async_remove_csv_owner_if_unused(hass)
     return True
 
 

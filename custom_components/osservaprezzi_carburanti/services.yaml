@@ -6,7 +6,12 @@ clear_cache:
   description: Clears the cached CSV station data and re-downloads a fresh copy.
 compare_stations:
   name: Compare station prices
-  description: Returns a comparison and sorted ranking of fuel prices across configured stations.
+  description: Compares fuel prices across the selected stations. If no target is set, compares all loaded stations.
+  target:
+    device:
+      integration: osservaprezzi_carburanti
+    entity:
+      integration: osservaprezzi_carburanti
   fields:
     fuel_type:
       name: Fuel type
@@ -21,6 +26,7 @@ compare_stations:
       default: any
       selector:
         select:
+          translation_key: compare_service_mode
           options:
             - any
             - self
@@ -53,6 +59,7 @@ compare_stations:
       default: price
       selector:
         select:
+          translation_key: compare_sort_by
           options:
             - price
             - distance
@@ -81,24 +88,13 @@ compare_stations:
             domain: zone
 refresh_prices:
   name: Refresh fuel prices
-  description: Refreshes all active stations, or only the requested stations, devices, or entities.
+  description: Refreshes prices for stations selected by target or station ID. If neither is set, refreshes all active stations.
+  target:
+    device:
+      integration: osservaprezzi_carburanti
+    entity:
+      integration: osservaprezzi_carburanti
   fields:
-    device_id:
-      name: Stations (devices)
-      description: Optional station devices to refresh.
-      required: false
-      selector:
-        device:
-          integration: osservaprezzi_carburanti
-          multiple: true
-    entity_id:
-      name: Station entities
-      description: Optional station entities whose stations should be refreshed.
-      required: false
-      selector:
-        entity:
-          integration: osservaprezzi_carburanti
-          multiple: true
     station_ids:
       name: Station IDs
       description: Optional list of configured Osservaprezzi station IDs to refresh.

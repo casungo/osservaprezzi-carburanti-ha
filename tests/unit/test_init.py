@@ -472,7 +472,7 @@ def test_cache_services_raise_when_no_coordinators(monkeypatch) -> None:
     manager.async_update_csv_data.assert_awaited_once_with(force_update=True)
     manager.async_clear_cache.assert_awaited_once()
     result = asyncio.run(
-        registered_services[services_module.SERVICE_COMPARE_STATIONS](SimpleNamespace())
+        registered_services[services_module.SERVICE_COMPARE_STATIONS](SimpleNamespace(data={}))
     )
 
     assert result == {"stations": {}, "ranking": []}
@@ -590,7 +590,7 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
 
     init_module._async_register_services(hass)
     result = asyncio.run(
-        registered_services[services_module.SERVICE_COMPARE_STATIONS](SimpleNamespace())
+        registered_services[services_module.SERVICE_COMPARE_STATIONS](SimpleNamespace(data={}))
     )
 
     assert result["stations"] == {
@@ -606,6 +606,7 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
                     "previous_price": 1.7,
                     "price_changed_at": "2026-06-01T08:00:00+02:00",
                     "is_self": True,
+                    "service_mode": "self",
                     "last_update": "2026-06-01T08:00:00+02:00",
                     "price_delta": 0.1,
                     "price_direction": "up",
@@ -616,7 +617,7 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
     }
     assert result["ranking"] == [
         {
-            "entry_id": "entry_1",
+            "subentry_id": "entry_1",
             "station_id": "123",
             "station_name": "Station Display",
             "brand": "Brand",
@@ -624,6 +625,7 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
             "fuel_key": "benzina_self",
             "fuel_name": "Benzina",
             "is_self": True,
+            "service_mode": "self",
             "price": 1.8,
             "unit": "€/L",
             "price_is_stale": False,
@@ -790,7 +792,7 @@ def test_search_registry_service_handles_missing_timestamp_and_error(
         )
 
 
-def test_setup_entry_registers_services_after_last_entry_unload(monkeypatch) -> None:
+def test_setup_entry_keeps_registered_services(monkeypatch) -> None:
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
@@ -815,13 +817,14 @@ def test_setup_entry_registers_services_after_last_entry_unload(monkeypatch) -> 
         add_update_listener=MagicMock(return_value=lambda: None),
     )
 
+    assert asyncio.run(init_module.async_setup(hass, {}))
+    original_services = registered_services.copy()
+    hass.services.async_register.reset_mock()
+
     asyncio.run(init_module.async_setup_entry(hass, _as_hub(entry)))
 
-    assert services_module.SERVICE_FORCE_CSV_UPDATE in registered_services
-    assert services_module.SERVICE_CLEAR_CACHE in registered_services
-    assert services_module.SERVICE_COMPARE_STATIONS in registered_services
-    assert services_module.SERVICE_REFRESH_PRICES in registered_services
-    assert services_module.SERVICE_SEARCH_REGISTRY in registered_services
+    hass.services.async_register.assert_not_called()
+    assert registered_services == original_services
 
 
 def test_two_entries_share_one_manager_and_registry_timer(monkeypatch) -> None:
@@ -1944,7 +1947,7 @@ def test_migrate_entry_current_version_is_noop() -> None:
     hass.config_entries.async_update_entry.assert_not_called()
 
 
-def test_unload_entry_removes_listener_coordinator_and_services() -> None:
+def test_unload_entry_releases_station_and_keeps_services() -> None:
     hass, _ = _build_hass_with_services()
     listener = MagicMock()
     coordinator = FakeCoordinator()
@@ -1977,22 +1980,8 @@ def test_unload_entry_removes_listener_coordinator_and_services() -> None:
     assert asyncio.run(init_module.async_unload_entry(hass, entry)) is True
     listener.assert_called_once()
     assert coordinator.shutdown_calls == 1
-    hass.services.async_remove.assert_any_call(
-        init_module.DOMAIN, services_module.SERVICE_FORCE_CSV_UPDATE
-    )
-    hass.services.async_remove.assert_any_call(
-        init_module.DOMAIN, services_module.SERVICE_CLEAR_CACHE
-    )
-    hass.services.async_remove.assert_any_call(
-        init_module.DOMAIN, services_module.SERVICE_COMPARE_STATIONS
-    )
-    hass.services.async_remove.assert_any_call(
-        init_module.DOMAIN, services_module.SERVICE_REFRESH_PRICES
-    )
-    hass.services.async_remove.assert_any_call(
-        init_module.DOMAIN, services_module.SERVICE_SEARCH_REGISTRY
-    )
-    assert services_module._SERVICES_REGISTERED not in hass.data
+    hass.services.async_remove.assert_not_called()
+    assert services_module._SERVICES_REGISTERED in hass.data
 
 
 def test_unload_entry_returns_false_without_cleanup() -> None:

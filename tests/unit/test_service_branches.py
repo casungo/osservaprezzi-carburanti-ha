@@ -135,16 +135,14 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
     location = {"latitude": 41.9, "longitude": 12.5, "radius": "unused"}
     assert services_module._validate_location(location) == location
     for data in (
-        {"latitude": 41.9, "longitude": 12.5},
-        {"location": location, "latitude": 0, "longitude": 0},
+        {"location": location},
         {"zone": "zone.home", "location": {"latitude": 0, "longitude": 0}},
     ):
         result = asyncio.run(handler(SimpleNamespace(data=data)))
         assert result["results"][0]["distance_km"] == 0.11
     for data in (
         {"zone": "zone.missing"},
-        {"latitude": 41.9},
-        {"longitude": 12.5},
+        {"location": {"latitude": 41.9}},
         {"location": None},
         {"location": {"latitude": 91, "longitude": 12.5}},
         {"location": {"latitude": 41.9, "longitude": float("nan")}},
@@ -160,7 +158,7 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
         )
 
 
-def test_compare_stations_ranking_filters_open_distance_and_liters(monkeypatch) -> None:
+def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch) -> None:
     from datetime import datetime
 
     from custom_components.osservaprezzi_carburanti import price_metadata as price_module
@@ -209,6 +207,11 @@ def test_compare_stations_ranking_filters_open_distance_and_liters(monkeypatch) 
                     "is_self": True,
                     "last_update": "2026-05-01T10:00:00+00:00",
                 },
+                "Metano_self": {
+                    "price": 1.20,
+                    "is_self": True,
+                    "last_update": "2026-05-01T10:00:00+00:00",
+                },
                 "Bad_self": {"price": None, "is_self": True},
             },
         }
@@ -223,6 +226,7 @@ def test_compare_stations_ranking_filters_open_distance_and_liters(monkeypatch) 
             },
             "opening_hours": [{"giornoSettimanaId": 1, "flagChiusura": True}],
             "fuels": {
+                "Metano_self": {"price": 1.40, "is_self": True},
                 "Benzina_self": {
                     "price": 1.70,
                     "is_self": True,
@@ -256,21 +260,44 @@ def test_compare_stations_ranking_filters_open_distance_and_liters(monkeypatch) 
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
 
-    # Default ranking sorted by price + liters cost/savings
+    # Default ranking sorted by price, with cost and savings for the given quantity
     res = asyncio.run(
         handler(
-            SimpleNamespace(data={"fuel_type": "benzina", "service_mode": "self", "liters": 50})
+            SimpleNamespace(data={"fuel_type": "benzina", "service_mode": "self", "quantity": 50})
         )
     )
     assert [item["station_id"] for item in res["ranking"]] == ["2", "1"]
     assert res["ranking"][0]["estimated_total_eur"] == 85.0
     assert res["ranking"][0]["savings_eur"] == 5.0
 
+    for quantity in (0, 2.5):
+        result = asyncio.run(
+            handler(SimpleNamespace(data={"service_mode": "self", "quantity": quantity}))
+        )
+        ranking = result["ranking"]
+        assert [(row["price"], row["unit"]) for row in ranking] == [
+            (1.20, "€/kg"),
+            (1.40, "€/kg"),
+            (1.65, "€/L"),
+            (1.70, "€/L"),
+            (1.80, "€/L"),
+        ]
+        if quantity:
+            assert [row["estimated_total_eur"] for row in ranking] == [3.0, 3.5, 4.12, 4.25, 4.5]
+            assert [row["savings_eur"] for row in ranking] == [0.5, 0, 0.38, 0.25, 0]
+        else:
+            assert all(
+                "estimated_total_eur" not in row and "savings_eur" not in row for row in ranking
+            )
+
+    empty = asyncio.run(handler(SimpleNamespace(data={"fuel_type": "unknown", "quantity": 10})))
+    assert empty["ranking"] == []
+
     # Served filter + only_open + exclude_stale
     res_served = asyncio.run(
         handler(
             SimpleNamespace(
-                data={"service_mode": "servito", "only_open": True, "exclude_stale": True}
+                data={"service_mode": "served", "only_open": True, "exclude_stale": True}
             )
         )
     )
@@ -295,8 +322,7 @@ def test_compare_stations_ranking_filters_open_distance_and_liters(monkeypatch) 
                     "fuel_type": "benzina",
                     "service_mode": "self",
                     "sort_by": "distance",
-                    "latitude": 41.9,
-                    "longitude": 12.5,
+                    "location": {"latitude": 41.9, "longitude": 12.5},
                 }
             )
         )

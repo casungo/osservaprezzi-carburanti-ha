@@ -118,7 +118,7 @@ async def test_notification_messages_render_price_units(hass, unit, expected) ->
             "cheapest_station_digest.yaml",
             {
                 "top_n": 5,
-                "liters": 0,
+                "quantity": 0,
                 "response": {
                     "ranking": [
                         {
@@ -214,14 +214,14 @@ async def test_digest_passes_optional_zone_and_renders_totals(hass, zone) -> Non
         "service_mode": "any",
         "only_open": False,
         "exclude_stale": True,
-        "liters": "20",
+        "quantity": "20",
         "sort_by": "distance",
         "zone": zone,
     }
     service_data = Template(blueprint["actions"][1]["data"], hass).async_render(variables)
     assert _COMPARE_STATIONS_SCHEMA(service_data) == {
         **{key: value for key, value in variables.items() if key != "zone"},
-        "liters": 20.0,
+        "quantity": 20.0,
         **({"zone": zone} if zone else {}),
     }
 

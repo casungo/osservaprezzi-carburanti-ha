@@ -43,9 +43,9 @@ compare_stations:
       default: false
       selector:
         boolean:
-    liters:
-      name: Liters
-      description: Optional refuel volume to calculate estimated total cost and savings.
+    quantity:
+      name: Quantity
+      description: Optional quantity in liters or kilograms, depending on the fuel. Savings are calculated per unit.
       required: false
       default: 0
       selector:
@@ -70,22 +70,6 @@ compare_stations:
       selector:
         location:
           radius: false
-    latitude:
-      name: Latitude
-      required: false
-      selector:
-        number:
-          min: -90
-          max: 90
-          mode: box
-    longitude:
-      name: Longitude
-      required: false
-      selector:
-        number:
-          min: -180
-          max: 180
-          mode: box
     zone:
       name: Zone
       required: false
@@ -157,20 +141,6 @@ search_registry:
       selector:
         location:
           radius: false
-    latitude:
-      name: Latitude
-      selector:
-        number:
-          min: -90
-          max: 90
-          mode: box
-    longitude:
-      name: Longitude
-      selector:
-        number:
-          min: -180
-          max: 180
-          mode: box
     radius_km:
       name: Radius (km)
       default: 5.0

@@ -418,3 +418,54 @@ def test_bounding_box_wraps_longitude_and_retains_polar_points(
         limit=10,
     )
     assert [station.station_id for station in result] == ["pole"]
+
+
+@pytest.mark.parametrize(
+    ("municipality", "province", "expected"),
+    [
+        ("forli", " fc ", ("1",)),
+        ("forli", None, ("1", "2")),
+        (None, "fc", ("1", "3")),
+    ],
+)
+def test_nearby_search_combines_radius_and_area_filters(municipality, province, expected) -> None:
+    stations = [
+        {
+            "id": "1",
+            "latitude": 44.22,
+            "longitude": 12.04,
+            "municipality": "Forlì",
+            "province": "FC",
+        },
+        {
+            "id": "2",
+            "latitude": 44.22,
+            "longitude": 12.04,
+            "municipality": "Forlì",
+            "province": "RA",
+        },
+        {
+            "id": "3",
+            "latitude": 44.22,
+            "longitude": 12.04,
+            "municipality": "Cesena",
+            "province": "FC",
+        },
+        {
+            "id": "4",
+            "latitude": 45.22,
+            "longitude": 12.04,
+            "municipality": "Forlì",
+            "province": "FC",
+        },
+    ]
+    candidates = find_nearby_stations(
+        stations,
+        latitude=44.22,
+        longitude=12.04,
+        radius_km=5,
+        limit=10,
+        municipality=municipality,
+        province=province,
+    )
+    assert tuple(candidate.station_id for candidate in candidates) == expected

@@ -108,6 +108,11 @@ def test_service_field_parity() -> None:
         compare_mode = service_specs["compare_stations"]["fields"]["service_mode"]
         assert compare_mode["selector"]["select"]["translation_key"] == "service_mode"
         assert parse_service_names(text) == services
+    for action in ("compare_stations", "search_registry"):
+        assert {"location", "zone"} <= services[action]
+        assert {"latitude", "longitude"}.isdisjoint(services[action])
+    assert "quantity" in services["compare_stations"]
+    assert "liters" not in services["compare_stations"]
     document = translations()[0]
     assert "compare_service_mode" not in document["selector"]
     translated = document["services"]

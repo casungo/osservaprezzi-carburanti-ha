@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
+import voluptuous as vol
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.core import HomeAssistant
@@ -456,13 +457,15 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     comparison = await hass.services.async_call(
         DOMAIN,
         SERVICE_COMPARE_STATIONS,
-        {"only_open": True, "location": location, "sort_by": "distance"},
+        {"only_open": True, "location": location, "sort_by": "distance", "quantity": "2.5"},
         blocking=True,
         return_response=True,
     )
     assert comparison is not None
     assert hass.states.get(open_entity_id).state == "on"
     assert comparison["ranking"][0]["distance_km"] == 0
+    for row in comparison["ranking"]:
+        assert row["estimated_total_eur"] == round(row["price"] * 2.5, 2)
     assert comparison["stations"][next(iter(entry.subentries))]["station_id"] == int(STATION_ID)
     json.dumps(comparison)
     refresh = await hass.services.async_call(
@@ -497,18 +500,35 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     assert listener_before_reload is not None
     csv_manager_before_reload = coordinator_before_reload.csv_manager
     csv_manager_before_reload._stations_cache = {
-        STATION_ID: StationRecord(id=STATION_ID, latitude=41.8759, longitude=12.4633)
+        station_id: StationRecord(
+            id=station_id,
+            latitude=41.8759,
+            longitude=12.4633,
+            municipality=municipality,
+            province=province,
+        )
+        for station_id, municipality, province in (
+            (STATION_ID, "Forlì", "FC"),
+            ("40001", "Forlì", "RA"),
+            ("40002", "Cesena", "FC"),
+        )
     }
     nearby = await hass.services.async_call(
         DOMAIN,
         SERVICE_SEARCH_REGISTRY,
-        {"location": location},
+        {"location": location, "municipality": "forli", "province": " fc "},
         blocking=True,
         return_response=True,
     )
+    assert [row["station_id"] for row in nearby["results"]] == [STATION_ID]
     assert nearby["results"][0]["distance_km"] == 0
     assert csv_manager_before_reload._cancel_eviction is not None
     for action in (SERVICE_COMPARE_STATIONS, SERVICE_SEARCH_REGISTRY):
+        for field in ("latitude", "longitude"):
+            with pytest.raises(vol.Invalid, match=field):
+                await hass.services.async_call(
+                    DOMAIN, action, {field: 0}, blocking=True, return_response=True
+                )
         with pytest.raises(ServiceValidationError) as error:
             await hass.services.async_call(
                 DOMAIN,
@@ -607,15 +627,19 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
         )
         assert refresh == {"refreshed_station_ids": [STATION_ID], "refreshed_count": 1}
 
-    for service_mode in ("served", "servito"):
-        comparison = await hass.services.async_call(
-            DOMAIN,
-            SERVICE_COMPARE_STATIONS,
-            {"service_mode": service_mode},
-            blocking=True,
-            return_response=True,
-        )
-        assert comparison["ranking"] == []
+    comparison = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_COMPARE_STATIONS,
+        {"service_mode": "served"},
+        blocking=True,
+        return_response=True,
+    )
+    assert comparison["ranking"] == []
+    for data in ({"service_mode": "servito"}, {"liters": 10}, {"quantity": -1}):
+        with pytest.raises(vol.Invalid):
+            await hass.services.async_call(
+                DOMAIN, SERVICE_COMPARE_STATIONS, data, blocking=True, return_response=True
+            )
 
     first_store = Store(hass, 1, f"{DOMAIN}.{first_subentry_id}.data")
     second_store = Store(hass, 1, f"{DOMAIN}.{second.subentry_id}.data")

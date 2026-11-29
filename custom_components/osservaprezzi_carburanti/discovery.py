@@ -64,10 +64,16 @@ def _normalize_text(value: Any) -> str:
 def _station_matches_filters(
     station: Mapping[str, Any],
     *,
+    municipality: str,
+    province: str,
     text_filter: str | None,
     station_type: str | None,
 ) -> bool:
     """Return whether a station matches already-normalized query filters."""
+    if municipality and municipality not in _normalize_text(station.get("municipality")):
+        return False
+    if province and province not in _normalize_text(station.get("province")):
+        return False
     if text_filter:
         searchable = " ".join(
             _normalize_text(station.get(field))
@@ -120,6 +126,8 @@ def find_nearby_stations(
     longitude: float,
     radius_km: float,
     limit: int,
+    municipality: str | None = None,
+    province: str | None = None,
     text_filter: str | None = None,
     station_type: str | None = None,
 ) -> tuple[StationCandidate, ...]:
@@ -139,6 +147,8 @@ def find_nearby_stations(
     ):
         return ()
 
+    municipality_filter = _normalize_text(municipality).strip()
+    province_filter = _normalize_text(province).strip()
     normalized_text_filter = _normalize_text(text_filter).strip() or None
     normalized_station_type = _normalize_text(station_type).strip() or None
     # Expand slightly to avoid excluding points on the boundary due to rounding.
@@ -152,6 +162,8 @@ def find_nearby_stations(
     for station in stations:
         if not _station_matches_filters(
             station,
+            municipality=municipality_filter,
+            province=province_filter,
             text_filter=normalized_text_filter,
             station_type=normalized_station_type,
         ):
@@ -221,14 +233,10 @@ def find_stations_by_area(
 
     candidates: list[StationCandidate] = []
     for station in stations:
-        station_municipality = _normalize_text(station.get("municipality"))
-        station_province = _normalize_text(station.get("province"))
-        if municipality_filter and municipality_filter not in station_municipality:
-            continue
-        if province_filter and province_filter not in station_province:
-            continue
         if not _station_matches_filters(
             station,
+            municipality=municipality_filter,
+            province=province_filter,
             text_filter=normalized_text_filter or None,
             station_type=normalized_station_type or None,
         ):

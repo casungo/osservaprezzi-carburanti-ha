@@ -374,9 +374,9 @@
           "name": "Only open stations",
           "description": "Include only stations currently open."
         },
-        "liters": {
-          "name": "Liters",
-          "description": "Optional refuel volume to calculate estimated total cost and savings."
+        "quantity": {
+          "name": "Quantity",
+          "description": "Optional quantity in liters or kilograms, depending on the fuel. Savings are calculated per unit."
         },
         "sort_by": {
           "name": "Sort by",
@@ -385,14 +385,6 @@
         "location": {
           "name": "Location",
           "description": "Select the starting point on the map."
-        },
-        "latitude": {
-          "name": "Latitude",
-          "description": "Latitude used to calculate distances."
-        },
-        "longitude": {
-          "name": "Longitude",
-          "description": "Longitude used to calculate distances."
         },
         "zone": {
           "name": "Zone",
@@ -437,14 +429,6 @@
         "location": {
           "name": "Location",
           "description": "Select the starting point on the map."
-        },
-        "latitude": {
-          "name": "Latitude",
-          "description": "Latitude of the search center."
-        },
-        "longitude": {
-          "name": "Longitude",
-          "description": "Longitude of the search center."
         },
         "radius_km": {
           "name": "Radius (km)",

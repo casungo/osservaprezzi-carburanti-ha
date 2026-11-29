@@ -37,7 +37,6 @@ from .csv_manager import RegistryUnavailableError, get_shared_csv_manager
 from .data_helpers import (
     fuel_display_name,
     fuel_unit,
-    normalize_service_mode,
     parse_coordinate,
     station_display_name,
 )
@@ -78,13 +77,11 @@ _COMPARE_STATIONS_SCHEMA = vol.Schema(
     {
         **_STATION_TARGET_FIELDS,
         vol.Optional("fuel_type", default=""): str,
-        vol.Optional("service_mode", default=ServiceMode.ANY): vol.In([*ServiceMode, "servito"]),
+        vol.Optional("service_mode", default=ServiceMode.ANY): vol.In(list(ServiceMode)),
         vol.Optional("exclude_stale", default=False): bool,
         vol.Optional("only_open", default=False): bool,
-        vol.Optional("liters", default=0.0): vol.All(vol.Coerce(float), vol.Range(min=0)),
+        vol.Optional("quantity", default=0.0): vol.All(vol.Coerce(float), vol.Range(min=0)),
         vol.Optional("sort_by", default="price"): vol.In(["price", "distance"]),
-        vol.Optional("latitude"): vol.All(vol.Coerce(float), vol.Range(min=-90, max=90)),
-        vol.Optional("longitude"): vol.All(vol.Coerce(float), vol.Range(min=-180, max=180)),
         vol.Optional("zone"): cv.entity_id,
         vol.Optional("location"): _validate_location,
     }
@@ -100,8 +97,6 @@ _REFRESH_PRICES_SCHEMA = vol.Schema(
 )
 _SEARCH_REGISTRY_SCHEMA = vol.Schema(
     {
-        vol.Optional("latitude"): vol.All(vol.Coerce(float), vol.Range(min=-90, max=90)),
-        vol.Optional("longitude"): vol.All(vol.Coerce(float), vol.Range(min=-180, max=180)),
         vol.Optional("radius_km", default=5.0): vol.All(
             vol.Coerce(float), vol.Range(min=0, min_included=False)
         ),
@@ -122,7 +117,7 @@ _SEARCH_REGISTRY_SCHEMA = vol.Schema(
 def _resolve_origin_coordinates(
     hass: HomeAssistant, data: dict[str, Any]
 ) -> tuple[float, float] | None:
-    """Resolve an optional origin from a zone, location selector, or legacy coordinates."""
+    """Resolve an optional origin from a zone or location selector."""
     if zone := data.get("zone"):
         state = hass.states.get(zone)
         if state is None:
@@ -132,8 +127,6 @@ def _resolve_origin_coordinates(
         return _require_origin_coordinates(state.attributes)
     if "location" in data:
         return _require_origin_coordinates(data["location"])
-    if "latitude" in data or "longitude" in data:
-        return _require_origin_coordinates(data)
     return None
 
 
@@ -296,12 +289,10 @@ def async_register_services(hass: HomeAssistant) -> None:
         _LOGGER.info("Service compare_stations triggered")
         call_data = call.data
         fuel_filter = str(call_data.get("fuel_type", "")).strip().lower()
-        service_mode = normalize_service_mode(
-            str(call_data.get("service_mode", ServiceMode.ANY)).strip()
-        )
+        service_mode = call_data.get("service_mode", ServiceMode.ANY)
         exclude_stale = bool(call_data.get("exclude_stale", False))
         only_open = bool(call_data.get("only_open", False))
-        liters = float(call_data.get("liters", 0.0) or 0.0)
+        quantity = float(call_data.get("quantity", 0.0) or 0.0)
         sort_by = str(call_data.get("sort_by", "price"))
         origin = _resolve_origin_coordinates(hass, call_data)
 
@@ -409,11 +400,16 @@ def async_register_services(hass: HomeAssistant) -> None:
         else:
             ranking.sort(key=lambda item: item["price"])
 
-        if liters > 0 and ranking:
-            max_price = max(item["price"] for item in ranking)
+        if quantity > 0 and ranking:
+            max_price_by_unit: dict[str, float] = {}
             for item in ranking:
-                item["estimated_total_eur"] = round(item["price"] * liters, 2)
-                item["savings_eur"] = round((max_price - item["price"]) * liters, 2)
+                unit, price = item["unit"], item["price"]
+                max_price_by_unit[unit] = max(max_price_by_unit.get(unit, price), price)
+            for item in ranking:
+                item["estimated_total_eur"] = round(item["price"] * quantity, 2)
+                item["savings_eur"] = round(
+                    (max_price_by_unit[item["unit"]] - item["price"]) * quantity, 2
+                )
 
         return cast(ServiceResponse, {"stations": comparison, "ranking": ranking})
 
@@ -449,6 +445,8 @@ def async_register_services(hass: HomeAssistant) -> None:
             ) from err
 
         origin = _resolve_origin_coordinates(hass, call.data)
+        municipality = str(call.data.get("municipality", ""))
+        province = str(call.data.get("province", ""))
         if origin is not None:
             search = partial(
                 find_nearby_stations,
@@ -456,6 +454,8 @@ def async_register_services(hass: HomeAssistant) -> None:
                 latitude=origin[0],
                 longitude=origin[1],
                 radius_km=call.data.get("radius_km", 5.0),
+                municipality=municipality,
+                province=province,
                 text_filter=str(call.data.get("query", "")),
                 station_type=str(call.data.get("station_type", "")),
                 limit=int(call.data.get("limit", 20)),
@@ -464,8 +464,8 @@ def async_register_services(hass: HomeAssistant) -> None:
             search = partial(
                 find_stations_by_area,
                 snapshot.stations,
-                municipality=str(call.data.get("municipality", "")),
-                province=str(call.data.get("province", "")),
+                municipality=municipality,
+                province=province,
                 text_filter=str(call.data.get("query", "")),
                 station_type=str(call.data.get("station_type", "")),
                 limit=int(call.data.get("limit", 20)),

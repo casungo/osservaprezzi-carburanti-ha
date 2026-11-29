@@ -134,9 +134,9 @@ Tutte le azioni sono registrate globalmente sotto `osservaprezzi_carburanti`. Le
 
 | Azione | Risposta | Descrizione |
 | --- | --- | --- |
-| `compare_stations` | Obbligatoria (`stations`, `ranking`) | Confronta le stazioni caricate e restituisce una classifica con `subentry_id` e l’unità di prezzo `unit`. Usa `target:` per limitare il confronto per entità, dispositivo, area, piano o etichetta. Supporta `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `liters` (calcola `estimated_total_eur` e `savings_eur`), `sort_by` (`price`/`distance`) e origine (selettore mappa `location`, `zone` o `latitude`/`longitude`). |
+| `compare_stations` | Obbligatoria (`stations`, `ranking`) | Confronta le stazioni caricate e restituisce una classifica con `subentry_id` e l’unità di prezzo `unit`. Usa `target:` per limitare il confronto per entità, dispositivo, area, piano o etichetta. Supporta `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `quantity` (litri o chilogrammi a seconda del carburante, per calcolare `estimated_total_eur` e `savings_eur` per unità di misura), `sort_by` (`price`/`distance`) e origine (selettore mappa `location` o `zone`). |
 | `refresh_prices` | Opzionale (`refreshed_station_ids`, `refreshed_count`) | Aggiorna tutte le stazioni attive, oppure solo quelle selezionate con `target:` o `data.station_ids`. Segnala errore se non riesce a recuperare dati aggiornati. |
-| `search_registry` | Obbligatoria (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Cerca nel registro locale in cache per area (`municipality`, `province`, `query`, `station_type`) o vicinanza (selettore mappa `location`, `zone` o `latitude`/`longitude`, `radius_km`), fino a `limit` (1–50), indicando le stazioni già configurate. I risultati per vicinanza includono `distance_km`. |
+| `search_registry` | Obbligatoria (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Cerca nel registro locale in cache con filtri (`municipality`, `province`, `query`, `station_type`) e ricerca facoltativa per vicinanza (selettore mappa `location` o `zone`, con `radius_km`), fino a `limit` (1–50), indicando le stazioni già configurate. I risultati per vicinanza includono `distance_km`. |
 | `force_csv_update` | Nessuna | Scarica subito il CSV ufficiale dell'anagrafica MIMIT e aggiorna tutte le stazioni caricate. |
 | `clear_cache` | Nessuna | Svuota la cache CSV condivisa, scarica una copia nuova e aggiorna tutte le stazioni caricate. |
 
@@ -157,7 +157,7 @@ data:
   service_mode: self
   only_open: true
   exclude_stale: true
-  liters: 50
+  quantity: 50
   sort_by: price
 response_variable: station_comparison
 ```

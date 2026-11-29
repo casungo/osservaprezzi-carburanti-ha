@@ -134,9 +134,9 @@ All actions are registered globally under `osservaprezzi_carburanti`. Shared CSV
 
 | Action | Response | Description |
 | --- | --- | --- |
-| `compare_stations` | Required (`stations`, `ranking`) | Compares loaded stations and returns a sorted ranking with `subentry_id` and the price `unit`. Use `target:` to limit the comparison by entity, device, area, floor, or label. Supports `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `liters` (computes `estimated_total_eur` and `savings_eur`), `sort_by` (`price`/`distance`), and origin (`location` map selector, `zone`, or `latitude`/`longitude`). |
+| `compare_stations` | Required (`stations`, `ranking`) | Compares loaded stations and returns a sorted ranking with `subentry_id` and the price `unit`. Use `target:` to limit the comparison by entity, device, area, floor, or label. Supports `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `quantity` (liters or kilograms depending on the fuel, for `estimated_total_eur` and per-unit `savings_eur`), `sort_by` (`price`/`distance`), and origin (`location` map selector or `zone`). |
 | `refresh_prices` | Optional (`refreshed_station_ids`, `refreshed_count`) | Refreshes all active stations, or only the stations selected with `target:` or `data.station_ids`. Fails explicitly if a refresh cannot fetch fresh data. |
-| `search_registry` | Required (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Searches the local cached registry by area (`municipality`, `province`, `query`, `station_type`) or proximity (`location` map selector, `zone`, or `latitude`/`longitude`, `radius_km`), up to `limit` (1–50), flagging already configured stations. Proximity results include `distance_km`. |
+| `search_registry` | Required (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Searches the local cached registry with filters (`municipality`, `province`, `query`, `station_type`) and optional proximity search (`location` map selector or `zone`, with `radius_km`), up to `limit` (1–50), flagging already configured stations. Proximity results include `distance_km`. |
 | `force_csv_update` | None | Downloads the official MIMIT station registry CSV immediately and refreshes all loaded stations. |
 | `clear_cache` | None | Clears the shared CSV cache, downloads a fresh copy, and refreshes all loaded stations. |
 
@@ -157,7 +157,7 @@ data:
   service_mode: self
   only_open: true
   exclude_stale: true
-  liters: 50
+  quantity: 50
   sort_by: price
 response_variable: station_comparison
 ```

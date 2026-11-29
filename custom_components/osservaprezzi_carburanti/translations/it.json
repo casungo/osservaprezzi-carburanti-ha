@@ -374,9 +374,9 @@
           "name": "Solo stazioni aperte",
           "description": "Include solo le stazioni attualmente aperte."
         },
-        "liters": {
-          "name": "Litri",
-          "description": "Quantità facoltativa per calcolare il costo totale stimato e il risparmio."
+        "quantity": {
+          "name": "Quantità",
+          "description": "Quantità facoltativa in litri o chilogrammi, a seconda del carburante. Il risparmio è calcolato per unità di misura."
         },
         "sort_by": {
           "name": "Ordina per",
@@ -385,14 +385,6 @@
         "location": {
           "name": "Posizione",
           "description": "Scegli il punto di partenza sulla mappa."
-        },
-        "latitude": {
-          "name": "Latitudine",
-          "description": "Latitudine usata per calcolare le distanze."
-        },
-        "longitude": {
-          "name": "Longitudine",
-          "description": "Longitudine usata per calcolare le distanze."
         },
         "zone": {
           "name": "Zona",
@@ -437,14 +429,6 @@
         "location": {
           "name": "Posizione",
           "description": "Scegli il punto di partenza sulla mappa."
-        },
-        "latitude": {
-          "name": "Latitudine",
-          "description": "Latitudine del centro della ricerca."
-        },
-        "longitude": {
-          "name": "Longitudine",
-          "description": "Longitudine del centro della ricerca."
         },
         "radius_km": {
           "name": "Raggio (km)",

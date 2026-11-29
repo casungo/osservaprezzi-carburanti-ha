@@ -110,7 +110,6 @@ ATTR_PREVIOUS_PRICE = "previous_price"
 ATTR_PRICE_CHANGED_AT = "price_changed_at"
 ATTR_PRICE_DELTA = "price_delta"
 ATTR_PRICE_DIRECTION = "price_direction"
-ATTR_PRICE_AGE_MINUTES = "price_age_minutes"
 ATTR_PRICE_IS_STALE = "price_is_stale"
 
 SERVICE_FORCE_CSV_UPDATE = "force_csv_update"

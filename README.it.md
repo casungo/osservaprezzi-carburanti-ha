@@ -101,9 +101,9 @@ Per ogni stazione configurata puoi impostare:
 
 | Piattaforma | Entità | Dettagli |
 | --- | --- | --- |
-| **Sensor** | Prezzi carburante (uno per carburante e modalità Self/Servito) | Stato in `€/L` (3 decimali). Attributi: `fuel_type_name`, `is_self_service`, `last_update`, `validity_date`, `previous_price`, `price_changed_at`, `price_delta`, `price_direction`, `price_age_minutes`, `price_is_stale`, `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, più metadati stazione. |
-| **Sensor** | Informazioni stazione (`Nome`, `Nome Stazione`, `ID Osservaprezzi`, `Marchio`, `Società`, `Telefono`, `Email`, `Sito Web`, `Posizione`) | Metadati diagnostici; `Posizione` espone le coordinate GPS per le schede mappa. |
-| **Sensor** | `Prossimo cambio orario` | Prossimo orario di apertura o chiusura (`opens_at`, `closes_at`, `always_open`, `no_schedule`, `no_opening`), incluse le festività nazionali italiane. |
+| **Sensor** | Prezzi carburante (uno per carburante e modalità Self/Servito) | Stato in `€/L` (3 decimali). Attributi: `fuel_type_name`, `is_self_service`, `last_update`, `validity_date`, `previous_price`, `price_changed_at`, `price_delta`, `price_direction`, `price_is_stale`, `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, più metadati stazione. |
+| **Sensor** | Informazioni stazione (`Nome Stazione`, `ID Osservaprezzi`, `Marchio`, `Società`, `Telefono`, `Email`, `Sito Web`, `Posizione`) | Metadati diagnostici; `Posizione` espone le coordinate GPS per le schede mappa. |
+| **Sensor** | `Prossimo cambio orario` | Data e ora della prossima apertura o chiusura, tenendo conto delle festività nazionali. L’attributo `change_type` indica il tipo di cambio o descrive gli orari quando la data e l’ora non sono disponibili. |
 | **Binary sensor** | `Aperta` | Stato aperto/chiuso corrente con attributi `today_schedule`, `self_service_available` e `served_available`. |
 | **Binary sensor** | Servizi stazione (disabilitati di default, diagnostici) | Food & Beverage, Officina, Area Sosta Camper/Tir, Scarico Camper, Area Bambini, Bancomat, Servizi per Disabili, Wi-Fi, Gommista, Autolavaggio, Ricarica Elettrica. |
 | **Button** | `Aggiorna prezzi` | Aggiorna manualmente solo quella stazione; utile anche per riprovare dopo errori temporanei. |

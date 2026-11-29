@@ -137,16 +137,18 @@
       },
       "next_change": {
         "name": "Prossimo Cambio Orario",
-        "state": {
-          "opens_at": "Apre alle",
-          "closes_at": "Chiude alle",
-          "always_open": "Sempre aperto",
-          "no_schedule": "Orari non disponibili",
-          "no_opening": "Nessuna apertura prevista"
+        "state_attributes": {
+          "change_type": {
+            "name": "Tipo di cambio",
+            "state": {
+              "opens_at": "Apre alle",
+              "closes_at": "Chiude alle",
+              "always_open": "Sempre aperto",
+              "no_schedule": "Orari non disponibili",
+              "no_opening": "Nessuna apertura prevista"
+            }
+          }
         }
-      },
-      "station_name": {
-        "name": "Nome"
       },
       "station_display_name": {
         "name": "Nome impianto"

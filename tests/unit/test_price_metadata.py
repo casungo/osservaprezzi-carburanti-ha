@@ -25,7 +25,7 @@ def test_price_direction_and_missing_history(price, previous, delta, direction):
     )
     assert result["price_delta"] == delta
     assert result["price_direction"] == direction
-    assert result["price_age_minutes"] is None
+    assert "price_age_minutes" not in result
     assert result["price_is_stale"] is None
 
 
@@ -74,16 +74,16 @@ def test_direction_uses_rounded_delta_for_small_changes():
 
 
 @pytest.mark.parametrize(
-    ("date", "age", "stale"),
+    ("date", "stale"),
     [
-        ("2026-10-05T07:00:00+00:00", 60, False),
-        ("2026-10-04T07:00:00+00:00", 1500, True),
-        ("2026-10-06T08:00:00+00:00", 0, False),
-        ("invalid", None, None),
-        ("2026-10-05T07:00:00", None, None),
+        ("2026-10-05T07:00:00+00:00", False),
+        ("2026-10-04T07:00:00+00:00", True),
+        ("2026-10-06T08:00:00+00:00", False),
+        ("invalid", None),
+        ("2026-10-05T07:00:00", None),
     ],
 )
-def test_price_freshness_and_invalid_timestamps(monkeypatch, date, age, stale):
+def test_price_freshness_and_invalid_timestamps(monkeypatch, date, stale):
     monkeypatch.setattr(
         metadata_module.dt_util, "now", lambda: datetime(2026, 10, 5, 8, tzinfo=UTC)
     )
@@ -98,7 +98,6 @@ def test_price_freshness_and_invalid_timestamps(monkeypatch, date, age, stale):
     result = metadata_module.price_metadata(
         price=1.8, previous_price=1.7, last_update=date, stale_hours=24
     )
-    assert result["price_age_minutes"] == age
     assert result["price_is_stale"] == stale
 
 

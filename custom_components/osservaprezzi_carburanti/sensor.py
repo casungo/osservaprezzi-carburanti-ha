@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.const import EntityCategory
+from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
@@ -28,6 +28,8 @@ from .const import (
     ATTR_LONGITUDE,
     ATTR_PREVIOUS_PRICE,
     ATTR_PRICE_CHANGED_AT,
+    ATTR_PRICE_DELTA,
+    ATTR_PRICE_DIRECTION,
     ATTR_STATION_ADDRESS,
     ATTR_STATION_BRAND,
     ATTR_STATION_NAME,
@@ -52,12 +54,6 @@ from .runtime import OsservaprezziConfigEntry
 PARALLEL_UPDATES = 0
 
 INFO_SENSOR_DESCRIPTORS: tuple[SensorEntityDescription, ...] = (
-    SensorEntityDescription(
-        key="name",
-        translation_key="station_name",
-        icon="mdi:gas-station",
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
     SensorEntityDescription(
         key="company",
         translation_key="station_company",
@@ -310,12 +306,16 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
             "avg_30d",
             "vs_avg_30d_pct",
             "is_30d_low",
-            "price_age_minutes",
             ATTR_FUEL_TYPE_NAME,
             ATTR_IS_SELF,
             ATTR_STATION_NAME,
             ATTR_STATION_ADDRESS,
             ATTR_STATION_BRAND,
+            ATTR_VALIDITY_DATE,
+            ATTR_PREVIOUS_PRICE,
+            ATTR_PRICE_CHANGED_AT,
+            ATTR_PRICE_DELTA,
+            ATTR_PRICE_DIRECTION,
         }
     )
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -469,6 +469,7 @@ class StationLocationSensor(OsservaprezziBaseEntity, SensorEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
         self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
@@ -516,7 +517,6 @@ class StationNextChangeSensor(ScheduleAwareEntity, SensorEntity):
 
     _attr_has_entity_name = True
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _unrecorded_attributes = frozenset({"minutes_until_change"})
 
     def __init__(
         self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
@@ -564,15 +564,8 @@ class StationNextChangeSensor(ScheduleAwareEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return additional state attributes."""
-        change_type, change_time = self._next_change
-        attributes: dict[str, Any] = {
-            "change_type": change_type,
-            "next_change_time": change_time.isoformat() if change_time else None,
-        }
-        if change_time:
-            now = dt_util.now()
-            attributes["minutes_until_change"] = int((change_time - now).total_seconds() / 60)
-        return attributes
+        change_type, _ = self._next_change
+        return {"change_type": change_type}
 
     @property
     def available(self) -> bool:

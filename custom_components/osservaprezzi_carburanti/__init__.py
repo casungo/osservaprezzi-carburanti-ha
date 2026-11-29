@@ -87,6 +87,7 @@ _LEGACY_REMOVED_ENTITY_UNIQUE_ID_SUFFIXES = frozenset(
     {
         "address",
         "nomeImpianto",
+        "name",
         "id",
         "brand",
         "opening_hours",

@@ -8,7 +8,6 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    ATTR_PRICE_AGE_MINUTES,
     ATTR_PRICE_DELTA,
     ATTR_PRICE_DIRECTION,
     ATTR_PRICE_IS_STALE,
@@ -53,7 +52,6 @@ def price_metadata(
     elif finite_price is not None:
         price_direction = "new"
 
-    age_minutes: int | None = None
     price_is_stale: bool | None = None
     if isinstance(last_update, str):
         parsed_update = dt_util.parse_datetime(last_update)
@@ -67,7 +65,6 @@ def price_metadata(
     return {
         ATTR_PRICE_DELTA: price_delta,
         ATTR_PRICE_DIRECTION: price_direction,
-        ATTR_PRICE_AGE_MINUTES: age_minutes,
         ATTR_PRICE_IS_STALE: price_is_stale,
     }
 

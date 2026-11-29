@@ -609,7 +609,6 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
                     "last_update": "2026-06-01T08:00:00+02:00",
                     "price_delta": 0.1,
                     "price_direction": "up",
-                    "price_age_minutes": 120,
                     "price_is_stale": False,
                 }
             },
@@ -1321,7 +1320,7 @@ def test_stale_cleanup_matches_each_entity_to_its_own_subentry(monkeypatch) -> N
     assert registry.updated == []
 
 
-@pytest.mark.parametrize("suffix", ["address", "nomeImpianto", "id", "brand"])
+@pytest.mark.parametrize("suffix", ["address", "nomeImpianto", "name", "id", "brand"])
 def test_cleanup_legacy_entity_registry_removes_stale_sensors(monkeypatch, suffix) -> None:
     registry = FakeEntityRegistry(
         {

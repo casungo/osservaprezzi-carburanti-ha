@@ -41,6 +41,21 @@ def test_translation_leaves_and_placeholders() -> None:
             assert placeholders == original, f"Placeholder mismatch in {path}: {key}"
 
 
+def test_next_schedule_change_translates_attribute_values() -> None:
+    for document in translations():
+        sensors = document["entity"]["sensor"]
+        assert "station_name" not in sensors
+        assert "state" not in sensors["next_change"]
+        change_type = sensors["next_change"]["state_attributes"]["change_type"]
+        assert set(change_type["state"]) == {
+            "opens_at",
+            "closes_at",
+            "always_open",
+            "no_schedule",
+            "no_opening",
+        }
+
+
 def parse_service_names(text: str) -> dict[str, set[str]]:
     """Read service and field names from the repository's indentation-based YAML."""
     services: dict[str, set[str]] = {}

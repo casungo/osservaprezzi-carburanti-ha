@@ -101,9 +101,9 @@ Each configured station supports:
 
 | Platform | Entities | Notes |
 | --- | --- | --- |
-| **Sensor** | Fuel prices (one per fuel & Self/Servito mode) | State in `€/L` (3 decimals). Attributes: `fuel_type_name`, `is_self_service`, `last_update`, `validity_date`, `previous_price`, `price_changed_at`, `price_delta`, `price_direction`, `price_age_minutes`, `price_is_stale`, `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, plus station metadata. |
-| **Sensor** | Station info (`Name`, `Station Name`, `Osservaprezzi ID`, `Brand`, `Company`, `Phone`, `Email`, `Website`, `Location`) | Diagnostic metadata; `Location` exposes GPS coordinates for map cards. |
-| **Sensor** | `Next Schedule Change` | Next opening/closing time (`opens_at`, `closes_at`, `always_open`, `no_schedule`, `no_opening`), accounting for Italian holidays. |
+| **Sensor** | Fuel prices (one per fuel & Self/Servito mode) | State in `€/L` (3 decimals). Attributes: `fuel_type_name`, `is_self_service`, `last_update`, `validity_date`, `previous_price`, `price_changed_at`, `price_delta`, `price_direction`, `price_is_stale`, `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, plus station metadata. |
+| **Sensor** | Station info (`Station Name`, `Osservaprezzi ID`, `Brand`, `Company`, `Phone`, `Email`, `Website`, `Location`) | Diagnostic metadata; `Location` exposes GPS coordinates for map cards. |
+| **Sensor** | `Next Schedule Change` | Next opening/closing timestamp, accounting for Italian holidays. The `change_type` attribute identifies the next transition or describes the schedule when no timestamp is available. |
 | **Binary sensor** | `Open` | Current open/closed status with `today_schedule`, `self_service_available`, and `served_available` attributes. |
 | **Binary sensor** | Station services (disabled by default, diagnostic) | Food & Beverage, Workshop, Camper/Truck Parking, Camper Dump Station, Children's Area, ATM, Disabled Services, Wi-Fi, Tire Service, Car Wash, EV Charging. |
 | **Button** | `Refresh prices` | Manually refreshes that station only; also usable to retry after transient errors. |

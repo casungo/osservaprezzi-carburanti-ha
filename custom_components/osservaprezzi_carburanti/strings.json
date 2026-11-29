@@ -137,16 +137,18 @@
       },
       "next_change": {
         "name": "Next Schedule Change",
-        "state": {
-          "opens_at": "Opens at",
-          "closes_at": "Closes at",
-          "always_open": "Always open",
-          "no_schedule": "Schedule not available",
-          "no_opening": "No opening scheduled"
+        "state_attributes": {
+          "change_type": {
+            "name": "Change type",
+            "state": {
+              "opens_at": "Opens at",
+              "closes_at": "Closes at",
+              "always_open": "Always open",
+              "no_schedule": "Schedule not available",
+              "no_opening": "No opening scheduled"
+            }
+          }
         }
-      },
-      "station_name": {
-        "name": "Name"
       },
       "station_display_name": {
         "name": "Station Name"

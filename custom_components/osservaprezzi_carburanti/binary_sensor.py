@@ -5,7 +5,7 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.const import EntityCategory
+from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -76,6 +76,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
     """Binary sensor indicating if the station is currently open."""
 
     _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({MATCH_ALL})
     _open: bool | None = None
 
     def __init__(
@@ -182,7 +183,6 @@ class StationServiceBinarySensor(OsservaprezziBaseEntity, BinarySensorEntity):
         """Initialize the service binary sensor."""
         super().__init__(coordinator, subentry)
         self._service_id = service_id
-        self._service_info = service_info
         self._attr_unique_id = f"{self._station_id}_service_{service_id}"
         translation_key = SERVICE_ID_TO_TRANSLATION_KEY.get(service_id)
         if translation_key:
@@ -200,12 +200,3 @@ class StationServiceBinarySensor(OsservaprezziBaseEntity, BinarySensorEntity):
         return self._service_id in _get_available_service_ids(
             self.coordinator.data.get("services", [])
         )
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """Return service metadata."""
-        return {
-            "service_id": self._service_id,
-            "service_name": self._service_info.get("name"),
-            "service_icon": self._service_info.get("icon"),
-        }

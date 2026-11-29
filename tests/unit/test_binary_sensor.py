@@ -7,6 +7,8 @@ from datetime import datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+from homeassistant.const import MATCH_ALL
+
 from custom_components.osservaprezzi_carburanti import binary_sensor as binary_sensor_module
 from custom_components.osservaprezzi_carburanti.binary_sensor import (
     StationOpenClosedBinarySensor,
@@ -72,7 +74,10 @@ class TestBinarySensorSetup:
             "12345_service_1",
             "12345_service_8",
         } == unique_ids
-        assert any(isinstance(entity, StationOpenClosedBinarySensor) for entity in added_entities)
+        open_closed = next(
+            entity for entity in added_entities if isinstance(entity, StationOpenClosedBinarySensor)
+        )
+        assert open_closed._unrecorded_attributes == frozenset({MATCH_ALL})
         assert sum(isinstance(entity, StationServiceBinarySensor) for entity in added_entities) == 2
 
     def test_discovers_schedule_and_service_once_after_refresh(self):
@@ -278,7 +283,7 @@ class TestServiceBinarySensor:
         assert not hasattr(entity, "_attr_translation_key")
         assert entity.is_on is True
 
-    def test_service_sensor_without_data_is_off_and_has_metadata(self):
+    def test_service_sensor_without_data_is_off_and_keeps_icon(self):
         coordinator = SimpleNamespace(data=None, hass=SimpleNamespace())
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
         entity = StationServiceBinarySensor(
@@ -294,11 +299,7 @@ class TestServiceBinarySensor:
         )
 
         assert entity.is_on is False
-        assert entity.extra_state_attributes == {
-            "service_id": "99",
-            "service_name": "Custom",
-            "service_icon": "mdi:star",
-        }
+        assert entity._attr_icon == "mdi:star"
 
 
 def test_open_closed_sensor_caches_state_reschedules_and_checks_coordinator_availability(

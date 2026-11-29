@@ -1,9 +1,6 @@
 {
   "entity": {
     "sensor": {
-      "station_name": {
-        "default": "mdi:gas-station"
-      },
       "station_company": {
         "default": "mdi:office-building"
       },

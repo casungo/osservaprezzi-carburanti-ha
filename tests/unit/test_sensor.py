@@ -10,6 +10,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from homeassistant.const import MATCH_ALL
+
 sys.path.insert(0, ".")
 
 from custom_components.osservaprezzi_carburanti import entity as entity_module
@@ -53,6 +55,7 @@ def _sample_station_data():
         "station_info": {
             "id": "12345",
             "name": "Station Alpha",
+            "company": "Example Srl",
             "nomeImpianto": "Alpha Fuel",
             "brand": "Brand X",
             "address": "Via Roma 1",
@@ -113,10 +116,11 @@ class TestEntitySetupRegression:
         assert {
             "12345_gasolio_self",
             "12345_benzina_servito",
-            "12345_name",
+            "12345_company",
             "12345_location",
             "12345_next_change",
         } <= unique_ids
+        assert "12345_name" not in unique_ids
         assert "12345_open_closed" not in unique_ids
         assert "12345_service_1" not in unique_ids
         assert "12345_service_8" not in unique_ids
@@ -157,11 +161,11 @@ class TestEntitySetupRegression:
         initial_ids = {entity._attr_unique_id for entity in batches[0]}
         coordinator.data["fuels"]["gpl_self"] = {"price": 0.799}
         coordinator.data["fuels"]["malformed"] = {"price": 1.0}
-        coordinator.data["station_info"]["company"] = "Example Srl"
+        coordinator.data["station_info"]["phoneNumber"] = "+3906123456"
         listeners[0]()
         assert {entity._attr_unique_id for entity in batches[-1]} == {
             "12345_gpl_self",
-            "12345_company",
+            "12345_phoneNumber",
         }
         batch_count = len(batches)
         listeners[0]()
@@ -170,7 +174,7 @@ class TestEntitySetupRegression:
         coordinator.data["fuels"]["gpl_self"] = {"price": 0.8}
         listeners[0]()
         assert len(batches) == batch_count
-        assert initial_ids.isdisjoint({"12345_gpl_self", "12345_company"})
+        assert initial_ids.isdisjoint({"12345_gpl_self", "12345_phoneNumber"})
         for unsubscribe in unload_callbacks:
             unsubscribe()
         assert listeners == []
@@ -251,6 +255,9 @@ class TestEntitySetupRegression:
         assert entity.extra_state_attributes["fuel_type_name"] == "Gasolio"
         assert entity.extra_state_attributes["is_self_service"] is True
         assert entity.extra_state_attributes["station_brand"] == "Brand X"
+        assert entity.extra_state_attributes["station_name"] == "Alpha Fuel"
+        assert entity.extra_state_attributes["station_address"] == "Via Roma 1"
+        assert "price_age_minutes" not in entity.extra_state_attributes
         assert entity.device_info["identifiers"] == {(DOMAIN, "12345")}
         assert entity.device_info["name"] == "Alpha Fuel"
         assert entity.device_info["configuration_url"] == (
@@ -296,15 +303,16 @@ class TestEntitySetupRegression:
         coordinator = SimpleNamespace(data=_sample_station_data(), hass=SimpleNamespace())
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
         info = StationInfoSensor(
-            coordinator, entry, next(d for d in INFO_SENSOR_DESCRIPTORS if d.key == "name")
+            coordinator, entry, next(d for d in INFO_SENSOR_DESCRIPTORS if d.key == "company")
         )
         location = StationLocationSensor(coordinator, entry)
 
-        assert info.entity_description.translation_key == "station_name"
-        assert info.native_value == coordinator.data["station_info"]["name"]
+        assert info.entity_description.translation_key == "station_company"
+        assert info.native_value == coordinator.data["station_info"]["company"]
         assert location._attr_translation_key == "location"
         assert location.native_value == "Via Roma 1"
         assert location.available is True
+        assert location._unrecorded_attributes == frozenset({MATCH_ALL})
         assert location.extra_state_attributes["latitude"] == 41.902782
         assert location.extra_state_attributes["municipality"] == "Roma"
         assert location.extra_state_attributes["province"] == "RM"
@@ -648,7 +656,7 @@ class TestGetFuelIcon:
 
 
 class TestPriceMetadata:
-    def test_reports_delta_direction_age_and_staleness(self, monkeypatch):
+    def test_reports_delta_direction_and_staleness(self, monkeypatch):
         updated_at = datetime(2026, 7, 27, 10, 0, tzinfo=UTC)
         monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: updated_at)
         monkeypatch.setattr(
@@ -667,7 +675,6 @@ class TestPriceMetadata:
         assert result == {
             "price_delta": 0.046,
             "price_direction": "up",
-            "price_age_minutes": 1500,
             "price_is_stale": True,
         }
 
@@ -688,7 +695,6 @@ class TestPriceMetadata:
             stale_hours=24,
         )
 
-        assert result["price_age_minutes"] == minutes
         assert result["price_is_stale"] is expected
 
     def test_reports_down_unchanged_and_new_directions(self):
@@ -733,11 +739,10 @@ class TestPriceMetadata:
         assert result == {
             "price_delta": None,
             "price_direction": None,
-            "price_age_minutes": None,
             "price_is_stale": None,
         }
 
-    def test_naive_or_future_update_does_not_produce_negative_age(self, monkeypatch):
+    def test_naive_update_has_unknown_staleness_and_future_update_is_fresh(self, monkeypatch):
         naive = datetime(2026, 7, 28, 10, 0)
         monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: naive)
         result = _price_metadata(
@@ -746,7 +751,7 @@ class TestPriceMetadata:
             last_update="naive",
             stale_hours=24,
         )
-        assert result["price_age_minutes"] is None
+        assert result["price_is_stale"] is None
 
         future = datetime(2026, 7, 29, tzinfo=UTC)
         monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: future)
@@ -761,7 +766,6 @@ class TestPriceMetadata:
             last_update="future",
             stale_hours=24,
         )
-        assert result["price_age_minutes"] == 0
         assert result["price_is_stale"] is False
 
 
@@ -822,10 +826,7 @@ class TestNextChangeSensor:
         sensor._next_change_now = None
         assert sensor._compute_next_change() == ("no_schedule", None)
         assert sensor.native_value is None
-        assert sensor.extra_state_attributes == {
-            "change_type": "no_schedule",
-            "next_change_time": None,
-        }
+        assert sensor.extra_state_attributes == {"change_type": "no_schedule"}
 
     def test_currently_open_continuous_closes_today(self, monkeypatch):
         sensor = self._sensor(
@@ -843,7 +844,7 @@ class TestNextChangeSensor:
 
         assert sensor._compute_next_change() == ("closes_at", datetime(2025, 3, 17, 20, 0))
         assert sensor.native_value == sensor_module.dt_util.as_utc(sensor._next_change[1])
-        assert sensor.extra_state_attributes["minutes_until_change"] == 480
+        assert sensor.extra_state_attributes == {"change_type": "closes_at"}
         assert sensor.available is True
 
     def test_cached_next_change_is_computed_once_for_property_reads(self, monkeypatch):
@@ -1087,8 +1088,10 @@ def test_fuel_sensor_availability_and_unrecorded_attributes():
     sensor = OsservaprezziStationSensor(coordinator, entry, "gasolio_self")
 
     assert sensor.available is True
-    assert "price_age_minutes" in OsservaprezziStationSensor._unrecorded_attributes
-    assert "minutes_until_change" in StationNextChangeSensor._unrecorded_attributes
+    assert sensor.extra_state_attributes.keys() - sensor._unrecorded_attributes == {
+        "last_update",
+        "price_is_stale",
+    }
 
     # Discontinued fuel becomes unavailable.
     coordinator.data["fuels"].pop("gasolio_self")

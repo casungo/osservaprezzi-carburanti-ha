@@ -33,6 +33,7 @@ class FakeCSVManager:
     ) -> None:
         """Initialize counters."""
         self.async_close = MagicMock()
+        self.async_load_metadata = AsyncMock(return_value=False)
         self.clear_calls = 0
         self.initialize_calls = 0
         self.load_calls = 0
@@ -177,7 +178,9 @@ def _build_hass_with_services() -> tuple[MagicMock, dict[str, object]]:
     )
 
     hass.config.path.return_value = ".storage"
-    hass.async_add_executor_job = AsyncMock(return_value=[])
+    hass.async_add_executor_job = AsyncMock(
+        side_effect=lambda job, *args: job(*args) if job is csv_module._load_json_file_sync else []
+    )
     hass.configured_entries = []
 
     def entries(domain):

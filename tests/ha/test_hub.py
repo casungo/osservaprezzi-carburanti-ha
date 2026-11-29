@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import timedelta
 from pathlib import Path
@@ -16,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from custom_components.osservaprezzi_carburanti import (
@@ -34,6 +36,7 @@ from custom_components.osservaprezzi_carburanti.const import (
     SERVICE_REFRESH_PRICES,
 )
 from custom_components.osservaprezzi_carburanti.csv_manager import (
+    CACHE_VERSION,
     CSVStationManager,
     get_shared_csv_manager,
 )
@@ -537,9 +540,62 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     assert manager._listeners == []
     reloaded_manager = get_shared_csv_manager(hass)
     assert len(reloaded_manager._listeners) == 1
-    assert await reloaded_manager.async_load_cached_data()
-    assert dt_util.parse_datetime(timestamp_state()) == reloaded_manager.last_update
+    assert reloaded_manager.last_update == now
+    assert dt_util.parse_datetime(timestamp_state()) == now
+    assert not reloaded_manager._stations_cache
+    assert not reloaded_manager._initialized
     assert await reloaded_manager.async_clear_cache()
     assert timestamp_state() == STATE_UNKNOWN
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert reloaded_manager._listeners == []
+
+
+async def test_hub_startup_restores_csv_timestamp_with_fresh_station_cache(hass, monkeypatch):
+    entry = hub("123")
+    entry.add_to_hass(hass)
+    subentry_id = next(iter(entry.subentries))
+    restored_at = dt_util.utcnow()
+    store = Store(hass, 1, f"{DOMAIN}.{subentry_id}.data")
+    await store.async_save(
+        {
+            "station_info": {"id": "123", "name": "Station 123"},
+            "fuels": {},
+            "services": [],
+            "opening_hours": [],
+            "last_update": restored_at.isoformat(),
+        }
+    )
+    registry_updated_at = restored_at.replace(microsecond=0) - timedelta(hours=1)
+    metadata = Path(hass.config.path(".storage", f"{DOMAIN}_cache_metadata.json"))
+
+    def write_metadata():
+        metadata.parent.mkdir(exist_ok=True)
+        metadata.write_text(
+            json.dumps(
+                {
+                    "version": CACHE_VERSION,
+                    "last_update": registry_updated_at.isoformat(),
+                    "station_count": 22000,
+                }
+            )
+        )
+
+    await hass.async_add_executor_job(write_metadata)
+    initialize = AsyncMock(
+        side_effect=AssertionError("Fresh station cache must skip CSV initialization")
+    )
+    monkeypatch.setattr(CSVStationManager, "async_initialize", initialize)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data.stations[subentry_id].coordinator
+    assert coordinator.data["last_update"] == restored_at.isoformat()
+    initialize.assert_not_called()
+    manager = get_shared_csv_manager(hass)
+    assert not manager._stations_cache
+    assert manager.registry_status()["station_count"] == 22000
+    timestamp_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{HUB_UNIQUE_ID}_csv_registry_last_update"
+    )
+    assert dt_util.parse_datetime(hass.states.get(timestamp_id).state) == registry_updated_at
+    assert await hass.config_entries.async_unload(entry.entry_id)

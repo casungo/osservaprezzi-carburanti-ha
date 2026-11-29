@@ -475,6 +475,7 @@ class TestCSVParsing:
 
         csv_manager = CSVStationManager(hass)
         csv_manager._stations_cache = {"12345": {"id": "12345"}}
+        csv_manager._cached_station_count = 1
         csv_manager._last_update = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
         csv_manager._csv_etag = '"abc123"'
         csv_manager._csv_last_modified = "Wed, 01 Jan 2025 00:00:00 GMT"
@@ -487,6 +488,7 @@ class TestCSVParsing:
         assert result is True
         assert csv_manager._stations_cache == {}
         assert csv_manager._last_update is None
+        assert csv_manager.registry_status()["station_count"] == 0
         assert csv_manager._csv_etag is None
         assert csv_manager._csv_last_modified is None
         assert not Path(csv_manager._cache_path).exists()
@@ -1300,12 +1302,14 @@ def test_idle_eviction_resets_after_search_and_update(csv_manager, tmp_path, mon
         await timers[0][0](datetime.now(UTC))
         assert csv_manager.registry_status()["station_count"] == 1
         await timers[2][0](datetime.now(UTC))
-        assert csv_manager.registry_status()["station_count"] == 0
+        assert csv_manager._stations_cache == {}
+        assert csv_manager.registry_status()["station_count"] == 1
         assert csv_manager._snapshot_cache is None
         assert csv_manager._snapshot_source is None
         assert csv_manager.get_station_by_id("1") is not original
         assert csv_manager.get_station_by_id("1")["name"] == "Updated"
-        assert csv_manager.get_station_by_id("3") is removed_station
+        assert csv_manager.get_station_by_id("3") is None
+        await csv_manager.async_evict_full_registry()
         assert csv_manager.is_data_available("1")
         assert not csv_manager.is_data_available("2")
         assert await csv_manager.async_initialize(station_id="2")
@@ -1334,11 +1338,14 @@ def test_registry_timestamp_listener_tracks_updates_load_and_clear(tmp_path, mon
         manager.session = FakeCSVSession(FakeCSVResponse(text="\n".join(PIPE_CSV_LINES)))
         assert await manager.async_update_csv_data(force_update=True)
         assert updates == [now]
+        await manager.async_evict_full_registry()
         now_304 = now + timedelta(hours=1)
         monkeypatch.setattr(csv_module.dt_util, "now", lambda: now_304)
         manager.session = FakeCSVSession(FakeCSVResponse(status=304))
         assert await manager.async_update_csv_data(force_update=True)
         assert updates == [now, now_304]
+        metadata = await asyncio.to_thread(csv_module._load_json_file_sync, manager._metadata_path)
+        assert metadata["station_count"] == 2
         assert await manager.async_load_cached_data()
         assert updates == [now, now_304, now_304]
         assert await manager.async_clear_cache()
@@ -1346,5 +1353,103 @@ def test_registry_timestamp_listener_tracks_updates_load_and_clear(tmp_path, mon
         unsubscribe()
         assert await manager.async_clear_cache()
         assert updates == [now, now_304, now_304, None]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("station_count", [{}, {"station_count": 22000}])
+def test_load_metadata_reads_only_sidecar(csv_manager, tmp_path, monkeypatch, station_count):
+    now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
+    monkeypatch.setattr(csv_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
+    metadata = tmp_path / "metadata.json"
+    metadata.write_text(
+        json.dumps(
+            {
+                "version": csv_module.CACHE_VERSION,
+                "last_update": now.isoformat(),
+                "csv_separator": ";",
+                "csv_etag": '"abc"',
+                "csv_last_modified": "today",
+                **station_count,
+            }
+        )
+    )
+    csv_manager._metadata_path = str(metadata)
+    listener = MagicMock()
+    csv_manager.async_add_listener(listener)
+
+    assert asyncio.run(csv_manager.async_load_metadata())
+    assert asyncio.run(csv_manager.async_load_metadata())
+    csv_manager.hass.async_add_executor_job.assert_called_once_with(
+        csv_module._load_json_file_sync, str(metadata)
+    )
+    listener.assert_called_once_with()
+    assert csv_manager.last_update == now
+    assert csv_manager.registry_status()["station_count"] == station_count.get("station_count", 0)
+    assert csv_manager._detected_separator == ";"
+    assert csv_manager._csv_etag == '"abc"'
+    assert csv_manager._csv_last_modified == "today"
+    assert not csv_manager._stations_cache
+    assert not csv_manager._initialized
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        "{corrupt",
+        "[]",
+        '{"version": "outdated"}',
+        {"last_update": "invalid"},
+        {"last_update": None},
+        {"station_count": True},
+        {"station_count": -1},
+    ],
+)
+def test_load_metadata_ignores_missing_or_invalid_sidecar(
+    csv_manager, tmp_path, monkeypatch, caplog, payload
+):
+    monkeypatch.setattr(csv_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    metadata = tmp_path / "metadata.json"
+    csv_manager._metadata_path = str(metadata)
+    if isinstance(payload, dict):
+        payload = json.dumps(
+            {
+                "version": csv_module.CACHE_VERSION,
+                "last_update": "2026-06-01T08:30:00+00:00",
+                **payload,
+            }
+        )
+    if payload is not None:
+        metadata.write_text(payload)
+
+    assert not asyncio.run(csv_manager.async_load_metadata())
+    assert csv_manager.last_update is None
+    assert csv_manager.registry_status()["station_count"] == 0
+    assert not caplog.records
+
+
+def test_csv_refresh_prunes_removed_pins(csv_manager, tmp_path, monkeypatch):
+    monkeypatch.setattr(csv_module.dt_util, "now", lambda: datetime(2026, 6, 1, tzinfo=UTC))
+    csv_manager._cache_path = str(tmp_path / "cache.json")
+    csv_manager._metadata_path = str(tmp_path / "metadata.json")
+
+    async def run():
+        csv_manager.session = FakeCSVSession(FakeCSVResponse(text="\n".join(PIPE_CSV_LINES)))
+        assert await csv_manager.async_update_csv_data(force_update=True)
+        retained = csv_manager.get_station_by_id("12345")
+        assert csv_manager.get_station_by_id("67890") is not None
+        await csv_manager.async_evict_full_registry()
+        assert csv_manager.registry_status()["station_count"] == 2
+
+        csv_manager.session = FakeCSVSession(FakeCSVResponse(text="\n".join(PIPE_CSV_LINES[:3])))
+        assert await csv_manager.async_update_csv_data(force_update=True)
+        assert csv_manager.get_station_by_id("67890") is None
+        assert csv_manager.get_station_by_id("12345") is not retained
+        cache = await asyncio.to_thread(csv_module._load_json_file_sync, csv_manager._cache_path)
+        assert cache["station_count"] == 1
+        await csv_manager.async_evict_full_registry()
+        assert csv_manager.registry_status()["station_count"] == 1
 
     asyncio.run(run())

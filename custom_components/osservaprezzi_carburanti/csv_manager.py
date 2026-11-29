@@ -102,6 +102,7 @@ class CSVStationManager:
         self.hass = hass
         self.session = async_get_clientsession(hass)
         self._stations_cache: dict[str, StationRecord] = {}
+        self._cached_station_count = 0
         self._pinned_stations: dict[str, StationRecord] = {}
         self._station_types: tuple[str, ...] = ()
         self._snapshot_cache: tuple[StationRecord, ...] | None = None
@@ -235,6 +236,7 @@ class CSVStationManager:
                     metadata = {
                         "last_update": now.isoformat(),
                         "version": CACHE_VERSION,
+                        "station_count": self._cached_station_count,
                         "csv_separator": self._detected_separator,
                         "csv_etag": self._csv_etag,
                         "csv_last_modified": self._csv_last_modified,
@@ -281,6 +283,8 @@ class CSVStationManager:
             self._csv_last_modified = csv_last_modified
             self._detected_separator = separator
             self._stations_cache = stations_cache
+            self._cached_station_count = len(stations_cache)
+            self._refresh_pinned_stations()
             self._update_station_types()
             self._snapshot_cache = None
             self._snapshot_source = None
@@ -425,6 +429,23 @@ class CSVStationManager:
 
         return separator
 
+    async def async_load_metadata(self) -> bool:
+        """Restore registry metadata without loading station records."""
+        async with self._operation_lock:
+            if self._last_update is not None:
+                return True
+            try:
+                metadata = await self.hass.async_add_executor_job(
+                    _load_json_file_sync, self._metadata_path
+                )
+                if metadata.get("version") != CACHE_VERSION:
+                    return False
+                last_update = self._restore_cache_metadata(metadata, require_timestamp=True)
+            except OSError, TypeError, ValueError:
+                return False
+            self._async_set_last_update(last_update)
+            return True
+
     async def async_load_cached_data(self) -> bool:
         """Load cached station data from local file."""
         async with self._operation_lock:
@@ -462,33 +483,19 @@ class CSVStationManager:
                     _load_json_file_sync, self._cache_path
                 )
             stations = cache_data.get("stations", {})
-            last_update = metadata.get("last_update")
-            separator = metadata.get("csv_separator", "|")
-            csv_etag = metadata.get("csv_etag")
-            csv_last_modified = metadata.get("csv_last_modified")
             if not isinstance(stations, dict) or not all(
                 isinstance(station_id, str) and isinstance(station, dict)
                 for station_id, station in stations.items()
             ):
                 raise ValueError("Cache stations must be an object of station objects")
-            if last_update is not None and not isinstance(last_update, str):
-                raise ValueError("Cache last_update must be a string or null")
-            if not isinstance(separator, str):
-                raise ValueError("Cache csv_separator must be a string")
-            if csv_etag is not None and not isinstance(csv_etag, str):
-                raise ValueError("Cache csv_etag must be a string or null")
-            if csv_last_modified is not None and not isinstance(csv_last_modified, str):
-                raise ValueError("Cache csv_last_modified must be a string or null")
-            parsed_last_update = self._parse_cached_datetime(last_update)
-            self._stations_cache = {
+            stations_cache = {
                 key: StationRecord.from_mapping(value) for key, value in stations.items()
             }
+            parsed_last_update = self._restore_cache_metadata(metadata, len(stations_cache))
+            self._stations_cache = stations_cache
             self._update_station_types()
             self._snapshot_cache = None
             self._snapshot_source = None
-            self._detected_separator = separator
-            self._csv_etag = csv_etag
-            self._csv_last_modified = csv_last_modified
             self._async_set_last_update(parsed_last_update)
             _LOGGER.info(
                 "Loaded %d stations from cache (version %s, separator: %s)",
@@ -505,7 +512,39 @@ class CSVStationManager:
             _LOGGER.error("Error loading cached data: %s", err)
             return False
 
-    def _parse_cached_datetime(self, value: str | None) -> datetime | None:
+    def _restore_cache_metadata(
+        self,
+        metadata: dict[str, Any],
+        fallback_station_count: int = 0,
+        *,
+        require_timestamp: bool = False,
+    ) -> datetime | None:
+        """Validate registry metadata before applying it."""
+        last_update = metadata.get("last_update")
+        separator = metadata.get("csv_separator", "|")
+        csv_etag = metadata.get("csv_etag")
+        csv_last_modified = metadata.get("csv_last_modified")
+        if last_update is not None and not isinstance(last_update, str):
+            raise ValueError("Cache last_update must be a string or null")
+        if not isinstance(separator, str):
+            raise ValueError("Cache csv_separator must be a string")
+        if csv_etag is not None and not isinstance(csv_etag, str):
+            raise ValueError("Cache csv_etag must be a string or null")
+        if csv_last_modified is not None and not isinstance(csv_last_modified, str):
+            raise ValueError("Cache csv_last_modified must be a string or null")
+        station_count = metadata.get("station_count", fallback_station_count)
+        if type(station_count) is not int or station_count < 0:
+            raise ValueError("Cache station_count must be a nonnegative integer")
+        parsed_last_update = self._parse_cached_datetime(last_update, quiet=require_timestamp)
+        if require_timestamp and parsed_last_update is None:
+            raise ValueError("Cache metadata requires a timestamp")
+        self._detected_separator = separator
+        self._csv_etag = csv_etag
+        self._csv_last_modified = csv_last_modified
+        self._cached_station_count = station_count or fallback_station_count
+        return parsed_last_update
+
+    def _parse_cached_datetime(self, value: str | None, *, quiet: bool = False) -> datetime | None:
         """Parse the cached last update datetime."""
         if not value:
             return None
@@ -515,7 +554,8 @@ class CSVStationManager:
             if parsed_dt is None:
                 parsed_dt = datetime.fromisoformat(value)
         except TypeError, ValueError:
-            _LOGGER.warning("Could not parse last_update from cache: %s", value)
+            if not quiet:
+                _LOGGER.warning("Could not parse last_update from cache: %s", value)
             return None
 
         if parsed_dt.tzinfo is None:
@@ -547,6 +587,7 @@ class CSVStationManager:
         """Build a complete cache document from staged values."""
         return {
             "stations": {key: station.to_dict() for key, station in stations_cache.items()},
+            "station_count": len(stations_cache),
             "last_update": last_update.isoformat() if last_update else None,
             "version": CACHE_VERSION,
             "csv_separator": separator,
@@ -607,7 +648,7 @@ class CSVStationManager:
         )
         return {
             "initialized": self._initialized,
-            "station_count": len(self._stations_cache),
+            "station_count": len(self._stations_cache) or self._cached_station_count,
             "last_update": last_update.isoformat() if last_update else None,
             "is_stale": is_stale,
             "separator": self._detected_separator,
@@ -722,6 +763,14 @@ class CSVStationManager:
         """Perform periodic update of CSV data."""
         return await self.async_update_csv_data()
 
+    def _refresh_pinned_stations(self) -> None:
+        """Refresh pins from the loaded registry and discard absent stations."""
+        self._pinned_stations = {
+            station_id: self._stations_cache[station_id]
+            for station_id in self._pinned_stations
+            if station_id in self._stations_cache
+        }
+
     async def async_evict_full_registry(
         self, *, expected_timer: Callable[[], None] | None = None
     ) -> None:
@@ -730,9 +779,8 @@ class CSVStationManager:
             if expected_timer is not None and self._cancel_eviction is not expected_timer:
                 return
             self._cancel_eviction_timer()
-            for station_id in self._pinned_stations:
-                if station_id in self._stations_cache:
-                    self._pinned_stations[station_id] = self._stations_cache[station_id]
+            if self._stations_cache:
+                self._refresh_pinned_stations()
             self._stations_cache = {}
             self._snapshot_cache = None
             self._snapshot_source = None
@@ -745,6 +793,7 @@ class CSVStationManager:
             self._initialized = False
             self._last_failed_init_at = None
             self._stations_cache = {}
+            self._cached_station_count = 0
             self._pinned_stations.clear()
             self._station_types = ()
             self._snapshot_cache = None

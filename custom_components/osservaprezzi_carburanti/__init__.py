@@ -307,6 +307,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
 
     platforms_loaded: list[Platform] = []
     try:
+        await csv_manager.async_load_metadata()
         await _async_cleanup_orphaned_stations(hass)
         for subentry in entry.subentries.values():
             if subentry.subentry_type == SUBENTRY_TYPE_STATION:

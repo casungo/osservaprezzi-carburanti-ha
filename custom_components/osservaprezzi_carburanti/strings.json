@@ -279,29 +279,11 @@
       "station_website": {
         "name": "Website"
       },
-      "market_cheapest_benzina": {
-        "name": "Cheapest Benzina"
+      "market_cheapest": {
+        "name": "Cheapest {fuel}"
       },
-      "market_average_benzina": {
-        "name": "Average Benzina"
-      },
-      "market_cheapest_gasolio": {
-        "name": "Cheapest Gasolio"
-      },
-      "market_average_gasolio": {
-        "name": "Average Gasolio"
-      },
-      "market_cheapest_gpl": {
-        "name": "Cheapest GPL"
-      },
-      "market_average_gpl": {
-        "name": "Average GPL"
-      },
-      "market_cheapest_metano": {
-        "name": "Cheapest Metano"
-      },
-      "market_average_metano": {
-        "name": "Average Metano"
+      "market_average": {
+        "name": "Average {fuel}"
       }
     },
     "binary_sensor": {

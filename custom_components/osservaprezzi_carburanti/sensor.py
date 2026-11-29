@@ -56,6 +56,7 @@ from .csv_manager import get_shared_csv_manager
 from .data_helpers import (
     fuel_display_name,
     fuel_unit,
+    market_fuel_slug,
     normalize_service_mode,
     station_display_name,
 )
@@ -144,7 +145,8 @@ class MarketSummaryState:
         self.coordinators = coordinators
         self.async_add_entities = async_add_entities
         self.selected_fuels = {
-            fuel.lower() for fuel in entry.options.get(CONF_MARKET_SUMMARY_FUELS, [])
+            market_fuel_slug(fuel): fuel
+            for fuel in entry.options.get(CONF_MARKET_SUMMARY_FUELS, [])
         }
         self.service_mode = entry.options.get(
             CONF_MARKET_SUMMARY_SERVICE_MODE, DEFAULT_MARKET_SUMMARY_SERVICE_MODE
@@ -173,7 +175,13 @@ class MarketSummaryState:
         """Scan the coordinator payloads once and publish the resulting snapshot."""
         self.cancel_expiry()
         next_expiry = None
-        discovered = set()
+        allowed_fuels = self.selected_fuels or MARKET_SUMMARY_FUELS
+        # Preserve explicitly selected standard sensors even without station data.
+        discovered = {
+            fuel: self.selected_fuels[fuel]
+            for fuel in MARKET_SUMMARY_FUELS
+            if fuel in self.selected_fuels
+        }
         prices: dict[str, list[MarketPrice]] = {}
         for coordinator in self.coordinators:
             data = coordinator.data or {}
@@ -194,12 +202,12 @@ class MarketSummaryState:
                 if not isinstance(key, str) or "_" not in key or not isinstance(info, dict):
                     continue
                 name, mode = key.rsplit("_", 1)
-                fuel = name.lower()
-                if fuel not in MARKET_SUMMARY_FUELS:
+                fuel = market_fuel_slug(name)
+                if fuel not in allowed_fuels:
+                    fuel = market_fuel_slug(fuel_display_name(name))
+                if fuel not in allowed_fuels:
                     continue
-                discovered.add(fuel)
-                if self.selected_fuels and fuel not in self.selected_fuels:
-                    continue
+                discovered.setdefault(fuel, allowed_fuels[fuel])
                 mode = normalize_service_mode(mode)
                 if mode not in (ServiceMode.SELF, ServiceMode.SERVED):
                     continue
@@ -242,12 +250,11 @@ class MarketSummaryState:
                     entity.async_write_ha_state()
 
         new_entities: list[MarketSummarySensor] = []
-        selected = self.selected_fuels or discovered
-        for fuel in MARKET_SUMMARY_FUELS:
-            if fuel in selected and fuel not in self.entities:
+        for fuel, label in discovered.items():
+            if fuel not in self.entities:
                 pair = (
-                    OsservaprezziCheapestFuelSensor(self, fuel),
-                    OsservaprezziAverageFuelSensor(self, fuel),
+                    OsservaprezziCheapestFuelSensor(self, fuel, label),
+                    OsservaprezziAverageFuelSensor(self, fuel, label),
                 )
                 self.entities[fuel] = pair
                 new_entities.extend(pair)
@@ -268,12 +275,13 @@ class MarketSummarySensor(SensorEntity):
     _attr_suggested_display_precision = 3
     _attr_device_info = hub_device_info()
 
-    def __init__(self, state: MarketSummaryState, fuel: str) -> None:
+    def __init__(self, state: MarketSummaryState, fuel_slug: str, fuel_label: str) -> None:
         self._market_state = state
-        self._fuel = fuel.lower()
-        self._attr_native_unit_of_measurement = fuel_unit(fuel)
-        self._attr_unique_id = f"market_{self._kind}_{self._fuel}"
-        self._attr_translation_key = self._attr_unique_id
+        self._fuel = fuel_slug
+        self._attr_native_unit_of_measurement = fuel_unit(fuel_label)
+        self._attr_unique_id = f"market_{self._kind}_{fuel_slug}"
+        self._attr_translation_key = f"market_{self._kind}"
+        self._attr_translation_placeholders = {"fuel": fuel_display_name(fuel_label)}
 
     @property
     def _summary(self) -> MarketFuelSummary | None:

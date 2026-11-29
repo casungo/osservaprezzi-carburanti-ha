@@ -68,28 +68,10 @@
       "next_change": {
         "default": "mdi:clock-time-eight"
       },
-      "market_cheapest_benzina": {
+      "market_cheapest": {
         "default": "mdi:gas-station-outline"
       },
-      "market_average_benzina": {
-        "default": "mdi:chart-line"
-      },
-      "market_cheapest_gasolio": {
-        "default": "mdi:gas-station-outline"
-      },
-      "market_average_gasolio": {
-        "default": "mdi:chart-line"
-      },
-      "market_cheapest_gpl": {
-        "default": "mdi:gas-station-outline"
-      },
-      "market_average_gpl": {
-        "default": "mdi:chart-line"
-      },
-      "market_cheapest_metano": {
-        "default": "mdi:gas-station-outline"
-      },
-      "market_average_metano": {
+      "market_average": {
         "default": "mdi:chart-line"
       }
     },

@@ -34,6 +34,7 @@ from .const import (
     DEFAULT_MARKET_SUMMARY_ENABLED,
     DOMAIN,
     HUB_UNIQUE_ID,
+    MARKET_SUMMARY_FUELS,
     SUBENTRY_TYPE_STATION,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
@@ -42,7 +43,7 @@ from .csv_manager import (
     CSV_MANAGER_DATA_KEY,
     get_shared_csv_manager,
 )
-from .data_helpers import fuel_display_name, normalize_service_mode
+from .data_helpers import fuel_display_name, market_fuel_slug, normalize_service_mode
 from .entity import hub_device_info
 from .runtime import OsservaprezziConfigEntry, OsservaprezziRuntimeData, StationRuntimeData
 from .services import async_register_services as _async_register_services
@@ -412,7 +413,9 @@ def _async_cleanup_stale_registry(
         if subentry.subentry_type == SUBENTRY_TYPE_STATION
     }
     market_enabled = entry.options.get(CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED)
-    market_fuels = {fuel.lower() for fuel in entry.options.get(CONF_MARKET_SUMMARY_FUELS, [])}
+    market_fuels = {
+        market_fuel_slug(fuel) for fuel in entry.options.get(CONF_MARKET_SUMMARY_FUELS, [])
+    } or MARKET_SUMMARY_FUELS.keys()
     entity_registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
         subentry_id = entity.config_subentry_id
@@ -423,7 +426,7 @@ def _async_cleanup_stale_registry(
                 fuel = entity.unique_id.removeprefix("market_cheapest_").removeprefix(
                     "market_average_"
                 )
-                if not market_enabled or (market_fuels and fuel not in market_fuels):
+                if not market_enabled or fuel not in market_fuels:
                     entity_registry.async_remove(entity.entity_id)
             continue
 

@@ -11,6 +11,11 @@ from .const import ServiceMode
 _WEIGHT_BASED_FUEL = re.compile(r"\b(?:biometano|metano|l-gnc|gnl|lng|cng)", re.IGNORECASE)
 
 
+def market_fuel_slug(fuel_name: str) -> str:
+    """Return the normalized Market Summary fuel identifier."""
+    return re.sub(r"[^a-z0-9]+", "_", fuel_name.strip().lower()).strip("_")
+
+
 def fuel_unit(fuel_name: str) -> str:
     """Return the price unit for the given fuel name."""
     return "€/kg" if _WEIGHT_BASED_FUEL.search(fuel_name.replace("_", " ")) else "€/L"

@@ -1312,9 +1312,7 @@ def test_market_summary_prices_across_stations(monkeypatch):
     ]
     state = _market_state(coordinators)
     state.refresh()
-    cheapest = sensor_module.OsservaprezziCheapestFuelSensor(state, "benzina")
-    average = sensor_module.OsservaprezziAverageFuelSensor(state, "benzina")
-    state.entities["benzina"] = (cheapest, average)
+    cheapest, average = state.entities["benzina"]
     assert cheapest.available
     assert average.available
     assert cheapest.native_value == 1.6
@@ -1337,14 +1335,61 @@ def test_market_summary_prices_across_stations(monkeypatch):
     cheapest.async_write_ha_state = lambda: writes.append(True)
     state.refresh()
     assert writes
-    methane = sensor_module.OsservaprezziAverageFuelSensor(state, "metano")
+    methane = sensor_module.OsservaprezziAverageFuelSensor(state, "metano", "Metano")
     assert methane._attr_native_unit_of_measurement == "€/kg"
     assert not methane.available
     assert methane.native_value is None
     assert methane.extra_state_attributes == {"stations_compared": 0}
-    missing = sensor_module.OsservaprezziCheapestFuelSensor(state, "metano")
+    missing = sensor_module.OsservaprezziCheapestFuelSensor(state, "metano", "Metano")
     assert missing.native_value is None
     assert missing.extra_state_attributes == {"stations_compared": 0}
+
+
+@pytest.mark.parametrize(
+    ("selected", "expected"),
+    [
+        ([], {"benzina", "gasolio", "gpl", "metano"}),
+        (
+            [" HVO ", "GNL", "Blue Diesel", "Bio Ss", "Unreported"],
+            {
+                "hvo",
+                "gnl",
+                "blue_diesel",
+                "bio_ss",
+            },
+        ),
+    ],
+)
+def test_market_summary_discovers_selected_fuels(selected, expected):
+    station = SimpleNamespace(
+        data={
+            "fuels": {
+                f"{fuel}_self": {"price": 1.2}
+                for fuel in (
+                    "Benzina",
+                    "Gasolio",
+                    "GPL",
+                    "Metano",
+                    "hvo",
+                    "GNL",
+                    "Blue_Diesel",
+                    "Bio ß",
+                )
+            }
+        }
+    )
+    state = _market_state([station], market_summary_fuels=selected)
+    state.refresh()
+    assert set(state.entities) == expected
+    for slug, pair in state.entities.items():
+        for kind, entity in zip(("cheapest", "average"), pair, strict=True):
+            assert entity._attr_unique_id == f"market_{kind}_{slug}"
+            assert entity._attr_translation_key == f"market_{kind}"
+            label = {"hvo": "HVO", "gnl": "GNL", "gpl": "GPL"}.get(
+                slug, slug.replace("_", " ").title()
+            )
+            assert entity._attr_translation_placeholders == {"fuel": label}
+            assert entity.native_value == 1.2
 
 
 def test_market_summary_ignores_invalid_prices():
@@ -1380,7 +1425,7 @@ def test_market_summary_ignores_invalid_prices():
 @pytest.mark.parametrize("fuel", ["Metano", "GNL", "LNG", "CNG", "L-GNC", "Biometano"])
 def test_market_summary_price_unit_uses_fuel_name(fuel):
     state = _market_state([])
-    sensor = sensor_module.OsservaprezziAverageFuelSensor(state, fuel)
+    sensor = sensor_module.OsservaprezziAverageFuelSensor(state, fuel.lower(), fuel)
     assert sensor._attr_native_unit_of_measurement == "€/kg"
 
 

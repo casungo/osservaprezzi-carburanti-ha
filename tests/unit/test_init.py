@@ -1337,9 +1337,10 @@ def test_stale_cleanup_matches_each_entity_to_its_own_subentry(monkeypatch) -> N
 @pytest.mark.parametrize(
     ("market_options", "removed_market_fuels"),
     [
-        ({}, []),
-        ({"market_summary_fuels": ["BENZINA"]}, ["gpl"]),
-        ({"market_summary_enabled": False}, ["benzina", "gpl"]),
+        ({}, ["blue_diesel", "hvo"]),
+        ({"market_summary_fuels": ["BENZINA"]}, ["gpl", "blue_diesel", "hvo"]),
+        ({"market_summary_fuels": ["Blue Diesel", "HVO"]}, ["benzina", "gpl"]),
+        ({"market_summary_enabled": False}, ["benzina", "gpl", "blue_diesel", "hvo"]),
     ],
 )
 def test_stale_cleanup_removes_only_excluded_sensors(
@@ -1385,7 +1386,7 @@ def test_stale_cleanup_removes_only_excluded_sensors(
         ]
         + [
             ("sensor", f"market_{kind}_{fuel}", None)
-            for fuel in ("benzina", "gpl")
+            for fuel in ("benzina", "gpl", "blue_diesel", "hvo")
             for kind in ("cheapest", "average")
         ]
     )

@@ -189,6 +189,32 @@ def test_diagnostics_reports_stale_fuels_and_invalid_schedule(monkeypatch) -> No
     )
 
 
+def test_diagnostics_counts_selected_market_fuels_once_per_station():
+    coordinator = _Coordinator()
+    coordinator.data["fuels"].update(
+        {
+            "Blue_Diesel_self": {"price": 1.6},
+            "Blue Diesel_servito": {"price": 1.7},
+            "Bio ß_self": {"price": 2},
+            "HVO_self": {"price": 1.5},
+        }
+    )
+    entry = _entry(coordinator)
+    entry.options["market_summary_fuels"] = ["Blue Diesel", "Bio Ss", "GNL"]
+    result = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(SimpleNamespace(data={}), entry)
+    )
+    assert result["market_summary"]["valid_station_counts"] == {
+        "benzina": 1,
+        "gasolio": 0,
+        "gpl": 0,
+        "metano": 0,
+        "blue_diesel": 1,
+        "bio_ss": 1,
+        "gnl": 0,
+    }
+
+
 @pytest.mark.parametrize("loaded", [True, False])
 def test_hub_device_diagnostics(loaded, registry_status) -> None:
     hass = SimpleNamespace(data={})

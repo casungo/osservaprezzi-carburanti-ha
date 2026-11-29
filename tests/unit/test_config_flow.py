@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
@@ -1361,6 +1362,40 @@ def test_station_settings_reject_invalid_values(monkeypatch, stale):
         CONF_PRICE_STALE_HOURS: "invalid_stale_hours",
     }
     assert result["description_placeholders"] == {"next_run": "—"}
+
+
+def test_hub_market_summary_options_include_saved_and_reported_fuels(monkeypatch):
+    selector = MagicMock()
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.config_flow.SelectSelector", selector
+    )
+    flow = OsservaprezziCarburantiConfigFlow.async_get_options_flow(None)
+    station = SimpleNamespace(
+        coordinator=SimpleNamespace(
+            data={"fuels": {"blue_diesel_self": {}, "gnl_servito": {}, "HVO_self": {}}}
+        )
+    )
+    flow.config_entry = MagicMock(
+        options={"market_summary_fuels": ["HVO", "Gasolio Speciale"]},
+        runtime_data=SimpleNamespace(stations={"station": station}),
+    )
+    asyncio.run(flow.async_step_init())
+    selector.assert_any_call(
+        {
+            "options": [
+                "HVO",
+                "Gasolio Speciale",
+                "Benzina",
+                "Gasolio",
+                "GPL",
+                "Metano",
+                "Blue Diesel",
+                "GNL",
+            ],
+            "multiple": True,
+            "custom_value": True,
+        }
+    )
 
 
 def test_hub_options_custom_schedule_preserves_settings(monkeypatch):

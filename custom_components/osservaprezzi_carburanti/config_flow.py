@@ -855,8 +855,9 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                 ): BooleanSelector(),
                 field(CONF_MARKET_SUMMARY_FUELS, []): SelectSelector(
                     SelectSelectorConfig(
-                        options=list(MARKET_SUMMARY_FUELS.values()),
+                        options=_fuel_options(current.get(CONF_MARKET_SUMMARY_FUELS, []), stations),
                         multiple=True,
+                        custom_value=True,
                     )
                 ),
                 field(

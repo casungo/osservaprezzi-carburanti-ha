@@ -25,7 +25,6 @@ from custom_components.osservaprezzi_carburanti import (
     async_migrate_entry,
     config_flow,
     diagnostics,
-    sensor,
 )
 from custom_components.osservaprezzi_carburanti.const import (
     CONF_STATION_ID,
@@ -409,7 +408,23 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         payload["fuels"].append({**payload["fuels"][0], "isSelf": False, "price": 1.9})
         payload["fuels"].append({**payload["fuels"][-1], "name": "GPL", "fuelId": 4, "price": 0.8})
         extra_fuel = "HVO" if station_id == "123" else "Blue Diesel"
-        payload["fuels"].append({**payload["fuels"][0], "name": extra_fuel, "fuelId": 99})
+        payload["fuels"].append(
+            {**payload["fuels"][-1], "name": extra_fuel, "fuelId": 99, "price": 1.7}
+        )
+        for name, fuel_id, price, is_self in (
+            ("GNL", 98, 1.3, False),
+            ("Gasolio", 2, 1.6, True),
+            ("Metano", 5, 1.4, True),
+        ):
+            payload["fuels"].append(
+                {
+                    **payload["fuels"][0],
+                    "name": name,
+                    "fuelId": fuel_id,
+                    "price": price,
+                    "isSelf": is_self,
+                }
+            )
         return payload
 
     monkeypatch.setattr(
@@ -452,6 +467,21 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     }
     assert all(preserved_ids.values())
     market_pairs = ("cheapest", "average")
+    standard_ids = {
+        (kind, fuel): entity_id(f"market_{kind}_{fuel}")
+        for kind in market_pairs
+        for fuel in ("benzina", "gasolio", "gpl", "metano")
+    }
+    assert standard_ids == {
+        (kind, fuel): f"sensor.osservaprezzi_carburanti_{kind}_{fuel}"
+        for kind in market_pairs
+        for fuel in ("benzina", "gasolio", "gpl", "metano")
+    }
+    assert not any(
+        entity_id(f"market_{kind}_{fuel}")
+        for kind in market_pairs
+        for fuel in ("hvo", "gnl", "blue_diesel")
+    )
     removed_by_selection = [f"market_{kind}_gpl" for kind in market_pairs]
     assert all(entity_id(unique_id) for unique_id in removed_by_selection)
     assert entity_id("123_Benzina_self")
@@ -475,7 +505,9 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         "Metano",
         "HVO",
         "Blue Diesel",
+        "GNL",
     }
+    assert selectors["market_summary_fuels"].config == selectors["tracked_fuels"].config
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
@@ -483,7 +515,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
             "price_stale_hours": "48",
             "tracked_service_modes": ["served"],
             "tracked_fuels": ["Benzina"],
-            "market_summary_fuels": ["Benzina", "Metano"],
+            "market_summary_fuels": ["Benzina", "Metano", "HVO", "GNL"],
             "market_summary_service_mode": "served",
         },
     )
@@ -508,11 +540,30 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     assert float(state("market_average_benzina").state) == 1.9
     assert state("market_average_benzina").attributes["stations_compared"] == 1
 
+    for kind in market_pairs:
+        for fuel in ("benzina", "metano"):
+            assert entity_id(f"market_{kind}_{fuel}") == standard_ids[kind, fuel]
+        for slug, label, unit, value in (("hvo", "HVO", "€/L", 1.7), ("gnl", "GNL", "€/kg", 1.3)):
+            fuel_state = state(f"market_{kind}_{slug}")
+            assert float(fuel_state.state) == value
+            assert fuel_state.attributes["unit_of_measurement"] == unit
+            assert fuel_state.attributes["friendly_name"].endswith(f"{kind.title()} {label}")
+
+    updated = dict(inherited.coordinator.data)
+    updated["fuels"] = {
+        key: {**info, "price": 1.5} if key.startswith("HVO_") else info
+        for key, info in updated["fuels"].items()
+    }
+    inherited.coordinator.async_set_updated_data(updated)
+    await hass.async_block_till_done()
+    assert all(float(state(f"market_{kind}_hvo").state) == 1.5 for kind in market_pairs)
+
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
             "refresh_schedule": "custom",
+            "market_summary_fuels": ["Benzina", "Metano", "GNL"],
             "market_summary_exclude_stale": False,
         },
     )
@@ -528,6 +579,8 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert state("market_average_benzina").attributes["stations_compared"] == 2
+    assert all(entity_id(f"market_{kind}_hvo") is None for kind in market_pairs)
+    assert all(state(f"market_{kind}_gnl") is not None for kind in market_pairs)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
@@ -566,7 +619,6 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
 
 
 async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, aioclient_mock):
-    monkeypatch.setattr(sensor, "MARKET_SUMMARY_FUELS", ())
     monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     entry = hub()
     entry.add_to_hass(hass)

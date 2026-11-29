@@ -32,7 +32,7 @@ from .const import (
 )
 from .cron_helper import get_next_run_time
 from .csv_manager import get_shared_csv_manager
-from .data_helpers import normalize_service_mode
+from .data_helpers import fuel_display_name, market_fuel_slug, normalize_service_mode
 from .price_metadata import _finite_price, price_metadata
 from .runtime import OsservaprezziConfigEntry, StationRuntimeData
 
@@ -57,7 +57,7 @@ def _redact_config(data: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
-def _standard_fuels_with_prices(station: StationRuntimeData) -> set[str]:
+def _market_fuels_with_prices(station: StationRuntimeData, counts: Mapping[str, int]) -> set[str]:
     fuels = (station.coordinator.data or {}).get("fuels", {})
     if not isinstance(fuels, dict):
         return set()
@@ -66,8 +66,11 @@ def _standard_fuels_with_prices(station: StationRuntimeData) -> set[str]:
     for key, info in fuels.items():
         if not isinstance(key, str) or not isinstance(info, dict):
             continue
-        fuel, _, mode = key.lower().rpartition("_")
-        if fuel not in MARKET_SUMMARY_FUELS or normalize_service_mode(mode) not in (
+        name, _, mode = key.rpartition("_")
+        fuel = market_fuel_slug(name)
+        if fuel not in counts:
+            fuel = market_fuel_slug(fuel_display_name(name))
+        if fuel not in counts or normalize_service_mode(mode) not in (
             "self",
             "served",
         ):
@@ -86,19 +89,20 @@ def _hub_diagnostics(
     loaded: bool,
 ) -> dict[str, Any]:
     # Count availability before applying the Market Summary filters.
-    counts = dict.fromkeys(MARKET_SUMMARY_FUELS, 0)
+    options = entry.options
+    selected_fuels = options.get(CONF_MARKET_SUMMARY_FUELS, [])
+    counts = dict.fromkeys((*MARKET_SUMMARY_FUELS, *map(market_fuel_slug, selected_fuels)), 0)
     for station in stations.values():
-        for fuel in _standard_fuels_with_prices(station):
+        for fuel in _market_fuels_with_prices(station, counts):
             counts[fuel] += 1
 
-    options = entry.options
     return {
         "entry": {"data": _redact_config(entry.data), "options": _redact_config(options)},
         "loaded": loaded,
         "station_count": len(stations),
         "market_summary": {
             "enabled": options.get(CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED),
-            "selected_fuels": options.get(CONF_MARKET_SUMMARY_FUELS, []),
+            "selected_fuels": selected_fuels,
             "service_mode": options.get(
                 CONF_MARKET_SUMMARY_SERVICE_MODE, DEFAULT_MARKET_SUMMARY_SERVICE_MODE
             ),

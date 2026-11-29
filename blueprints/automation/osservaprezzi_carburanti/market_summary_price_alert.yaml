@@ -36,7 +36,7 @@ actions:
         {% set price = trigger.to_state %}
         {% set attributes = price.attributes %}
         {% set station_details = [attributes.get('station_name'), attributes.get('brand'), attributes.get('service_mode')] | select | list %}
-        Market Summary price: {{ price.state }}
+        {{ price.name | default('Market Summary price', true) }}: {{ price.state }}
         {%- if attributes.get('unit_of_measurement') %} {{ attributes.unit_of_measurement }}{% endif %}
         {%- if station_details %} ({{ station_details | join(', ') }}){% endif %}.
   - choose: []

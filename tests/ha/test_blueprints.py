@@ -10,6 +10,8 @@ import yaml
 
 from homeassistant.helpers.template import Template
 
+from custom_components.osservaprezzi_carburanti.services import _COMPARE_STATIONS_SCHEMA
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BLUEPRINT_DIR = REPO_ROOT / "blueprints/automation/osservaprezzi_carburanti"
 COMPONENT_DIR = REPO_ROOT / "custom_components/osservaprezzi_carburanti"
@@ -86,6 +88,10 @@ def test_blueprints_are_consistent() -> None:
                 assert item.name in inputs, (path, item.name)
             if not isinstance(item, dict):
                 continue
+            selector = item.get("selector", {})
+            if "entity" in selector:
+                assert "filter" in selector["entity"], (path, selector)
+                assert "domain" not in selector["entity"], (path, selector)
             for key in ("action", "service"):
                 service = item.get(key)
                 if isinstance(service, str) and service.startswith(f"{DOMAIN}."):
@@ -120,11 +126,17 @@ async def test_notification_messages_render_price_units(hass, unit, expected) ->
                             "service_mode": "self",
                             "price": 1.6,
                             **price_unit,
-                        }
+                        },
+                        {
+                            "station_name": "Other station",
+                            "fuel_name": "Blue Diesel",
+                            "service_mode": "served",
+                            "price": 1.7,
+                        },
                     ]
                 },
             },
-            (f"1.6 {expected}",),
+            (f"Station (Self): 1.6 {expected}", "Other station — Blue Diesel (Served): 1.7 €/L"),
         ),
         (
             "fuel_price_drop_alert.yaml",
@@ -143,10 +155,10 @@ async def test_notification_messages_render_price_units(hass, unit, expected) ->
                     }
                 }
             },
-            (f"1.8 → 1.6 {expected}", f"(-0.2 {expected})"),
+            ("Station: Metano (Served)", f"1.8 → 1.6 {expected}", f"(-0.2 {expected})"),
         ),
     )
-    for filename, variables, prices in cases:
+    for filename, variables, expected_fragments in cases:
         path = BLUEPRINT_DIR / filename
         blueprint = yaml.load(path.read_text(encoding="utf-8"), Loader=BlueprintLoader)  # noqa: S506
         message = next(
@@ -155,14 +167,46 @@ async def test_notification_messages_render_price_units(hass, unit, expected) ->
             if "message" in action.get("variables", {})
         )
         rendered = Template(message, hass).async_render(variables)
-        for price in prices:
-            assert price in rendered
+        for fragment in expected_fragments:
+            assert fragment in rendered
+
+
+@pytest.mark.parametrize(
+    ("inputs", "expected_target"),
+    [
+        ({}, {}),
+        ({"target_stations": {"device_id": ["station_device"]}}, {"device_id": ["station_device"]}),
+        ({"target_stations": {"entity_id": ["sensor.station"]}}, {"entity_id": ["sensor.station"]}),
+    ],
+)
+async def test_digest_passes_optional_station_target(hass, inputs, expected_target) -> None:
+    from homeassistant.components.automation.config import AUTOMATION_BLUEPRINT_SCHEMA
+    from homeassistant.components.blueprint.models import Blueprint, BlueprintInputs
+    from homeassistant.helpers.service import async_prepare_call_from_config
+    from homeassistant.util.yaml import load_yaml
+
+    path = BLUEPRINT_DIR / "cheapest_station_digest.yaml"
+    raw = load_yaml(str(path))
+    assert raw["blueprint"]["input"]["zone"]["selector"] == {
+        "entity": {"filter": {"domain": "zone"}}
+    }
+    assert raw["blueprint"]["input"]["target_stations"]["selector"] == {
+        "target": {"device": {"integration": DOMAIN}, "entity": {"integration": DOMAIN}}
+    }
+    blueprint = Blueprint(raw, schema=AUTOMATION_BLUEPRINT_SCHEMA)
+    instance = BlueprintInputs(
+        blueprint, {"use_blueprint": {"input": {"notify_action": [], **inputs}}}
+    )
+    instance.validate()
+    actions = instance.async_substitute()["actions"]
+    call = async_prepare_call_from_config(
+        hass, actions[1], variables=actions[0]["variables"], validate_config=True
+    )
+    assert call["target"] == expected_target
 
 
 @pytest.mark.parametrize("zone", ["", "zone.home"])
 async def test_digest_passes_optional_zone_and_renders_totals(hass, zone) -> None:
-    from custom_components.osservaprezzi_carburanti.services import _COMPARE_STATIONS_SCHEMA
-
     path = BLUEPRINT_DIR / "cheapest_station_digest.yaml"
     blueprint = yaml.load(path.read_text(encoding="utf-8"), Loader=BlueprintLoader)  # noqa: S506
     variables = {
@@ -242,20 +286,61 @@ async def test_price_drop_alert_filters_station_and_service_mode(
 
 
 @pytest.mark.parametrize(
+    ("fuel", "fuel_name", "expected_match"),
+    [
+        (" blue DIESEL ", {"fuel_name": "Blue Diesel"}, True),
+        (" BLU DIESEL ", {"fuel_name": "Blue Diesel"}, True),
+        ("Gasolio", {"fuel_name": "Blue Diesel"}, False),
+        ("Blu Diesel", {}, True),
+        ("Blue Diesel", {}, False),
+    ],
+)
+async def test_price_drop_alert_matches_and_displays_fuel(
+    hass, fuel, fuel_name, expected_match
+) -> None:
+    path = BLUEPRINT_DIR / "fuel_price_drop_alert.yaml"
+    blueprint = yaml.load(path.read_text(encoding="utf-8"), Loader=BlueprintLoader)  # noqa: S506
+    event = {
+        "station_name": "Station",
+        "direction": "down",
+        "fuel": "Blu Diesel",
+        "is_self": True,
+        "old_price": 1.8,
+        "new_price": 1.6,
+        "delta": -0.2,
+        **fuel_name,
+    }
+    variables = {
+        "trigger": {"event": {"data": event}},
+        "fuel": fuel,
+        "station_id": "",
+        "service_mode": "any",
+        "target_price": 0,
+        "minimum_drop": 0.02,
+    }
+    condition = Template(blueprint["conditions"][0]["value_template"], hass)
+    message = Template(blueprint["actions"][0]["variables"]["message"], hass)
+    assert condition.async_render(variables) is expected_match
+    display_fuel = event.get("fuel_name", event["fuel"])
+    assert f"Station: {display_fuel} (Self)" in message.async_render(variables)
+
+
+@pytest.mark.parametrize(
     ("attributes", "expected"),
     [
         (
             {
+                "friendly_name": "Cheapest Metano",
                 "unit_of_measurement": "€/kg",
                 "station_name": "Station",
                 "brand": "Brand",
                 "service_mode": "self",
             },
-            "Market Summary price: 1.6 €/kg (Station, Brand, self).",
+            "Cheapest Metano: 1.6 €/kg (Station, Brand, self).",
         ),
-        ({"unit_of_measurement": "€/L"}, "Market Summary price: 1.6 €/L."),
-        ({"brand": "Brand", "station_name": None}, "Market Summary price: 1.6 (Brand)."),
-        ({}, "Market Summary price: 1.6."),
+        ({"unit_of_measurement": "€/L"}, "market summary: 1.6 €/L."),
+        ({"brand": "Brand", "station_name": None}, "market summary: 1.6 (Brand)."),
+        ({}, "market summary: 1.6."),
     ],
 )
 async def test_market_summary_price_alert(hass, attributes, expected) -> None:

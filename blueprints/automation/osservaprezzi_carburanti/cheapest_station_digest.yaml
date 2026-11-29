@@ -72,7 +72,17 @@ blueprint:
       default: ''
       selector:
         entity:
-          domain: zone
+          filter:
+            domain: zone
+    target_stations:
+      name: Stations (optional)
+      default: {}
+      selector:
+        target:
+          device:
+            integration: osservaprezzi_carburanti
+          entity:
+            integration: osservaprezzi_carburanti
 triggers:
   - trigger: time
     at: !input time
@@ -90,6 +100,7 @@ actions:
       sort_by: !input sort_by
       zone: !input zone
   - action: osservaprezzi_carburanti.compare_stations
+    target: !input target_stations
     data: >-
       {{ dict(fuel_type=fuel_type, service_mode=service_mode, only_open=only_open,
               exclude_stale=exclude_stale, liters=liters | float(0), sort_by=sort_by,
@@ -98,7 +109,7 @@ actions:
   - variables:
       message: >-
         {% for station in response.ranking[:top_n | int(5)] %}
-        {{ loop.index }}. {{ station.station_name }} ({{ station.service_mode | title }}): {{ station.price }} {{ station.unit | default('€/L') }}
+        {{ loop.index }}. {{ station.station_name }}{% if station.fuel_name | default('') %} — {{ station.fuel_name }}{% endif %} ({{ station.service_mode | title }}): {{ station.price }} {{ station.unit | default('€/L') }}
         {%- if liters | float(0) > 0 %}
         (estimated total €{{ '%.2f' | format(station.estimated_total_eur) }}, savings €{{ '%.2f' | format(station.savings_eur) }})
         {%- endif %}

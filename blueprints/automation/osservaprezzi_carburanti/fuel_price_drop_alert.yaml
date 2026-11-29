@@ -59,8 +59,10 @@ conditions:
   - condition: template
     value_template: >-
       {% set event_service_mode = trigger.event.data.service_mode | default('self' if trigger.event.data.is_self else 'served') %}
+      {% set selected_fuel = fuel | trim | lower %}
       {{ trigger.event.data.direction == 'down'
-         and (fuel | trim == '' or trigger.event.data.fuel | lower == fuel | trim | lower)
+         and (selected_fuel == '' or selected_fuel in
+              [trigger.event.data.fuel | lower, trigger.event.data.fuel_name | default('') | lower])
          and (station_id | trim == '' or trigger.event.data.station_id | string == station_id | trim)
          and (service_mode == 'any' or service_mode == event_service_mode)
          and ((target_price | float(0) > 0 and trigger.event.data.new_price | float(0) < target_price | float(0))
@@ -68,7 +70,7 @@ conditions:
 actions:
   - variables:
       message: >-
-        {{ trigger.event.data.station_name }}: {{ trigger.event.data.fuel }} ({{ trigger.event.data.service_mode | default('self' if trigger.event.data.is_self else 'served') | title }})
+        {{ trigger.event.data.station_name }}: {{ trigger.event.data.fuel_name | default(trigger.event.data.fuel) }} ({{ trigger.event.data.service_mode | default('self' if trigger.event.data.is_self else 'served') | title }})
         {{ trigger.event.data.old_price }} → {{ trigger.event.data.new_price }} {{ trigger.event.data.unit | default('€/L') }}
         ({{ trigger.event.data.delta }} {{ trigger.event.data.unit | default('€/L') }}).
   - choose: []

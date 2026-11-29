@@ -5,9 +5,10 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, HUB_UNIQUE_ID
+from .const import CSV_REGISTRY_STALE_ISSUE, DOMAIN, HUB_UNIQUE_ID
 from .coordinator import CarburantiDataUpdateCoordinator
 from .csv_manager import get_shared_csv_manager
 from .entity import OsservaprezziBaseEntity, hub_device_info
@@ -108,3 +109,4 @@ class HubUpdateCsvButton(ButtonEntity):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="cache_update_failed"
             )
+        issue_registry.async_delete_issue(self.hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)

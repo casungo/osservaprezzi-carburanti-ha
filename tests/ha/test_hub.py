@@ -15,6 +15,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry
 from homeassistant.util import dt as dt_util
 
 from custom_components.osservaprezzi_carburanti import (
@@ -25,9 +26,12 @@ from custom_components.osservaprezzi_carburanti import (
 )
 from custom_components.osservaprezzi_carburanti.const import (
     CONF_STATION_ID,
+    CSV_REGISTRY_STALE_ISSUE,
     CSV_URL,
     DOMAIN,
     HUB_UNIQUE_ID,
+    SERVICE_COMPARE_STATIONS,
+    SERVICE_REFRESH_PRICES,
 )
 from custom_components.osservaprezzi_carburanti.csv_manager import (
     CSVStationManager,
@@ -254,6 +258,23 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     await hass.services.async_call("button", "press", {"entity_id": refresh_id}, blocking=True)
     for refresh in refreshes:
         refresh.assert_awaited_once()
+    for target in (
+        {"device_id": hub_device.id},
+        {"entity_id": count_id},
+        {"entity_id": cheapest},
+    ):
+        comparison = await hass.services.async_call(
+            DOMAIN, SERVICE_COMPARE_STATIONS, target=target, blocking=True, return_response=True
+        )
+        assert set(comparison["stations"]) == set(entry.subentries)
+        for refresh in refreshes:
+            refresh.reset_mock()
+        refreshed = await hass.services.async_call(
+            DOMAIN, SERVICE_REFRESH_PRICES, target=target, blocking=True, return_response=True
+        )
+        assert set(refreshed["refreshed_station_ids"]) == {"123", "456"}
+        for refresh in refreshes:
+            refresh.assert_awaited_once()
     first.coordinator.last_refresh_from_cache = True
     with pytest.raises(HomeAssistantError) as raised:
         await hass.services.async_call("button", "press", {"entity_id": refresh_id}, blocking=True)
@@ -476,7 +497,21 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
 
     now = dt_util.now().replace(microsecond=0)
     monkeypatch.setattr(dt_util, "now", lambda: now)
+
+    def create_stale_issue():
+        issue_registry.async_create_issue(
+            hass,
+            DOMAIN,
+            CSV_REGISTRY_STALE_ISSUE,
+            is_fixable=False,
+            severity=issue_registry.IssueSeverity.WARNING,
+            translation_key=CSV_REGISTRY_STALE_ISSUE,
+        )
+
+    repairs = issue_registry.async_get(hass)
+    create_stale_issue()
     await press_csv_update()
+    assert repairs.async_get_issue(DOMAIN, CSV_REGISTRY_STALE_ISSUE) is None
     first_timestamp = timestamp_state()
     assert dt_util.parse_datetime(first_timestamp) == manager.last_update
     assert dt_util.parse_datetime(first_timestamp).utcoffset() == timedelta(0)
@@ -491,9 +526,11 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
 
     aioclient_mock.clear_requests()
     aioclient_mock.get(CSV_URL, status=503)
+    create_stale_issue()
     with pytest.raises(HomeAssistantError) as raised:
         await press_csv_update()
     assert raised.value.translation_key == "cache_update_failed"
+    assert repairs.async_get_issue(DOMAIN, CSV_REGISTRY_STALE_ISSUE) is not None
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()

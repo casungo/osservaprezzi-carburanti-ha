@@ -28,6 +28,7 @@ from .const import (
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
+    CSV_REGISTRY_STALE_ISSUE,
     CSV_UPDATE_INTERVAL,
     DEFAULT_CRON_EXPRESSION,
     DEFAULT_MARKET_SUMMARY_ENABLED,
@@ -242,13 +243,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
                     issue_registry.async_create_issue(
                         hass,
                         DOMAIN,
-                        "csv_registry_stale",
+                        CSV_REGISTRY_STALE_ISSUE,
                         is_fixable=False,
                         severity=issue_registry.IssueSeverity.WARNING,
-                        translation_key="csv_registry_stale",
+                        translation_key=CSV_REGISTRY_STALE_ISSUE,
                     )
             else:
-                issue_registry.async_delete_issue(hass, DOMAIN, "csv_registry_stale")
+                issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
 
         domain_data[_CSV_UPDATE_LISTENER] = async_track_time_interval(
             hass,

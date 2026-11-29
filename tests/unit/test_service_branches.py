@@ -5,12 +5,20 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.osservaprezzi_carburanti import services as services_module
 from custom_components.osservaprezzi_carburanti.const import (
+    CSV_REGISTRY_STALE_ISSUE,
     DOMAIN,
     HUB_UNIQUE_ID,
+    SERVICE_CLEAR_CACHE,
     SERVICE_COMPARE_STATIONS,
+    SERVICE_FORCE_CSV_UPDATE,
 )
 
 
@@ -298,12 +306,22 @@ def test_compare_stations_ranking_filters_open_distance_and_liters(monkeypatch) 
     assert "distance_km" not in res_dist["ranking"][1]
 
 
-def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
-    from unittest.mock import AsyncMock
+@pytest.mark.parametrize(
+    ("device_ids", "entity_ids"),
+    [
+        ({"dev1", "legacy", "missing_dev"}, {"sensor.s2", "sensor.missing", "sensor.foreign"}),
+        ({"hub"}, set()),
+        (set(), {"sensor.summary"}),
+    ],
+)
+def test_station_services_support_device_and_entity_targets(
+    monkeypatch, device_ids, entity_ids
+) -> None:
 
-    class _RefreshCoord:
+    class _RefreshCoord(_Coordinator):
         def __init__(self, station_id: str) -> None:
             self.station_id = station_id
+            self.data = {"station_info": {"id": station_id}, "fuels": {}}
             self.last_update_success = True
             self.last_refresh_from_cache = False
             self.async_request_manual_refresh = AsyncMock()
@@ -312,11 +330,17 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
     c2 = _RefreshCoord("202")
     hub_target = _RefreshCoord(HUB_UNIQUE_ID)
     legacy_target = _RefreshCoord("market_summary")
+    for coordinator in (c1, c2):
+        coordinator.config_entry = SimpleNamespace(entry_id="active_hub")
+    for coordinator in (hub_target, legacy_target):
+        coordinator.config_entry = SimpleNamespace(entry_id="other_entry")
     devices = {
         "dev1": SimpleNamespace(
             identifiers={(DOMAIN, "101"), (DOMAIN, "market_summary"), ("other", "202")}
         ),
-        "hub": SimpleNamespace(identifiers={(DOMAIN, HUB_UNIQUE_ID)}),
+        "hub": SimpleNamespace(
+            identifiers={(DOMAIN, HUB_UNIQUE_ID)}, config_entries={"active_hub"}
+        ),
         "legacy": SimpleNamespace(identifiers={(DOMAIN, "market_summary")}),
     }
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", _RefreshCoord)
@@ -324,8 +348,8 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
         services_module,
         "async_extract_referenced_entity_ids",
         lambda hass, target: SimpleNamespace(
-            referenced_devices={"dev1", "hub", "legacy", "missing_dev"},
-            referenced={"sensor.s2", "sensor.missing", "sensor.foreign", "sensor.summary"},
+            referenced_devices=device_ids,
+            referenced=entity_ids,
             indirectly_referenced=set(),
         ),
     )
@@ -337,7 +361,9 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
     entities = {
         "sensor.s2": SimpleNamespace(platform=DOMAIN, config_subentry_id="e2"),
         "sensor.foreign": SimpleNamespace(platform="other", config_subentry_id="e2"),
-        "sensor.summary": SimpleNamespace(platform=DOMAIN, config_subentry_id=None),
+        "sensor.summary": SimpleNamespace(
+            platform=DOMAIN, config_subentry_id=None, config_entry_id="active_hub"
+        ),
     }
     monkeypatch.setattr(
         services_module.er, "async_get", lambda hass: SimpleNamespace(async_get=entities.get)
@@ -359,16 +385,11 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, services_module.SERVICE_REFRESH_PRICES)]
 
-    result = asyncio.run(
-        handler(
-            SimpleNamespace(
-                data={
-                    "device_id": ["dev1", "hub", "legacy", "missing_dev"],
-                    "entity_id": ["sensor.s2", "sensor.missing"],
-                }
-            )
-        )
-    )
+    call = SimpleNamespace(data={"device_id": sorted(device_ids), "entity_id": sorted(entity_ids)})
+    compare = registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
+    assert set(asyncio.run(compare(call))["stations"]) == {"e1", "e2"}
+
+    result = asyncio.run(handler(call))
     assert set(result["refreshed_station_ids"]) == {"101", "202"}
     c1.async_request_manual_refresh.assert_awaited_once()
     c2.async_request_manual_refresh.assert_awaited_once()
@@ -388,3 +409,37 @@ def test_services_ignore_unloaded_and_missing_runtime_entries():
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
     assert asyncio.run(handler(SimpleNamespace(data={}))) == {"stations": {}, "ranking": []}
+
+
+@pytest.mark.parametrize(
+    ("service", "operation", "success"),
+    [
+        (SERVICE_FORCE_CSV_UPDATE, "async_update_csv_data", True),
+        (SERVICE_FORCE_CSV_UPDATE, "async_update_csv_data", False),
+        (SERVICE_CLEAR_CACHE, "async_initialize", True),
+        (SERVICE_CLEAR_CACHE, "async_initialize", False),
+        (SERVICE_CLEAR_CACHE, "async_clear_cache", False),
+    ],
+)
+def test_cache_service_clears_stale_issue_after_success(monkeypatch, service, operation, success):
+    registry = _ServiceRegistry()
+    hass = SimpleNamespace(data={}, services=registry)
+    _add_hub(hass)
+    manager = SimpleNamespace(
+        async_update_csv_data=AsyncMock(return_value=True),
+        async_clear_cache=AsyncMock(return_value=True),
+        async_initialize=AsyncMock(return_value=True),
+    )
+    getattr(manager, operation).return_value = success
+    monkeypatch.setattr(services_module, "get_shared_csv_manager", lambda hass: manager)
+    delete_issue = Mock()
+    monkeypatch.setattr(services_module.issue_registry, "async_delete_issue", delete_issue)
+    services_module.async_register_services(hass)
+    handler = registry.handlers[(DOMAIN, service)]
+    if success:
+        asyncio.run(handler(SimpleNamespace(data={})))
+        delete_issue.assert_called_once_with(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
+    else:
+        with pytest.raises(HomeAssistantError):
+            asyncio.run(handler(SimpleNamespace(data={})))
+        delete_issue.assert_not_called()

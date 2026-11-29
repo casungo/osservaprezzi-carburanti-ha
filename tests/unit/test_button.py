@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry
 
 from custom_components.osservaprezzi_carburanti.button import (
     HubRefreshAllButton,
@@ -15,7 +16,7 @@ from custom_components.osservaprezzi_carburanti.button import (
     StationRefreshButton,
     async_setup_entry,
 )
-from custom_components.osservaprezzi_carburanti.const import DOMAIN
+from custom_components.osservaprezzi_carburanti.const import CSV_REGISTRY_STALE_ISSUE, DOMAIN
 
 
 def test_button_setup_and_press_refreshes_only_its_coordinator() -> None:
@@ -122,14 +123,19 @@ def test_hub_csv_update_forces_refresh_and_translates_failures(monkeypatch, resu
         "custom_components.osservaprezzi_carburanti.button.get_shared_csv_manager",
         lambda hass: MagicMock(async_update_csv_data=update),
     )
+    delete_issue = MagicMock()
+    monkeypatch.setattr(issue_registry, "async_delete_issue", delete_issue)
     button = HubUpdateCsvButton()
+    button.hass = MagicMock()
     if result is True:
         asyncio.run(button.async_press())
+        delete_issue.assert_called_once_with(button.hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
     else:
         with pytest.raises(HomeAssistantError) as raised:
             asyncio.run(button.async_press())
         assert raised.value.translation_domain == DOMAIN
         assert raised.value.translation_key == "cache_update_failed"
+        delete_issue.assert_not_called()
         if isinstance(result, Exception):
             assert raised.value.__cause__ is result
     update.assert_awaited_once_with(force_update=True)

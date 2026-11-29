@@ -15,11 +15,13 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_PRICE_STALE_HOURS,
+    CSV_REGISTRY_STALE_ISSUE,
     DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     HUB_UNIQUE_ID,
@@ -198,11 +200,14 @@ def async_register_services(hass: HomeAssistant) -> None:
             station_id.strip() for station_id in data.get("station_ids", []) if station_id.strip()
         }
         subentry_ids: set[str] = set()
+        hub_entry_ids: set[str | None] = set()
         if has_target:
             selected = async_extract_referenced_entity_ids(hass, TargetSelection(data))
             devices = dr.async_get(hass)
             for device_id in selected.referenced_devices:
                 if (device := devices.async_get(device_id)) is not None:
+                    if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers:
+                        hub_entry_ids.update(device.config_entries)
                     station_ids.update(
                         identifier
                         for domain, identifier in device.identifiers
@@ -211,13 +216,18 @@ def async_register_services(hass: HomeAssistant) -> None:
             entities = er.async_get(hass)
             for entity_id in selected.referenced | selected.indirectly_referenced:
                 entity = entities.async_get(entity_id)
-                if entity is not None and entity.platform == DOMAIN and entity.config_subentry_id:
-                    subentry_ids.add(entity.config_subentry_id)
+                if entity is not None and entity.platform == DOMAIN:
+                    if entity.config_subentry_id is None:
+                        hub_entry_ids.add(entity.config_entry_id)
+                    else:
+                        subentry_ids.add(entity.config_subentry_id)
 
         return [
             (subentry_id, coordinator)
             for subentry_id, coordinator in coordinators
-            if subentry_id in subentry_ids or coordinator.station_id in station_ids
+            if subentry_id in subentry_ids
+            or coordinator.station_id in station_ids
+            or (hub_entry_ids and coordinator.config_entry.entry_id in hub_entry_ids)
         ]
 
     async def _handle_force_csv_update(call: ServiceCall) -> None:
@@ -245,6 +255,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 translation_key="cache_update_failed",
             )
 
+        issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
         await async_refresh_coordinators(coordinators, "CSV update")
 
     async def _handle_clear_cache(call: ServiceCall) -> None:
@@ -278,6 +289,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 translation_key="cache_reset_failed",
             )
 
+        issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
         await async_refresh_coordinators(coordinators, "Cache reset")
 
     async def _handle_compare_stations(call: ServiceCall) -> ServiceResponse:

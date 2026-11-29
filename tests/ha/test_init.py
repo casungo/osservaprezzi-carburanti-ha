@@ -31,6 +31,7 @@ from homeassistant.helpers.storage import Store
 from custom_components.osservaprezzi_carburanti import async_setup
 from custom_components.osservaprezzi_carburanti.const import (
     CONF_STATION_ID,
+    CSV_REGISTRY_STALE_ISSUE,
     DOMAIN,
     HUB_UNIQUE_ID,
     SERVICE_CLEAR_CACHE,
@@ -283,11 +284,30 @@ async def test_cache_services_work_without_active_entries(hass: HomeAssistant, m
     monkeypatch.setattr(CSVStationManager, "async_initialize", init_mock)
     assert await async_setup(hass, {})
 
-    await hass.services.async_call(DOMAIN, SERVICE_FORCE_CSV_UPDATE, {}, blocking=True)
-    await hass.services.async_call(DOMAIN, SERVICE_CLEAR_CACHE, {}, blocking=True)
-    update_mock.assert_awaited_once_with(force_update=True)
-    clear_mock.assert_awaited_once()
-    init_mock.assert_awaited_once()
+    repairs = issue_registry.async_get(hass)
+    for service_name, operation in (
+        (SERVICE_FORCE_CSV_UPDATE, update_mock),
+        (SERVICE_CLEAR_CACHE, init_mock),
+    ):
+        issue_registry.async_create_issue(
+            hass,
+            DOMAIN,
+            CSV_REGISTRY_STALE_ISSUE,
+            is_fixable=False,
+            severity=issue_registry.IssueSeverity.WARNING,
+            translation_key=CSV_REGISTRY_STALE_ISSUE,
+        )
+        operation.return_value = False
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(DOMAIN, service_name, {}, blocking=True)
+        assert repairs.async_get_issue(DOMAIN, CSV_REGISTRY_STALE_ISSUE) is not None
+
+        operation.return_value = True
+        await hass.services.async_call(DOMAIN, service_name, {}, blocking=True)
+        assert repairs.async_get_issue(DOMAIN, CSV_REGISTRY_STALE_ISSUE) is None
+
+    update_mock.assert_awaited_with(force_update=True)
+    assert update_mock.await_count == clear_mock.await_count == init_mock.await_count == 2
 
 
 def _station_payload(station_id: str = STATION_ID) -> dict[str, Any]:

@@ -32,6 +32,7 @@ class ScheduleChangeType(StrEnum):
 
 DOMAIN = "osservaprezzi_carburanti"
 HUB_UNIQUE_ID = "hub"
+CSV_REGISTRY_STALE_ISSUE = "csv_registry_stale"
 SUBENTRY_TYPE_STATION = "station"
 CONF_MIGRATED_TO_HUB = "_migrated_to_hub"
 EVENT_PRICE_CHANGED = "osservaprezzi_carburanti_price_changed"

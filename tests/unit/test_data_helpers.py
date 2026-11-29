@@ -7,6 +7,7 @@ import pytest
 from custom_components.osservaprezzi_carburanti.data_helpers import (
     as_coordinate,
     fuel_display_name,
+    fuel_unit,
     parse_coordinate,
     station_display_name,
 )
@@ -64,3 +65,26 @@ def test_station_display_name_prioritizes_valid_names(station, expected):
 )
 def test_fuel_names_preserve_acronyms(value, expected):
     assert fuel_display_name(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Metano", "€/kg"),
+        ("gnl", "€/kg"),
+        ("L-GNC", "€/kg"),
+        ("CNG", "€/kg"),
+        ("LNG", "€/kg"),
+        ("Bio-Metano", "€/kg"),
+        ("Biometano", "€/kg"),
+        ("Gas_naturale_METANO", "€/kg"),
+        ("CNGpremium", "€/kg"),
+        ("Benzina", "€/L"),
+        ("Gasolio", "€/L"),
+        ("GPL", "€/L"),
+        ("", "€/L"),
+        ("Xmetano", "€/L"),
+    ],
+)
+def test_fuel_unit(name, expected):
+    assert fuel_unit(name) == expected

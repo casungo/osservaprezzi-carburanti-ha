@@ -264,6 +264,7 @@ class TestStationProcessing:
                 "station_name": "Station",
                 "fuel": "Benzina",
                 "fuel_key": "Benzina_self",
+                "unit": "€/L",
                 "is_self": True,
                 "old_price": 1.7,
                 "new_price": 1.8,

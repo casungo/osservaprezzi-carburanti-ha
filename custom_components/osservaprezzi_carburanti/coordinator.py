@@ -22,7 +22,7 @@ from .const import (
     EVENT_PRICE_CHANGED,
 )
 from .csv_manager import CSVStationManager
-from .data_helpers import parse_coordinate
+from .data_helpers import fuel_unit, parse_coordinate
 from .models import ProcessedFuel, ProcessedPayload, ProcessedStationInfo, StationPayload
 from .price_metadata import _finite_price
 from .runtime import OsservaprezziConfigEntry
@@ -378,6 +378,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                             "station_id": str(station_id),
                             "station_name": data.get("name") or data.get("nomeImpianto"),
                             "fuel": fuel_name,
+                            "unit": fuel_unit(fuel_name),
                             "fuel_key": fuel_key,
                             "is_self": bool(fuel.get("isSelf")),
                             "old_price": previous_price,

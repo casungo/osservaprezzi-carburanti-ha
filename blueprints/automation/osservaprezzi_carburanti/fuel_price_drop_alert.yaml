@@ -8,7 +8,7 @@ blueprint:
       selector:
         action: {}
     target_price:
-      name: Target price (€/L)
+      name: Target price (€/L or €/kg)
       default: 0
       selector:
         number:
@@ -17,7 +17,7 @@ blueprint:
           step: 0.001
           mode: box
     minimum_drop:
-      name: Minimum drop (€/L, positive value)
+      name: Minimum drop (€/L or €/kg, positive value)
       default: 0.02
       selector:
         number:
@@ -57,8 +57,8 @@ action:
   - variables:
       message: >-
         {{ trigger.event.data.station_name }}: {{ trigger.event.data.fuel }}
-        {{ trigger.event.data.old_price }} → {{ trigger.event.data.new_price }} €/L
-        ({{ trigger.event.data.delta }} €/L).
+        {{ trigger.event.data.old_price }} → {{ trigger.event.data.new_price }} {{ trigger.event.data.unit | default('€/L') }}
+        ({{ trigger.event.data.delta }} {{ trigger.event.data.unit | default('€/L') }}).
   - choose: []
     default: !input notify_action
 mode: queued

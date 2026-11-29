@@ -13,7 +13,12 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
+from custom_components.osservaprezzi_carburanti.const import (
+    CONF_STATION_ID,
+    DOMAIN,
+    EVENT_PRICE_CHANGED,
+    SERVICE_COMPARE_STATIONS,
+)
 from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
 from tests.ha.test_init import STATION_ID, _station_payload
 
@@ -100,5 +105,73 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
 
     coordinator.async_set_updated_data({**coordinator.data, "opening_hours": []})
     assert hass.states.get(next_id).state == "unavailable"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_price_units_in_entities_comparison_and_events(hass, monkeypatch) -> None:
+    """Publish the fuel's price unit through Home Assistant."""
+    units = {
+        "Metano": "€/kg",
+        "GNL": "€/kg",
+        "LNG": "€/kg",
+        "CNG": "€/kg",
+        "L-GNC": "€/kg",
+        "Biometano": "€/kg",
+        "Bio-Metano": "€/kg",
+        "Benzina": "€/L",
+        "Gasolio": "€/L",
+        "GPL": "€/L",
+    }
+    payload = _station_payload()
+    payload["fuels"] = [
+        {**payload["fuels"][0], "name": fuel, "fuelId": fuel_id}
+        for fuel_id, fuel in enumerate(units, start=1)
+    ]
+    fetch = AsyncMock(return_value=payload)
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data", fetch
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: None)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Station",
+        unique_id=STATION_ID,
+        data={CONF_STATION_ID: STATION_ID},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    expected_units = {f"{fuel}_self": unit for fuel, unit in units.items()}
+    for fuel_key, unit in expected_units.items():
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{STATION_ID}_{fuel_key}")
+        assert hass.states.get(entity_id).attributes["unit_of_measurement"] == unit
+    for fuel in ("Benzina", "Gasolio", "GPL", "Metano"):
+        for kind in ("cheapest", "average"):
+            entity_id = registry.async_get_entity_id(
+                "sensor", DOMAIN, f"market_{kind}_{fuel.lower()}"
+            )
+            assert hass.states.get(entity_id).attributes["unit_of_measurement"] == units[fuel]
+
+    response = await hass.services.async_call(
+        DOMAIN, SERVICE_COMPARE_STATIONS, {}, blocking=True, return_response=True
+    )
+    station = next(iter(response["stations"].values()))
+    assert {key: row["unit"] for key, row in station["fuels"].items()} == expected_units
+    assert {row["fuel_key"]: row["unit"] for row in response["ranking"]} == expected_units
+
+    events = []
+    hass.bus.async_listen(EVENT_PRICE_CHANGED, events.append)
+    fetch.return_value = {
+        **payload,
+        "fuels": [{**fuel, "price": 1.6} for fuel in payload["fuels"]],
+    }
+    coordinator = next(iter(entry.runtime_data.stations.values())).coordinator
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert {event.data["fuel_key"]: event.data["unit"] for event in events} == expected_units
 
     assert await hass.config_entries.async_unload(entry.entry_id)

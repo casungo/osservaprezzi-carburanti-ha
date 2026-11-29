@@ -1262,3 +1262,10 @@ def test_market_summary_ignores_invalid_prices():
     assert sensor.native_value is None
     valid.data = None
     assert sensor.native_value is None
+
+
+@pytest.mark.parametrize("fuel", ["Metano", "GNL", "LNG", "CNG", "L-GNC", "Biometano"])
+def test_market_summary_price_unit_uses_fuel_name(fuel):
+    state = sensor_module.MarketSummaryState([])
+    sensor = sensor_module.OsservaprezziAverageFuelSensor(SimpleNamespace(), state, fuel, "summary")
+    assert sensor._attr_native_unit_of_measurement == "€/kg"

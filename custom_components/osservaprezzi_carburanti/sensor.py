@@ -38,7 +38,7 @@ from .const import (
     DEFAULT_PRICE_STALE_HOURS,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
-from .data_helpers import fuel_display_name, station_display_name
+from .data_helpers import fuel_display_name, fuel_unit, station_display_name
 from .entity import (
     OsservaprezziBaseEntity,
     ScheduleAwareEntity,
@@ -137,7 +137,7 @@ class MarketSummarySensor(SensorEntity):
         self._market_hass = hass
         self._market_state = state
         self._fuel = fuel.lower()
-        self._attr_native_unit_of_measurement = "€/kg" if slug == "metano" else "€/L"
+        self._attr_native_unit_of_measurement = fuel_unit(fuel)
         self._attr_unique_id = f"market_{self._kind}_{slug}"
         self._attr_translation_key = self._attr_unique_id
 
@@ -319,7 +319,6 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         }
     )
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = "€/L"
 
     def __init__(
         self,
@@ -334,6 +333,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
 
         self._fuel_name, self._service_type = fuel_key.rsplit("_", 1)
         self._fuel_display_name = fuel_display_name(self._fuel_name)
+        self._attr_native_unit_of_measurement = fuel_unit(self._fuel_name)
         self._is_self_service = self._service_type == "self"
         self._attr_name = f"{self._fuel_display_name} {self._service_type.title()}"
         self._attr_unique_id = f"{self._station_id}_{fuel_key}"

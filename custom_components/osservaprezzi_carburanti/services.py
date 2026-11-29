@@ -31,7 +31,7 @@ from .const import (
 )
 from .coordinator import CarburantiDataUpdateCoordinator
 from .csv_manager import RegistryUnavailableError, get_shared_csv_manager
-from .data_helpers import fuel_display_name, station_display_name
+from .data_helpers import fuel_display_name, fuel_unit, station_display_name
 from .discovery import _haversine_distance_km, find_nearby_stations, find_stations_by_area
 from .entity import _find_schedule_for_day, _schedule_intervals_for_date
 from .price_metadata import price_metadata
@@ -262,8 +262,10 @@ def async_register_services(hass: HomeAssistant) -> None:
                     last_update=fuel_info.get("last_update"),
                     stale_hours=configured_stale_hours,
                 )
+                fuel_name_raw = fuel_key.rsplit("_", 1)[0]
                 fuels[fuel_key] = {
                     "price": fuel_info.get("price"),
+                    "unit": fuel_unit(fuel_name_raw),
                     "previous_price": fuel_info.get("previous_price"),
                     "price_changed_at": fuel_info.get("price_changed_at"),
                     "is_self": fuel_info.get("is_self"),
@@ -320,6 +322,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                     "fuel_name": display_fuel,
                     "is_self": is_self,
                     "price": float(price),
+                    "unit": fuel_entry["unit"],
                     "price_is_stale": fuel_entry.get("price_is_stale"),
                 }
                 if distance_km is not None:

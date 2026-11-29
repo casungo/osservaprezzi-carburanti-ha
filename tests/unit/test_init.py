@@ -602,6 +602,7 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
             "fuels": {
                 "benzina_self": {
                     "price": 1.8,
+                    "unit": "€/L",
                     "previous_price": 1.7,
                     "price_changed_at": "2026-06-01T08:00:00+02:00",
                     "is_self": True,
@@ -625,6 +626,7 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
             "fuel_name": "Benzina",
             "is_self": True,
             "price": 1.8,
+            "unit": "€/L",
             "price_is_stale": False,
         }
     ]

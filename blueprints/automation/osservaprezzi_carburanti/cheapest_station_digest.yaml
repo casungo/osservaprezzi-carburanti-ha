@@ -74,7 +74,7 @@ action:
   - variables:
       message: >-
         {% for station in response.ranking %}
-        {{ loop.index }}. {{ station.station_name }}: {{ station.price }} €/L
+        {{ loop.index }}. {{ station.station_name }}: {{ station.price }} {{ station.unit | default('€/L') }}
         {% else %}
         No matching station prices.
         {% endfor %}

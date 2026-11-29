@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -32,6 +32,7 @@ class FakeCSVManager:
         clear_result: bool = True,
     ) -> None:
         """Initialize counters."""
+        self.async_close = MagicMock()
         self.clear_calls = 0
         self.initialize_calls = 0
         self.load_calls = 0
@@ -890,10 +891,12 @@ def test_two_entries_share_one_manager_and_registry_timer(monkeypatch) -> None:
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
     assert asyncio.run(init_module.async_unload_entry(hass, second)) is True
     registry_listener.assert_not_called()
+    shared_manager.async_close.assert_not_called()
     assert domain_data[init_module._CSV_MANAGER] is shared_manager
 
     assert asyncio.run(init_module.async_unload_entry(hass, first)) is True
     registry_listener.assert_called_once()
+    shared_manager.async_close.assert_called_once()
     assert init_module._CSV_MANAGER not in domain_data
     assert init_module._CSV_UPDATE_LISTENER not in domain_data
 
@@ -2366,3 +2369,55 @@ def test_setup_ignores_other_subentry_types(monkeypatch):
         assert await init_module.async_unload_entry(hass, entry)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("age", "starts_initial_refresh"),
+    [(None, True), ("invalid", True), (-1, True), (5, False), (15, False), (16, True)],
+)
+def test_hub_setup_uses_cron_for_fresh_restored_station(monkeypatch, age, starts_initial_refresh):
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    class RestoringCoordinator(FakeCoordinator):
+        async def async_restore(self) -> None:
+            if age is not None:
+                self.data = {
+                    "last_update": age
+                    if age == "invalid"
+                    else (now - timedelta(minutes=age)).isoformat()
+                }
+
+    monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", RestoringCoordinator)
+    monkeypatch.setattr(init_module.dt_util, "now", lambda: now)
+    monkeypatch.setattr(init_module.dt_util, "as_utc", lambda value: value)
+    monkeypatch.setattr(
+        init_module.dt_util,
+        "parse_datetime",
+        lambda value: None if value == "invalid" else datetime.fromisoformat(value),
+    )
+    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: now)
+    cron_listener = MagicMock()
+    track_cron = MagicMock(return_value=cron_listener)
+    start_initial_refresh = MagicMock()
+    monkeypatch.setattr(init_module, "async_track_point_in_utc_time", track_cron)
+    monkeypatch.setattr(init_module, "_async_start_initial_refresh", start_initial_refresh)
+    hass, _ = _build_hass_with_services()
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    entry = _as_hub(
+        SimpleNamespace(
+            entry_id="entry_1",
+            title="Test Station",
+            unique_id="station_1",
+            options={},
+            async_on_unload=MagicMock(),
+            add_update_listener=MagicMock(return_value=lambda: None),
+        )
+    )
+
+    assert asyncio.run(init_module.async_setup_entry(hass, entry))
+    station = next(iter(entry.runtime_data.stations.values()))
+    track_cron.assert_called_once()
+    assert station.listener is cron_listener
+    assert start_initial_refresh.call_count == int(starts_initial_refresh)
+    if not starts_initial_refresh:
+        assert station.initial_refresh_task is None

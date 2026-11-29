@@ -6,11 +6,11 @@ import asyncio
 import contextlib
 import csv
 import io
-import json
 import logging
 import os
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -19,7 +19,10 @@ import aiohttp
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.json import json_bytes
 from homeassistant.util import dt as dt_util
+from homeassistant.util.json import json_loads_object
 
 from .const import CSV_UPDATE_INTERVAL, CSV_URL, DEFAULT_HEADERS, DOMAIN
 from .data_helpers import parse_coordinate
@@ -31,6 +34,7 @@ CACHE_VERSION = "2.0"
 CSV_MANAGER_DATA_KEY = "csv_manager"
 CSV_INIT_RETRY_COOLDOWN_SECONDS = 300
 CSV_CONNECT_TIMEOUT_SECONDS = 15
+CSV_IDLE_EVICTION_SECONDS = 300
 CSV_COLUMNS = {
     "idImpianto": "id",
     "Gestore": "operator",
@@ -61,11 +65,8 @@ class RegistrySnapshot:
 
 def _load_json_file_sync(path: str) -> dict[str, Any]:
     """Read and decode a JSON document synchronously."""
-    with open(path, encoding="utf-8") as file_handle:
-        data = json.load(file_handle)
-    if not isinstance(data, dict):
-        raise ValueError("Cache root must be an object")
-    return data
+    with open(path, "rb") as file_handle:
+        return json_loads_object(file_handle.read())
 
 
 def _write_json_file_atomic_sync(path: str, data: dict[str, Any]) -> None:
@@ -73,15 +74,13 @@ def _write_json_file_atomic_sync(path: str, data: dict[str, Any]) -> None:
     temp_path: str | None = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
             delete=False,
             dir=os.path.dirname(path),
             prefix=f"{DOMAIN}_cache_",
             suffix=".tmp",
         ) as file_handle:
             temp_path = file_handle.name
-            json.dump(data, file_handle, ensure_ascii=False, separators=(",", ":"))
+            file_handle.write(json_bytes(data))
         os.replace(temp_path, path)
         temp_path = None
     finally:
@@ -121,6 +120,29 @@ class CSVStationManager:
         self._cache_generation = 0
         self._initialized = False
         self._last_failed_init_at: float | None = None
+        self._cancel_eviction: Callable[[], None] | None = None
+        self._closed = False
+
+    def _cancel_eviction_timer(self) -> None:
+        if self._cancel_eviction is not None:
+            self._cancel_eviction()
+            self._cancel_eviction = None
+
+    def async_close(self) -> None:
+        """Cancel idle eviction when the shared registry owner is removed."""
+        self._closed = True
+        self._cancel_eviction_timer()
+
+    def _schedule_eviction(self) -> None:
+        if self._closed or not self._stations_cache:
+            return
+        self._cancel_eviction_timer()
+
+        async def evict(_now: datetime) -> None:
+            await self.async_evict_full_registry(expected_timer=cancel)
+
+        cancel = async_call_later(self.hass, CSV_IDLE_EVICTION_SECONDS, evict)
+        self._cancel_eviction = cancel
 
     async def _async_migrate_legacy_files(self) -> None:
         """Migrate the legacy JSON cache and remove obsolete raw CSV files."""
@@ -152,7 +174,9 @@ class CSVStationManager:
     async def async_update_csv_data(self, force_update: bool = False) -> bool:
         """Update CSV data from the remote source."""
         async with self._operation_lock:
-            return await self._async_update_csv_data(force_update)
+            result = await self._async_update_csv_data(force_update)
+            self._schedule_eviction()
+            return result
 
     async def _async_update_csv_data(
         self, force_update: bool = False, *, bypass_ttl: bool = False
@@ -380,26 +404,44 @@ class CSVStationManager:
     async def async_load_cached_data(self) -> bool:
         """Load cached station data from local file."""
         async with self._operation_lock:
-            return await self._async_load_cached_data()
+            result = await self._async_load_cached_data()
+            self._schedule_eviction()
+            return result
 
     async def _async_load_cached_data(self) -> bool:
         """Load cached station data while the operation lock is held."""
         try:
             _LOGGER.debug("Attempting to load cache from: %s", self._cache_path)
-            data = await self.hass.async_add_executor_job(_load_json_file_sync, self._cache_path)
-
-            stations = data.get("stations", {})
-            with contextlib.suppress(FileNotFoundError):
-                data = await self.hass.async_add_executor_job(
+            cache_data: dict[str, Any] | None = None
+            try:
+                metadata = await self.hass.async_add_executor_job(
                     _load_json_file_sync, self._metadata_path
                 )
-            cache_version = data.get("version", "1.0")
-            last_update = data.get("last_update")
-            separator = data.get("csv_separator", "|")
-            csv_etag = data.get("csv_etag")
-            csv_last_modified = data.get("csv_last_modified")
+            except FileNotFoundError:
+                cache_data = await self.hass.async_add_executor_job(
+                    _load_json_file_sync, self._cache_path
+                )
+                metadata = cache_data
+            cache_version = metadata.get("version", "1.0")
             if not isinstance(cache_version, str):
                 raise ValueError("Cache version must be a string")
+            if cache_version != CACHE_VERSION:
+                _LOGGER.info(
+                    "Cache version %s is outdated (expected %s), forcing update",
+                    cache_version,
+                    CACHE_VERSION,
+                )
+                return False
+
+            if cache_data is None:
+                cache_data = await self.hass.async_add_executor_job(
+                    _load_json_file_sync, self._cache_path
+                )
+            stations = cache_data.get("stations", {})
+            last_update = metadata.get("last_update")
+            separator = metadata.get("csv_separator", "|")
+            csv_etag = metadata.get("csv_etag")
+            csv_last_modified = metadata.get("csv_last_modified")
             if not isinstance(stations, dict) or not all(
                 isinstance(station_id, str) and isinstance(station, dict)
                 for station_id, station in stations.items()
@@ -413,14 +455,6 @@ class CSVStationManager:
                 raise ValueError("Cache csv_etag must be a string or null")
             if csv_last_modified is not None and not isinstance(csv_last_modified, str):
                 raise ValueError("Cache csv_last_modified must be a string or null")
-            if cache_version != CACHE_VERSION:
-                _LOGGER.info(
-                    "Cache version %s is outdated (expected %s), forcing update",
-                    cache_version,
-                    CACHE_VERSION,
-                )
-                return False
-
             parsed_last_update = self._parse_cached_datetime(last_update)
             self._stations_cache = {
                 key: StationRecord.from_mapping(value) for key, value in stations.items()
@@ -443,7 +477,7 @@ class CSVStationManager:
         except FileNotFoundError:
             _LOGGER.info("No cached data found, will download from CSV")
             return False
-        except (json.JSONDecodeError, OSError, TypeError, ValueError) as err:
+        except (OSError, TypeError, ValueError) as err:
             _LOGGER.error("Error loading cached data: %s", err)
             return False
 
@@ -526,16 +560,20 @@ class CSVStationManager:
             _LOGGER.error("Error saving cached data: %s", err)
             return False
 
-    def get_station_by_id(self, station_id: str) -> dict[str, Any] | None:
+    def get_station_by_id(self, station_id: str) -> StationRecord | None:
         """Get station data by ID."""
         station = self._stations_cache.get(station_id) or self._pinned_stations.get(station_id)
         if station is not None:
             self._pinned_stations[station_id] = station
-        return dict(station) if station is not None else None
+        return station
 
-    def is_data_available(self) -> bool:
-        """Check if station data is available."""
-        return bool(self._stations_cache or self._pinned_stations)
+    def is_data_available(self, station_id: str | None = None) -> bool:
+        """Check whether the full registry or the requested pinned station is available."""
+        return bool(self._stations_cache) or (
+            bool(self._pinned_stations)
+            if station_id is None
+            else station_id in self._pinned_stations
+        )
 
     def registry_status(self) -> dict[str, Any]:
         """Return a privacy-safe summary of the registry cache."""
@@ -563,6 +601,7 @@ class CSVStationManager:
                 and not await self._async_load_cached_data()
             ):
                 raise RegistryUnavailableError("No station registry is available")
+            self._schedule_eviction()
             if not initialized and (not allow_stale or not self._stations_cache):
                 raise RegistryUnavailableError("No station registry is available")
             last_update = self._last_update
@@ -599,10 +638,14 @@ class CSVStationManager:
             )
         )
 
-    async def async_initialize(self) -> bool:
+    async def async_initialize(self, *, station_id: str | None = None) -> bool:
         """Initialize the CSV manager."""
         async with self._operation_lock:
             if self._initialized:
+                if station_id is not None and not self.is_data_available(station_id):
+                    loaded = await self._async_load_cached_data()
+                    self._schedule_eviction()
+                    return loaded
                 return True
             if (
                 self._last_failed_init_at is not None
@@ -612,6 +655,7 @@ class CSVStationManager:
                 return False
             self._initialized = await self._async_initialize()
             self._last_failed_init_at = None if self._initialized else time.monotonic()
+            self._schedule_eviction()
             return self._initialized
 
     async def _async_initialize(self) -> bool:
@@ -654,9 +698,17 @@ class CSVStationManager:
         """Perform periodic update of CSV data."""
         return await self.async_update_csv_data()
 
-    async def async_evict_full_registry(self) -> None:
+    async def async_evict_full_registry(
+        self, *, expected_timer: Callable[[], None] | None = None
+    ) -> None:
         """Release the full registry while retaining pinned stations."""
         async with self._operation_lock:
+            if expected_timer is not None and self._cancel_eviction is not expected_timer:
+                return
+            self._cancel_eviction_timer()
+            for station_id in self._pinned_stations:
+                if station_id in self._stations_cache:
+                    self._pinned_stations[station_id] = self._stations_cache[station_id]
             self._stations_cache = {}
             self._snapshot_cache = None
             self._snapshot_source = None
@@ -664,6 +716,7 @@ class CSVStationManager:
     async def async_clear_cache(self) -> bool:
         """Clear the CSV cache files and in-memory data."""
         async with self._operation_lock:
+            self._cancel_eviction_timer()
             self._cache_generation += 1
             self._initialized = False
             self._last_failed_init_at = None

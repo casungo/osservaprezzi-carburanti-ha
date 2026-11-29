@@ -440,17 +440,21 @@ class TestCoordinatorUpdates:
 
         assert coordinator.data is None
 
-    def test_async_update_data_initializes_csv_and_fetches_station(self) -> None:
+    def test_async_update_data_initializes_csv_and_fetches_station(self, monkeypatch) -> None:
         coordinator = _make_coordinator()
         coordinator.csv_manager.is_data_available.return_value = False
         coordinator.csv_manager.async_initialize = AsyncMock(return_value=True)
-        coordinator._async_fetch_station_data = AsyncMock(return_value={"ok": True})
+        fetch = AsyncMock(return_value={"id": "123"})
+        monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
+        coordinator._process_station_data = MagicMock(return_value={"ok": True})
 
         result = asyncio.run(coordinator._async_update_data())
 
         assert result == {"ok": True}
-        coordinator.csv_manager.async_initialize.assert_awaited_once()
-        coordinator._async_fetch_station_data.assert_awaited_once()
+        coordinator.csv_manager.async_initialize.assert_awaited_once_with(
+            station_id=coordinator.station_id
+        )
+        fetch.assert_awaited_once()
         coordinator._store.async_save.assert_awaited_once_with({"ok": True})
 
     def test_async_update_data_continues_when_storage_save_fails(self) -> None:
@@ -461,11 +465,13 @@ class TestCoordinatorUpdates:
 
         assert asyncio.run(coordinator._async_update_data()) == {"ok": True}
 
-    def test_async_update_data_continues_when_csv_initialization_fails(self) -> None:
+    def test_async_update_data_continues_when_csv_initialization_fails(self, monkeypatch) -> None:
         coordinator = _make_coordinator()
         coordinator.csv_manager.is_data_available.return_value = False
         coordinator.csv_manager.async_initialize = AsyncMock(return_value=False)
-        coordinator._async_fetch_station_data = AsyncMock(return_value={"ok": True})
+        fetch = AsyncMock(return_value={"id": "123"})
+        monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
+        coordinator._process_station_data = MagicMock(return_value={"ok": True})
 
         assert asyncio.run(coordinator._async_update_data()) == {"ok": True}
 

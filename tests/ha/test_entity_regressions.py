@@ -35,7 +35,7 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         AsyncMock(return_value=_station_payload()),
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(
         CSVStationManager,
         "get_station_by_id",
@@ -179,7 +179,7 @@ async def test_price_units_in_entities_comparison_and_events(hass, monkeypatch) 
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data", fetch
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: None)
     entry = MockConfigEntry(
         domain=DOMAIN,

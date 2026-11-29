@@ -48,6 +48,7 @@ CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
 _CSV_MANAGER = CSV_MANAGER_DATA_KEY
 _CSV_UPDATE_LISTENER = "csv_update_listener"
+RECENT_RESTORE_SKIP_REFRESH = timedelta(minutes=15)
 INITIAL_REFRESH_RETRY_INTERVAL = timedelta(minutes=30)
 STATION_NOT_FOUND_ISSUE = "station_not_found"
 
@@ -282,9 +283,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
 
         schedule()
         station.coordinator_listener = coordinator.async_add_listener(refresh_result)
-        station.initial_refresh_task = _async_start_initial_refresh(
-            hass, station, entry, stop_event
+        restored_at = (
+            dt_util.parse_datetime(coordinator.data["last_update"]) if coordinator.data else None
         )
+        if restored_at is None or not (
+            timedelta(0)
+            <= dt_util.now() - dt_util.as_utc(restored_at)
+            <= RECENT_RESTORE_SKIP_REFRESH
+        ):
+            station.initial_refresh_task = _async_start_initial_refresh(
+                hass, station, entry, stop_event
+            )
 
     platforms_loaded: list[Platform] = []
     try:
@@ -443,7 +452,9 @@ def _async_remove_csv_owner_if_unused(hass: HomeAssistant) -> None:
     listener = domain_data.pop(_CSV_UPDATE_LISTENER, None)
     if listener is not None:
         listener()
-    domain_data.pop(_CSV_MANAGER, None)
+    csv_manager = domain_data.pop(_CSV_MANAGER, None)
+    if csv_manager is not None:
+        csv_manager.async_close()
 
 
 async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziConfigEntry) -> bool:

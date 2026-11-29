@@ -39,6 +39,7 @@ from custom_components.osservaprezzi_carburanti.const import (
     SERVICE_SEARCH_REGISTRY,
 )
 from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
+from custom_components.osservaprezzi_carburanti.models import StationRecord
 
 STATION_ID = "54233"
 _REAL_STORE_REMOVE = Store.async_remove
@@ -60,7 +61,7 @@ async def test_station_not_found_repair_issue_is_removed_after_refresh(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         fetch_station_data,
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(
         CSVStationManager,
         "get_station_by_id",
@@ -98,7 +99,7 @@ async def test_cancelled_setup_unloads_forwarded_platforms_and_can_retry(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         AsyncMock(return_value=_station_payload()),
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(
         CSVStationManager,
         "get_station_by_id",
@@ -209,7 +210,7 @@ async def test_cancelled_restore_keeps_resources_owned_by_concurrent_setup(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         AsyncMock(return_value=_station_payload()),
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
 
     def make_entry(station_id: str) -> MockConfigEntry:
         return MockConfigEntry(
@@ -331,7 +332,7 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         fetch_station_data,
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: False)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: False)
     monkeypatch.setattr(CSVStationManager, "async_initialize", AsyncMock(return_value=True))
     monkeypatch.setattr(
         CSVStationManager,
@@ -468,8 +469,18 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     coordinator_before_reload = next(iter(entry.runtime_data.stations.values())).coordinator
     listener_before_reload = next(iter(entry.runtime_data.stations.values())).listener
     assert listener_before_reload is not None
+    csv_manager_before_reload = coordinator_before_reload.csv_manager
+    csv_manager_before_reload._stations_cache = {STATION_ID: StationRecord(id=STATION_ID)}
+    await csv_manager_before_reload.async_ensure_registry()
+    assert csv_manager_before_reload._cancel_eviction is not None
+    fetches_before_reload = fetch_station_data.await_count
+
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
+
+    assert fetch_station_data.await_count == fetches_before_reload
+    assert csv_manager_before_reload._cancel_eviction is None
+    assert next(iter(entry.runtime_data.stations.values())).initial_refresh_task is None
     entity_ids_after_reload = {
         entity.entity_id
         for entity in registry.entities.values()
@@ -622,7 +633,7 @@ async def test_refresh_button_is_translated_and_targets_its_station(hass, monkey
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data", fetch
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
     entry = MockConfigEntry(
         domain=DOMAIN,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from dataclasses import dataclass
 from unittest.mock import AsyncMock, MagicMock
@@ -176,6 +177,13 @@ class _MockAddConfigEntryEntitiesCallback:
         self.calls.append((list(entities), update_before_add, config_subentry_id))
 
 
+def _json_loads_object(raw):
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("Expected a JSON object")
+    return value
+
+
 def _mock_ha_modules():
     ha_modules = [
         "homeassistant",
@@ -201,6 +209,8 @@ def _mock_ha_modules():
         "homeassistant.helpers.typing",
         "homeassistant.helpers.aiohttp_client",
         "homeassistant.helpers.event",
+        "homeassistant.helpers.json",
+        "homeassistant.util.json",
         "homeassistant.util",
         "homeassistant.util.dt",
         "homeassistant.const",
@@ -343,6 +353,11 @@ def _mock_ha_modules():
     sys.modules["homeassistant.helpers.config_validation"].empty_config_schema = lambda domain: (
         MagicMock()
     )
+    sys.modules["homeassistant.helpers.event"].async_call_later = MagicMock()
+    sys.modules["homeassistant.helpers.json"].json_bytes = lambda data: json.dumps(
+        data, ensure_ascii=False, separators=(",", ":")
+    ).encode()
+    sys.modules["homeassistant.util.json"].json_loads_object = _json_loads_object
     sys.modules["homeassistant.helpers"].event = sys.modules["homeassistant.helpers.event"]
     sys.modules["homeassistant.helpers"].update_coordinator = sys.modules[
         "homeassistant.helpers.update_coordinator"

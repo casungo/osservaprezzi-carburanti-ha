@@ -447,7 +447,7 @@ class TestCSVParsing:
     ):
         destination = tmp_path / "cache.json"
         destination.write_bytes(b"old cache")
-        monkeypatch.setattr(csv_module.json, "dump", MagicMock(side_effect=failure))
+        monkeypatch.setattr(csv_module, "json_bytes", MagicMock(side_effect=failure))
 
         with pytest.raises(type(failure)):
             csv_module._write_json_file_atomic_sync(str(destination), {"stations": {}})
@@ -1114,9 +1114,12 @@ def test_csv_rejects_out_of_range_coordinates(csv_manager, column, value):
 
 
 def test_station_lookup_cannot_modify_shared_registry(csv_manager):
-    csv_manager._stations_cache = {"1": {"id": "1", "name": "Original"}}
+    record = StationRecord(id="1", name="Original")
+    csv_manager._stations_cache = {"1": record}
     station = csv_manager.get_station_by_id("1")
-    station["name"] = "Changed"
+    assert station is record
+    with pytest.raises(TypeError):
+        station["name"] = "Changed"
     assert csv_manager.get_station_by_id("1")["name"] == "Original"
 
 
@@ -1246,3 +1249,71 @@ def test_eviction_reload_failure(csv_manager):
     csv_manager._async_load_cached_data = AsyncMock(return_value=False)
     with pytest.raises(RegistryUnavailableError):
         asyncio.run(csv_manager.async_ensure_registry())
+
+
+@pytest.mark.parametrize("version", ["1.0", csv_module.CACHE_VERSION])
+def test_metadata_version_is_checked_before_loading_registry(csv_manager, tmp_path, version):
+    metadata = tmp_path / "metadata.json"
+    cache = tmp_path / "cache.json"
+    metadata.write_text(json.dumps({"version": version, "csv_etag": "metadata"}))
+    cache.write_text(json.dumps({"version": csv_module.CACHE_VERSION, "csv_etag": "cache"}))
+    csv_manager._metadata_path = str(metadata)
+    csv_manager._cache_path = str(cache)
+
+    compatible = version == csv_module.CACHE_VERSION
+    assert asyncio.run(csv_manager.async_load_cached_data()) is compatible
+    paths = [call.args[1] for call in csv_manager.hass.async_add_executor_job.call_args_list]
+    assert paths == ([str(metadata), str(cache)] if compatible else [str(metadata)])
+    assert csv_manager._csv_etag == ("metadata" if compatible else None)
+
+
+def test_idle_eviction_resets_after_search_and_update(csv_manager, tmp_path, monkeypatch):
+    timers = []
+
+    def call_later(hass, delay, callback):
+        assert hass is csv_manager.hass
+        assert delay == 300
+        cancel = MagicMock()
+        timers.append((callback, cancel))
+        return cancel
+
+    monkeypatch.setattr(csv_module, "async_call_later", call_later)
+    cache = tmp_path / "cache.json"
+    cache.write_text(
+        json.dumps({"version": csv_module.CACHE_VERSION, "stations": {"1": {"id": "1"}}})
+    )
+    csv_manager._cache_path = str(cache)
+
+    async def run():
+        assert await csv_manager.async_load_cached_data()
+        csv_manager._initialized = True
+        original = csv_manager.get_station_by_id("1")
+        await csv_manager.async_ensure_registry()
+        assert csv_manager._snapshot_cache is not None
+        timers[0][1].assert_called_once()
+        csv_manager._async_update_csv_data = AsyncMock(return_value=True)
+        assert await csv_manager.async_update_csv_data()
+        timers[1][1].assert_called_once()
+        csv_manager._stations_cache["1"] = StationRecord(id="1", name="Updated")
+        removed_station = StationRecord(id="3")
+        csv_manager._pinned_stations["3"] = removed_station
+        await timers[0][0](datetime.now(UTC))
+        assert csv_manager.registry_status()["station_count"] == 1
+        await timers[2][0](datetime.now(UTC))
+        assert csv_manager.registry_status()["station_count"] == 0
+        assert csv_manager._snapshot_cache is None
+        assert csv_manager._snapshot_source is None
+        assert csv_manager.get_station_by_id("1") is not original
+        assert csv_manager.get_station_by_id("1")["name"] == "Updated"
+        assert csv_manager.get_station_by_id("3") is removed_station
+        assert csv_manager.is_data_available("1")
+        assert not csv_manager.is_data_available("2")
+        assert await csv_manager.async_initialize(station_id="2")
+        assert csv_manager.registry_status()["station_count"] == 1
+        csv_manager.async_close()
+        timers[3][1].assert_called_once()
+        await timers[3][0](datetime.now(UTC))
+        await csv_manager.async_ensure_registry()
+        assert len(timers) == 4
+
+    asyncio.run(run())

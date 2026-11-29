@@ -43,7 +43,7 @@ async def test_migration_consolidates_registries(hass, monkeypatch):
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         AsyncMock(side_effect=lambda hass, station_id: _station_payload(station_id)),
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
     entries = [
         MockConfigEntry(
@@ -153,7 +153,7 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         AsyncMock(side_effect=fresh_payload),
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
     entry = hub("123", "456")
     entry.add_to_hass(hass)
@@ -222,7 +222,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         AsyncMock(side_effect=served_payload),
     )
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
     override = station("456")
     override["data"].update(
@@ -313,7 +313,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
 
 async def test_empty_hub_registers_device(hass, monkeypatch):
     monkeypatch.setattr(sensor, "MARKET_SUMMARY_FUELS", ())
-    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     entry = hub()
     entry.add_to_hass(hass)
 

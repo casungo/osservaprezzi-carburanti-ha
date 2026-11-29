@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from email.utils import parsedate_to_datetime
 from math import ceil, isfinite
@@ -150,13 +151,6 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
     async def _async_update_data(self) -> ProcessedPayload:
         """Fetch and enrich the latest station payload."""
         self.station_not_found = False
-        if not self.csv_manager.is_data_available():
-            _LOGGER.info("Initializing CSV station data")
-            if not await self.csv_manager.async_initialize():
-                _LOGGER.warning(
-                    "CSV station data initialization failed; continuing without CSV enrichment"
-                )
-
         data = await self._async_fetch_station_data()
         if data is not self.data and self._has_persisted_payload_changed(self.data, data):
             try:
@@ -180,6 +174,12 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         for attempt in range(len(retry_delays) + 1):
             try:
                 data = await fetch_station_data(self.hass, station_id)
+                if not self.csv_manager.is_data_available(self.station_id):
+                    _LOGGER.info("Initializing CSV station data")
+                    if not await self.csv_manager.async_initialize(station_id=self.station_id):
+                        _LOGGER.warning(
+                            "CSV station data initialization failed; continuing without CSV enrichment"
+                        )
                 processed_data = self._process_station_data(data)
                 self.last_refresh_from_cache = False
                 return processed_data
@@ -257,7 +257,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         self,
         station_id: str | None,
         *,
-        csv_station: dict[str, Any] | object | None = _UNSET,
+        csv_station: Mapping[str, Any] | object | None = _UNSET,
     ) -> dict[str, float | str] | None:
         """Get station coordinates using CSV data only."""
         if not station_id:
@@ -267,7 +267,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         resolved_station = (
             self.csv_manager.get_station_by_id(str(station_id))
             if csv_station is _UNSET
-            else cast(dict[str, Any] | None, csv_station)
+            else cast(Mapping[str, Any] | None, csv_station)
         )
         if not resolved_station:
             _LOGGER.warning("Station %s not found in CSV data", station_id)

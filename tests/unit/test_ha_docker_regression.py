@@ -55,6 +55,21 @@ def test_log_failure_context_preserves_stage_and_return_code(
     assert "docker logs test-container" in result
 
 
+@pytest.mark.parametrize("allow_expected_upstream_errors", [False, True])
+def test_log_check_rejects_integration_frame_warning(
+    regression_script: ModuleType, allow_expected_upstream_errors: bool
+) -> None:
+    check_logs = regression_script._assert_no_error_logs
+    check_logs("Detected that custom integration 'other_integration' uses a deprecated API", "ha")
+    with pytest.raises(AssertionError, match="integration log check"):
+        check_logs(
+            f"WARNING [homeassistant.helpers.frame] Detected that custom integration "
+            f"'{regression_script.DOMAIN}' uses a deprecated API",
+            "ha",
+            allow_expected_upstream_errors=allow_expected_upstream_errors,
+        )
+
+
 def test_copy_integration_excludes_bytecode(
     regression_script: ModuleType,
     tmp_path: Path,

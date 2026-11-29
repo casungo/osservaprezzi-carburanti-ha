@@ -2,10 +2,96 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
+import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+
+from custom_components.osservaprezzi_carburanti import data_helpers
+
+
+@pytest.fixture
+def kpi_probe(monkeypatch, request):
+    """Load the probe with the Home Assistant stubs used by the unit suite."""
+    if getattr(request, "param", False):
+        monkeypatch.delattr(data_helpers, "fuel_unit")
+    monkeypatch.setattr(
+        sys.modules["homeassistant.config_entries"], "SOURCE_USER", "user", raising=False
+    )
+    for name in ("EVENT_HOMEASSISTANT_STARTED", "EVENT_STATE_CHANGED", "__version__"):
+        monkeypatch.setattr(sys.modules["homeassistant.const"], name, name, raising=False)
+    entity_component = ModuleType("homeassistant.helpers.entity_component")
+    monkeypatch.setattr(entity_component, "DATA_INSTANCES", "entity_components", raising=False)
+    monkeypatch.setitem(sys.modules, entity_component.__name__, entity_component)
+    path = Path(__file__).parents[2] / "scripts" / "ha_kpi_probe.py"
+    spec = importlib.util.spec_from_file_location("ha_kpi_probe", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("kpi_probe", "expected_unit"), [(False, "€/kg"), (True, "€/L")], indirect=["kpi_probe"]
+)
+def test_kpi_fuel_check_uses_installed_integration_unit(kpi_probe, expected_unit, monkeypatch):
+    unique_id = "1_Metano_self"
+    monkeypatch.setattr(kpi_probe, "_identities", lambda hass: {unique_id: "sensor.methane"})
+    price_date = "2026-11-29T12:00:00+00:00"
+    state = SimpleNamespace(
+        state="1.40",
+        attributes={
+            "unit_of_measurement": expected_unit,
+            "is_self_service": True,
+            "last_update": price_date,
+        },
+    )
+    hass = SimpleNamespace(states={"sensor.methane": state})
+    stations = {
+        "1": {"fuels": [{"name": "Metano", "price": 1.4, "isSelf": True, "insertDate": price_date}]}
+    }
+
+    assert kpi_probe._fuel_errors(hass, stations) == []
+    state.attributes["unit_of_measurement"] = "wrong"
+    assert kpi_probe._fuel_errors(hass, stations) == [unique_id]
+
+
+def test_kpi_tracks_sensor_and_csv_one_shot_timers(kpi_probe, monkeypatch):
+    sensor_cancel, csv_cancel = Mock(), Mock()
+    sensor_schedule = Mock(return_value=sensor_cancel)
+    csv_schedule = Mock(return_value=csv_cancel)
+    monkeypatch.setattr(kpi_probe, "integration", SimpleNamespace())
+    monkeypatch.setattr(kpi_probe, "entity", SimpleNamespace())
+    monkeypatch.setattr(
+        kpi_probe, "sensor", SimpleNamespace(async_track_point_in_utc_time=sensor_schedule)
+    )
+    monkeypatch.setattr(kpi_probe, "csv_manager", SimpleNamespace(async_call_later=csv_schedule))
+    kpi_probe._instrument_timers()
+    hass, point = object(), object()
+    sensor_action, csv_action = Mock(), AsyncMock()
+
+    kpi_probe.sensor.async_track_point_in_utc_time(hass, sensor_action, point)
+    kpi_probe.csv_manager.async_call_later(hass, 30, csv_action)
+    assert kpi_probe._scheduled() == 2
+    assert sensor_schedule.call_args.args[2] is point
+    assert csv_schedule.call_args.args[1] == 30
+
+    sensor_schedule.call_args.args[1](point)
+    sensor_action.assert_called_once_with(point)
+    asyncio.run(csv_schedule.call_args.args[2](point))
+    csv_action.assert_awaited_once_with(point)
+    assert kpi_probe._scheduled() == 0
+
+    cancel_csv = kpi_probe.csv_manager.async_call_later(hass, 30, csv_action)
+    assert kpi_probe._scheduled() == 1
+    cancel_csv()
+    csv_cancel.assert_called_once_with()
+    assert kpi_probe._scheduled() == 0
 
 
 @pytest.fixture(scope="module")

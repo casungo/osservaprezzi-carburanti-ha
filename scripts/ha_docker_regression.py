@@ -31,13 +31,14 @@ ERROR_PATTERNS = (
     re.compile(rf"Error setting up .*{DOMAIN}", re.IGNORECASE),
     re.compile(rf"Integration '?{DOMAIN}'? not found", re.IGNORECASE),
     re.compile(r"Failed to load integration", re.IGNORECASE),
+    re.compile(rf"Detected that custom integration '?{DOMAIN}\b'?", re.IGNORECASE),
     re.compile(r"Traceback \(most recent call last\)", re.IGNORECASE),
 )
 LOG_TAIL_LINE_LIMIT = 80
 LIVED_HISTORY_DAYS = 14
 LIVED_BOOT_COUNT = 4
 _CONTAINER_NAMES_LOCK = Lock()
-UPGRADE_FROM_TAG = "v2.6.0-beta.1"
+UPGRADE_FROM_TAG = "v2.8.0"
 
 
 def _log_tail(logs: str, line_limit: int = LOG_TAIL_LINE_LIMIT) -> str:
@@ -226,7 +227,7 @@ def _assert_no_error_logs(
     *,
     allow_expected_upstream_errors: bool = False,
 ) -> None:
-    """Fail if logs contain integration startup errors."""
+    """Fail if logs contain integration errors or frame warnings."""
     patterns = ERROR_PATTERNS[:-1] if allow_expected_upstream_errors else ERROR_PATTERNS
     for pattern in patterns:
         if pattern.search(logs):
@@ -292,14 +293,25 @@ sys.path.insert(0, "/config")
 modules = [
     "custom_components.{DOMAIN}",
     "custom_components.{DOMAIN}.api",
+    "custom_components.{DOMAIN}.binary_sensor",
+    "custom_components.{DOMAIN}.button",
     "custom_components.{DOMAIN}.config_flow",
     "custom_components.{DOMAIN}.const",
     "custom_components.{DOMAIN}.coordinator",
     "custom_components.{DOMAIN}.cron_helper",
     "custom_components.{DOMAIN}.csv_manager",
+    "custom_components.{DOMAIN}.data_helpers",
     "custom_components.{DOMAIN}.diagnostics",
     "custom_components.{DOMAIN}.discovery",
+    "custom_components.{DOMAIN}.entity",
+    "custom_components.{DOMAIN}.event",
+    "custom_components.{DOMAIN}.models",
+    "custom_components.{DOMAIN}.price_metadata",
+    "custom_components.{DOMAIN}.repairs",
+    "custom_components.{DOMAIN}.runtime",
+    "custom_components.{DOMAIN}.schedule",
     "custom_components.{DOMAIN}.sensor",
+    "custom_components.{DOMAIN}.services",
 ]
 
 for module_name in modules:

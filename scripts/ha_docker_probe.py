@@ -114,9 +114,18 @@ async def _exercise_profile(
             "upstream": "restored",
         }
 
-    manual_id = station_ids[0]
-    await _exercise_manual_path(hass, manual_id, expect_new=profile == "fresh")
-    await _exercise_home_path(hass, require_multi=True)
+    if profile == "fresh":
+        await _exercise_home_path(hass, require_multi=True)
+        home_station_ids = _configured_station_ids(hass)
+        manual_id = next(
+            (sid for sid in station_ids if sid not in home_station_ids), station_ids[0]
+        )
+        if manual_id not in home_station_ids:
+            await _exercise_manual_path(hass, manual_id, expect_new=True)
+        await _exercise_manual_path(hass, manual_id, expect_new=False)
+    else:
+        await _exercise_manual_path(hass, station_ids[0], expect_new=False)
+        await _exercise_home_path(hass, require_multi=True)
     await _exercise_coordinates_path(hass)
     await _exercise_area_path(hass)
 
@@ -151,6 +160,9 @@ async def _build_lived_profile(hass: HomeAssistant, station_ids: list[str]) -> d
         entity.entity_id
         for entity in er.async_get(hass).entities.values()
         if entity.platform == DOMAIN
+        and entity.domain in {"sensor", "binary_sensor"}
+        and entity.device_class != "timestamp"
+        and entity.original_device_class != "timestamp"
         and any(str(entity.unique_id).startswith(f"{station_id}_") for station_id in configured_ids)
     )
     _assert(bool(entity_ids), "Builder found no integration entities")
@@ -163,7 +175,7 @@ async def _build_lived_profile(hass: HomeAssistant, station_ids: list[str]) -> d
             attributes.update({"lived_fixture": True, "lived_day": LIVED_HISTORY_DAYS - day_offset})
             hass.states.async_set(
                 entity_id,
-                _fixture_state(current, index, day_offset),
+                _fixture_state(entity_id, index, day_offset),
                 attributes,
                 force_update=True,
                 timestamp=timestamp + index / 1000,
@@ -199,9 +211,9 @@ async def _create_station(hass: HomeAssistant, station_id: str) -> None:
     _assert(result["type"] is FlowResultType.CREATE_ENTRY, f"builder station create: {result}")
 
 
-def _fixture_state(current: Any, index: int, day_offset: int) -> str:
+def _fixture_state(entity_id: str, index: int, day_offset: int) -> str:
     """Return a valid synthetic state while retaining binary state shapes."""
-    if current and current.state in {"on", "off"}:
+    if entity_id.startswith("binary_sensor."):
         return "on" if (index + day_offset) % 2 else "off"
     return f"{1.40 + ((index + day_offset) % 9) / 100:.2f}"
 
@@ -255,6 +267,8 @@ async def _exercise_home_path(hass: HomeAssistant, *, require_multi: bool) -> No
         station_id for station_id in options if station_id not in _configured_station_ids(hass)
     ]
     subentry = _flow_manager(hass, flow_id) is hass.config_entries.subentries
+    if require_multi and not subentry and not _configured_station_ids(hass):
+        _assert(len(selected) >= 2, f"home returned fewer than two candidates: {result}")
     creating = bool(selected) if subentry else len(selected) >= 2
     if subentry:
         selected = selected[:1]

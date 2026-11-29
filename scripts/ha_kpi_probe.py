@@ -29,13 +29,21 @@ from homeassistant.helpers.entity_component import DATA_INSTANCES
 from homeassistant.util import dt as dt_util
 
 import custom_components.osservaprezzi_carburanti as integration
-from custom_components.osservaprezzi_carburanti import api, config_flow, csv_manager, entity
+from custom_components.osservaprezzi_carburanti import (
+    api,
+    config_flow,
+    csv_manager,
+    data_helpers,
+    entity,
+    sensor,
+)
 from custom_components.osservaprezzi_carburanti.const import DOMAIN
 from custom_components.osservaprezzi_carburanti.discovery import find_nearby_stations
 from custom_components.osservaprezzi_carburanti.sensor import StationNextChangeSensor
 
 _LOGGER = logging.getLogger(__name__)
 _ACTIVE_TIMERS: set[object] = set()
+fuel_unit = getattr(data_helpers, "fuel_unit", lambda _fuel_name: "€/L")  # v2.8.0
 
 
 def summary(values: list[float]) -> dict[str, Any]:
@@ -223,7 +231,7 @@ def _fuel_errors(hass: HomeAssistant, stations: dict[str, Any]) -> list[str]:
                 correct = (
                     state is not None
                     and float(state.state) == float(fuel["price"])
-                    and state.attributes.get("unit_of_measurement") == "€/L"
+                    and state.attributes.get("unit_of_measurement") == fuel_unit(fuel["name"])
                     and state.attributes.get("is_self_service") == fuel["isSelf"]
                     and dt_util.parse_datetime(state.attributes.get("last_update", ""))
                     == dt_util.parse_datetime(fuel["insertDate"])
@@ -237,39 +245,47 @@ def _fuel_errors(hass: HomeAssistant, stations: dict[str, Any]) -> list[str]:
 
 def _instrument_timers() -> None:
     """Observe timer registration/cancellation without replacing HA scheduling."""
-    for module in (integration, entity):
-        for name in ("async_track_point_in_utc_time", "async_track_time_interval"):
+    for module, names in (
+        (integration, ("async_track_point_in_utc_time", "async_track_time_interval")),
+        (entity, ("async_track_point_in_utc_time", "async_track_time_interval")),
+        (sensor, ("async_track_point_in_utc_time",)),
+        (csv_manager, ("async_call_later",)),
+    ):
+        for name in names:
             if not hasattr(module, name):
                 continue
             original = getattr(module, name)
 
             def track(
                 hass: HomeAssistant,
-                action: Any,
                 *args: Any,
                 original: Any = original,
                 name: str = name,
                 **kwargs: Any,
             ) -> Any:
                 token = object()
-                one_shot = name == "async_track_point_in_utc_time"
-                if inspect.iscoroutinefunction(action):
+                if name != "async_track_time_interval":
+                    action_index = 1 if name == "async_call_later" else 0
+                    action = args[action_index] if len(args) > action_index else kwargs["action"]
+                    if inspect.iscoroutinefunction(action):
 
-                    async def wrapped(*values: Any) -> Any:
-                        if one_shot:
+                        async def wrapped(*values: Any) -> Any:
                             _ACTIVE_TIMERS.discard(token)
-                        return await action(*values)
-                else:
+                            return await action(*values)
+                    else:
 
-                    @callback
-                    def wrapped_sync(*values: Any) -> Any:
-                        if one_shot:
+                        @callback
+                        def wrapped_sync(*values: Any) -> Any:
                             _ACTIVE_TIMERS.discard(token)
-                        return action(*values)
+                            return action(*values)
 
-                    wrapped = wrapped_sync
+                        wrapped = wrapped_sync
+                    if len(args) > action_index:
+                        args = (*args[:action_index], wrapped, *args[action_index + 1 :])
+                    else:
+                        kwargs["action"] = wrapped
 
-                unsubscribe = original(hass, wrapped if one_shot else action, *args, **kwargs)
+                unsubscribe = original(hass, *args, **kwargs)
                 _ACTIVE_TIMERS.add(token)
 
                 @callback
@@ -379,6 +395,8 @@ async def _measure(
         observed_coordinators = weakref.WeakSet(_coordinators(hass))
         fuel_errors = _fuel_errors(hass, stations)
         manager = _coordinators(hass)[0].csv_manager
+        if not manager._stations_cache:
+            await manager.async_ensure_registry()
         registry_count = len(manager._stations_cache)
         registry_hash = await hass.async_add_executor_job(
             lambda: hashlib.sha256(
@@ -514,6 +532,10 @@ async def _measure(
                     await coordinator.async_refresh()
             await asyncio.sleep(0.2)
             reload_times.append((time.perf_counter() - started) * 1000)
+            # Compare timer counts with the same warm registry as before the reload.
+            reloaded_manager = _coordinators(hass)[0].csv_manager
+            if not reloaded_manager._stations_cache:
+                await reloaded_manager.async_ensure_registry()
             observed_coordinators.update(_coordinators(hass))
             listener_counts.append(_listeners(hass))
             timer_counts.append(_scheduled())

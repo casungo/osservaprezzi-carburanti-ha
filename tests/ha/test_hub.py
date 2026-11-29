@@ -28,6 +28,7 @@ from custom_components.osservaprezzi_carburanti import (
 )
 from custom_components.osservaprezzi_carburanti.const import (
     CONF_STATION_ID,
+    CONF_TRACKED_SERVICE_MODES,
     CSV_REGISTRY_STALE_ISSUE,
     CSV_URL,
     DOMAIN,
@@ -62,7 +63,7 @@ def hub(*stations: str) -> MockConfigEntry:
     )
 
 
-async def test_migration_consolidates_registries(hass, monkeypatch):
+async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch):
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         AsyncMock(side_effect=lambda hass, station_id: _station_payload(station_id)),
@@ -74,7 +75,8 @@ async def test_migration_consolidates_registries(hass, monkeypatch):
             domain=DOMAIN,
             version=2,
             unique_id=f"station_{value}",
-            data={CONF_STATION_ID: value},
+            data={CONF_STATION_ID: value, CONF_TRACKED_SERVICE_MODES: ["servito", "self"]},
+            options={CONF_TRACKED_SERVICE_MODES: ["servito"]} if value == "123" else {},
             title=f"Station {value}",
         )
         for value in ("123", "456")
@@ -90,7 +92,15 @@ async def test_migration_consolidates_registries(hass, monkeypatch):
             "sensor", DOMAIN, f"{value}_Benzina_self", config_entry=entry, device_id=device.id
         )
         original.append((device.id, entity.entity_id))
+    old_hub_store = Store(hass, 1, f"{DOMAIN}.{entries[0].entry_id}.data")
+    cached_payload = {"cached": True}
+    await old_hub_store.async_save(cached_payload)
+    assert old_hub_store.key in hass_storage
     assert await async_migrate_entry(hass, entries[0])
+    assert old_hub_store.key not in hass_storage
+    first_station = next(iter(entries[0].subentries.values()))
+    station_store = Store(hass, 1, f"{DOMAIN}.{first_station.subentry_id}.data")
+    assert await station_store.async_load() == cached_payload
     assert registry.async_get(original[0][1]) is not None
     legacy_market = devices.async_get_or_create(
         config_entry_id=entries[1].entry_id, identifiers={(DOMAIN, "market_summary")}
@@ -120,6 +130,9 @@ async def test_migration_consolidates_registries(hass, monkeypatch):
     await hass.async_block_till_done()
     for value, (device_id, entity_id) in zip(("123", "456"), original, strict=True):
         subentry = next(s for s in entries[0].subentries.values() if s.unique_id == value)
+        assert subentry.data[CONF_TRACKED_SERVICE_MODES] == (
+            ["served"] if value == "123" else ["served", "self"]
+        )
         entity = registry.async_get(entity_id)
         assert entity.config_entry_id == entries[0].entry_id
         assert entity.config_subentry_id == subentry.subentry_id

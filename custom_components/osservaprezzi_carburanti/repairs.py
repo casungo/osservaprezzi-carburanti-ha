@@ -62,10 +62,17 @@ class StationNotFoundRepairFlow(
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> Any:
         """Choose how to repair the station."""
-        if self._find_station() is None:
+        found = self._find_station()
+        if found is None:
             return self.async_create_entry(data={})
+        _, subentry = found
         return self.async_show_menu(
-            step_id="init", menu_options=["replace_station", "remove_station"]
+            step_id="init",
+            menu_options=["replace_station", "remove_station"],
+            description_placeholders={
+                "station": subentry.title,
+                "station_id": str(subentry.data.get(CONF_STATION_ID, "")),
+            },
         )
 
     async def async_step_replace_station(
@@ -111,12 +118,18 @@ class StationNotFoundRepairFlow(
 
     async def async_step_remove_station(self, user_input: dict[str, Any] | None = None) -> Any:
         """Confirm removal of the station."""
-        if user_input is not None:
-            found = self._find_station()
-            if found is not None:
-                entry, subentry = found
-                self.hass.config_entries.async_remove_subentry(entry, subentry.subentry_id)
-                await Store(self.hass, 1, f"{DOMAIN}.{subentry.subentry_id}.data").async_remove()
-            issue_registry.async_delete_issue(self.hass, DOMAIN, self.issue_id)
-            return self.async_create_entry(data={})
-        return self.async_show_form(step_id="remove_station")
+        found = self._find_station()
+        if found is not None:
+            entry, subentry = found
+            if user_input is None:
+                return self.async_show_form(
+                    step_id="remove_station",
+                    description_placeholders={
+                        "station": subentry.title,
+                        "station_id": str(subentry.data.get(CONF_STATION_ID, "")),
+                    },
+                )
+            self.hass.config_entries.async_remove_subentry(entry, subentry.subentry_id)
+            await Store(self.hass, 1, f"{DOMAIN}.{subentry.subentry_id}.data").async_remove()
+        issue_registry.async_delete_issue(self.hass, DOMAIN, self.issue_id)
+        return self.async_create_entry(data={})

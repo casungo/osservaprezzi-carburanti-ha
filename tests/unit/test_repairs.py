@@ -9,7 +9,11 @@ from custom_components.osservaprezzi_carburanti import config_flow, repairs
 
 def test_repair_flow(monkeypatch):
     station = SimpleNamespace(
-        subentry_id="one", unique_id="1", subentry_type="station", data={"station_id": "1"}
+        subentry_id="one",
+        unique_id="1",
+        subentry_type="station",
+        title="Station One",
+        data={"station_id": 1},
     )
     entry = SimpleNamespace(entry_id="hub", subentries={"one": station})
     entries = SimpleNamespace(
@@ -28,6 +32,12 @@ def test_repair_flow(monkeypatch):
     delete_issue = MagicMock()
     monkeypatch.setattr(repairs.issue_registry, "async_delete_issue", delete_issue)
     assert asyncio.run(flow.async_step_init()) == "menu"
+    placeholders = {"station": "Station One", "station_id": "1"}
+    flow.async_show_menu.assert_called_once_with(
+        step_id="init",
+        menu_options=["replace_station", "remove_station"],
+        description_placeholders=placeholders,
+    )
     assert asyncio.run(flow.async_step_replace_station()) == "menu"
     flow.async_show_menu.assert_called_with(
         step_id="replace_station",
@@ -74,6 +84,9 @@ def test_repair_flow(monkeypatch):
     )
     delete_issue.assert_called_once_with(hass, repairs.DOMAIN, "station_not_found_one")
     assert asyncio.run(flow.async_step_remove_station()) == "form"
+    flow.async_show_form.assert_called_with(
+        step_id="remove_station", description_placeholders=placeholders
+    )
     store = MagicMock(async_remove=AsyncMock())
     store_class = MagicMock(return_value=store)
     monkeypatch.setattr(repairs, "Store", store_class)
@@ -83,6 +96,7 @@ def test_repair_flow(monkeypatch):
     store.async_remove.assert_awaited_once()
     entries.async_entries.return_value = []
     assert asyncio.run(flow.async_step_init()) == "done"
+    assert asyncio.run(flow.async_step_remove_station()) == "done"
     assert asyncio.run(flow.async_step_replace_station()) == "done"
     assert asyncio.run(flow.async_step_station_id({"station_id": "4"})) == "done"
     entries.async_update_subentry.assert_called_once()

@@ -93,12 +93,12 @@
   },
   "issues": {
     "station_not_found": {
-      "title": "Station not found",
+      "title": "Station {station} (ID {station_id}) not found",
       "fix_flow": {
         "step": {
           "init": {
             "title": "Station not found",
-            "description": "Choose how to resolve this issue.",
+            "description": "Choose whether to replace or remove {station} (ID {station_id}).",
             "menu_options": {
               "replace_station": "Replace station",
               "remove_station": "Remove station"
@@ -117,7 +117,7 @@
           },
           "remove_station": {
             "title": "Remove station",
-            "description": "Confirm removal of the station."
+            "description": "Remove {station} (ID {station_id}) from the integration?"
           },
           "home": {
             "title": "Find stations near Home",
@@ -478,13 +478,6 @@
         "168": "168 hours"
       }
     },
-    "compare_service_mode": {
-      "options": {
-        "any": "Any",
-        "self": "Self",
-        "served": "Served"
-      }
-    },
     "compare_sort_by": {
       "options": {
         "price": "Price",
@@ -534,7 +527,7 @@
       },
       "step": {
         "user": {
-          "title": "Setup Osservaprezzi Carburanti",
+          "title": "Add station",
           "description": "Choose how to add a fuel station.",
           "menu_options": {
             "home": "Find stations near Home",
@@ -621,7 +614,7 @@
           "title": "Configure station",
           "data": {
             "refresh_schedule": "Refresh schedule",
-            "price_stale_hours": "Mark prices stale after (hours)",
+            "price_stale_hours": "Mark prices stale after",
             "tracked_fuels": "Tracked fuels",
             "tracked_service_modes": "Service modes"
           },
@@ -658,7 +651,7 @@
       "abort": {
         "already_configured": "This configuration is already set up",
         "invalid_station": "Invalid station ID or station not found.",
-        "reconfigure_successful": "The monitored station was changed successfully."
+        "reconfigure_successful": "Station configuration updated successfully."
       }
     }
   },

@@ -29,6 +29,7 @@ def translations() -> list[dict]:
 
 
 def test_translation_leaves_and_placeholders() -> None:
+    assert FILES[0].read_bytes() == FILES[1].read_bytes()
     documents = [leaves(document) for document in translations()]
     expected = documents[0]
     for path, document in zip(FILES, documents, strict=True):
@@ -41,6 +42,21 @@ def test_translation_leaves_and_placeholders() -> None:
                 name for _, name, _, _ in Formatter().parse(expected[key]) if name is not None
             }
             assert placeholders == original, f"Placeholder mismatch in {path}: {key}"
+
+
+def test_station_repair_placeholders() -> None:
+    for document in translations():
+        issue = document["issues"]["station_not_found"]
+        steps = issue["fix_flow"]["step"]
+        for message in (
+            issue["title"],
+            steps["init"]["description"],
+            steps["remove_station"]["description"],
+        ):
+            assert {name for _, name, _, _ in Formatter().parse(message) if name is not None} == {
+                "station",
+                "station_id",
+            }
 
 
 def test_next_schedule_change_translates_attribute_values() -> None:
@@ -87,11 +103,14 @@ def test_service_field_parity() -> None:
     except ImportError:
         services = parse_service_names(text)
     else:
-        services = {
-            name: set(spec.get("fields", {})) for name, spec in yaml.safe_load(text).items()
-        }
+        service_specs = yaml.safe_load(text)
+        services = {name: set(spec.get("fields", {})) for name, spec in service_specs.items()}
+        compare_mode = service_specs["compare_stations"]["fields"]["service_mode"]
+        assert compare_mode["selector"]["select"]["translation_key"] == "service_mode"
         assert parse_service_names(text) == services
-    translated = translations()[0]["services"]
+    document = translations()[0]
+    assert "compare_service_mode" not in document["selector"]
+    translated = document["services"]
     assert services.keys() == translated.keys()
     for name, fields in services.items():
         assert fields == set(translated[name].get("fields", {})), name

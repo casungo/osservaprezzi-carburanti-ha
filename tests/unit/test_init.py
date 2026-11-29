@@ -1836,7 +1836,7 @@ def test_initial_refresh_retries_after_transient_failure(monkeypatch) -> None:
     assert wait_calls == [init_module.INITIAL_REFRESH_RETRY_INTERVAL.total_seconds()]
 
 
-def test_initial_refresh_logs_unexpected_error_then_recovers(monkeypatch) -> None:
+def test_initial_refresh_logs_unexpected_error_then_recovers(monkeypatch, caplog) -> None:
     class ErrorCoordinator(FakeCoordinator):
         async def async_refresh(self) -> None:
             self.refresh_calls += 1
@@ -1870,6 +1870,7 @@ def test_initial_refresh_logs_unexpected_error_then_recovers(monkeypatch) -> Non
 
     assert coordinator.refresh_calls == 2
     assert wait_calls == [init_module.INITIAL_REFRESH_RETRY_INTERVAL.total_seconds()]
+    assert "Initial refresh failed for station 123" in caplog.messages
 
 
 def test_initial_refresh_propagates_cancellation() -> None:
@@ -2300,18 +2301,19 @@ def test_cleanup_moves_market_summary_to_hub(monkeypatch) -> None:
         "modern",
         "cache_error",
         "missing_device",
-        "save_cache",
+        "cache_state",
         "missing_market",
     ),
     [
-        (True, False, True, False, False, False, False),
-        (False, False, False, False, False, False, False),
-        (False, True, True, True, False, False, False),
-        (False, False, True, False, True, True, True),
+        (True, False, True, False, False, "existing", False),
+        (False, False, False, False, False, "absent", False),
+        (False, True, True, True, False, "absent", False),
+        (False, False, True, False, True, "copied", True),
+        (True, False, True, False, False, "write_failed", False),
     ],
 )
 def test_migration_consolidates_station_entry(
-    monkeypatch, first, duplicate, modern, cache_error, missing_device, save_cache, missing_market
+    monkeypatch, first, duplicate, modern, cache_error, missing_device, cache_state, missing_market
 ):
     station = SimpleNamespace(
         entry_id="old",
@@ -2322,6 +2324,8 @@ def test_migration_consolidates_station_entry(
         options={"cron_expression": "0 6 * * *", "price_stale_hours": 48},
         subentries={},
     )
+    if first:
+        station.options[init_module.CONF_TRACKED_SERVICE_MODES] = ["servito", "self"]
     existing_subentry = init_module.ConfigSubentry(
         data={"station_id": "123"}, title="Station", unique_id="123", subentry_type="station"
     )
@@ -2350,14 +2354,25 @@ def test_migration_consolidates_station_entry(
     hass.config_entries.async_add_subentry.side_effect = lambda entry, sub: entry.subentries.update(
         {sub.subentry_id: sub}
     )
-    store = MagicMock()
-    store.async_load = AsyncMock(
-        side_effect=RuntimeError("cache") if cache_error else None, return_value=None
+    old_store = MagicMock(
+        async_load=AsyncMock(
+            side_effect=RuntimeError("cache") if cache_error else None,
+            return_value=None if cache_state == "absent" else {"cached": True},
+        ),
+        async_remove=AsyncMock(),
     )
-    store.async_save = AsyncMock()
-    if save_cache:
-        store.async_load.side_effect = [{"cached": True}, None]
-    monkeypatch.setattr(init_module, "Store", MagicMock(return_value=store))
+    station_store = MagicMock(
+        async_load=AsyncMock(
+            side_effect={
+                "absent": [],
+                "existing": [{"newer": True}],
+                "copied": [None, {"cached": True}],
+                "write_failed": [None, None],
+            }[cache_state]
+        ),
+        async_save=AsyncMock(),
+    )
+    monkeypatch.setattr(init_module, "Store", MagicMock(side_effect=[old_store, station_store]))
     registry = MagicMock()
     entity = SimpleNamespace(
         unique_id="123_Benzina_self", entity_id="sensor.test", domain="sensor", name=None
@@ -2398,6 +2413,8 @@ def test_migration_consolidates_station_entry(
     assert station.version == 3
     if first:
         assert station.unique_id == "hub"
+        subentry = next(iter(station.subentries.values()))
+        assert subentry.data[init_module.CONF_TRACKED_SERVICE_MODES] == ["served", "self"]
     else:
         assert station.data == {init_module.CONF_MIGRATED_TO_HUB: True}
         if modern:
@@ -2418,8 +2435,14 @@ def test_migration_consolidates_station_entry(
             config_entry_id=hub.entry_id, **init_module.hub_device_info()
         )
         devices.async_remove_device.assert_called_once_with("market")
-    if save_cache:
-        store.async_save.assert_awaited_once_with({"cached": True})
+    if cache_state in {"copied", "write_failed"}:
+        station_store.async_save.assert_awaited_once_with({"cached": True})
+    else:
+        station_store.async_save.assert_not_awaited()
+    if cache_state in {"copied", "existing"}:
+        old_store.async_remove.assert_awaited_once()
+    else:
+        old_store.async_remove.assert_not_awaited()
 
 
 def test_migrated_setup_does_not_reserve_resources():

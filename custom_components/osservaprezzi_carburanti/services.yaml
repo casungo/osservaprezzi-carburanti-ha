@@ -26,7 +26,7 @@ compare_stations:
       default: any
       selector:
         select:
-          translation_key: compare_service_mode
+          translation_key: service_mode
           options:
             - any
             - self

@@ -170,7 +170,7 @@ async def _async_initial_refresh(
         except asyncio.CancelledError:
             raise
         except Exception:
-            _LOGGER.exception("Initial refresh failed for station %s", entry.title)
+            _LOGGER.exception("Initial refresh failed for station %s", station.station_id)
 
         if coordinator.station_not_found:
             _async_create_station_not_found_issue(hass, entry, station)
@@ -522,7 +522,7 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
         station_id = str(config_entry.data[CONF_STATION_ID])
         _async_cleanup_legacy_entity_registry(hass, config_entry, station_id)
         station_title = config_entry.title
-        station_data = {CONF_STATION_ID: station_id}
+        station_data: dict[str, Any] = {CONF_STATION_ID: station_id}
         for key in (
             CONF_CRON_EXPRESSION,
             CONF_PRICE_STALE_HOURS,
@@ -533,6 +533,10 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
                 station_data[key] = config_entry.options[key]
             elif key in config_entry.data:
                 station_data[key] = config_entry.data[key]
+        if CONF_TRACKED_SERVICE_MODES in station_data:
+            station_data[CONF_TRACKED_SERVICE_MODES] = [
+                normalize_service_mode(mode) for mode in station_data[CONF_TRACKED_SERVICE_MODES]
+            ]
 
         hub = next(
             (
@@ -622,8 +626,13 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
         station_store: Store[Any] = Store(hass, 1, f"{DOMAIN}.{subentry.subentry_id}.data")
         try:
             old_cache = await old_store.async_load()
-            if old_cache is not None and await station_store.async_load() is None:
-                await station_store.async_save(old_cache)
+            if old_cache is not None:
+                if await station_store.async_load() is None:
+                    await station_store.async_save(old_cache)
+                    # Store.async_save logs write failures without raising.
+                    if await station_store.async_load() is None:
+                        raise OSError("Migrated station cache could not be read")
+                await old_store.async_remove()
         except Exception:
             _LOGGER.exception("Could not migrate cached payload for station %s", station_id)
 

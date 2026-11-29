@@ -148,6 +148,15 @@ async def test_repair_replaces_station_from_local_registry(hass: HomeAssistant, 
     flow_manager = hass.data[REPAIRS_DOMAIN]["flow_manager"]
     result = await flow_manager.async_init(DOMAIN, data={"issue_id": issue_id})
     flow_id = result["flow_id"]
+    placeholders = {"station": "Station 123", "station_id": "123"}
+    assert result["description_placeholders"] == placeholders
+    result = await flow_manager.async_configure(flow_id, {"next_step_id": "remove_station"})
+    assert result["type"] is FlowResultType.FORM
+    assert result["description_placeholders"] == placeholders
+    flow_manager.async_abort(flow_id)
+
+    result = await flow_manager.async_init(DOMAIN, data={"issue_id": issue_id})
+    flow_id = result["flow_id"]
     result = await flow_manager.async_configure(flow_id, {"next_step_id": "replace_station"})
     assert result["menu_options"] == ["home", "coordinates", "zone", "area", "station_id"]
     result = await flow_manager.async_configure(flow_id, {"next_step_id": "area"})

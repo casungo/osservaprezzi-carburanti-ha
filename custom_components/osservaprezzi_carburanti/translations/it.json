@@ -93,12 +93,12 @@
   },
   "issues": {
     "station_not_found": {
-      "title": "Stazione non trovata",
+      "title": "Stazione {station} (ID {station_id}) non trovata",
       "fix_flow": {
         "step": {
           "init": {
             "title": "Stazione non trovata",
-            "description": "Scegli come risolvere il problema.",
+            "description": "Scegli se sostituire o rimuovere {station} (ID {station_id}).",
             "menu_options": {
               "replace_station": "Sostituisci stazione",
               "remove_station": "Rimuovi stazione"
@@ -117,7 +117,7 @@
           },
           "remove_station": {
             "title": "Rimuovi stazione",
-            "description": "Conferma la rimozione della stazione."
+            "description": "Rimuovere {station} (ID {station_id}) dall'integrazione?"
           },
           "home": {
             "title": "Trova stazioni vicino a casa",
@@ -478,13 +478,6 @@
         "168": "168 ore"
       }
     },
-    "compare_service_mode": {
-      "options": {
-        "any": "Tutte",
-        "self": "Self",
-        "served": "Servito"
-      }
-    },
     "compare_sort_by": {
       "options": {
         "price": "Prezzo",
@@ -504,7 +497,7 @@
       "message": "Non è stato possibile aggiornare i prezzi della stazione. Riprova più tardi."
     },
     "no_matching_entries": {
-      "message": "Nessuna stazione attiva corrisponde agli ID indicati."
+      "message": "Nessuna stazione attiva corrisponde alla selezione."
     },
     "cache_update_failed": {
       "message": "Impossibile aggiornare il registro delle stazioni. Riprova più tardi."
@@ -534,7 +527,7 @@
       },
       "step": {
         "user": {
-          "title": "Configurazione Osservaprezzi Carburanti",
+          "title": "Aggiungi stazione",
           "description": "Scegli come aggiungere un distributore.",
           "menu_options": {
             "home": "Trova stazioni vicino a casa",
@@ -621,7 +614,7 @@
           "title": "Configura stazione",
           "data": {
             "refresh_schedule": "Pianificazione degli aggiornamenti",
-            "price_stale_hours": "Considera i prezzi obsoleti dopo (ore)",
+            "price_stale_hours": "Considera obsoleti i prezzi dopo",
             "tracked_fuels": "Carburanti monitorati",
             "tracked_service_modes": "Modalità di servizio"
           },
@@ -658,7 +651,7 @@
       "abort": {
         "already_configured": "Questa configurazione è già stata impostata",
         "invalid_station": "ID stazione non valido o stazione non trovata.",
-        "reconfigure_successful": "La stazione monitorata è stata cambiata."
+        "reconfigure_successful": "Configurazione della stazione aggiornata."
       }
     }
   },

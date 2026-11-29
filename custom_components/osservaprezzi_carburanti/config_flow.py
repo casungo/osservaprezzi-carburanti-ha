@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from abc import abstractmethod
+from collections.abc import Iterable
 from datetime import datetime
 from functools import partial
 from typing import Any, cast
@@ -61,7 +62,7 @@ from .cron_helper import CronSimError, get_next_run_time, validate_cron_expressi
 from .csv_manager import RegistrySnapshot, RegistryUnavailableError, get_shared_csv_manager
 from .data_helpers import as_coordinate, fuel_display_name, normalize_service_mode, parse_coordinate
 from .discovery import StationCandidate, find_nearby_stations, find_stations_by_area
-from .runtime import OsservaprezziConfigEntry
+from .runtime import OsservaprezziConfigEntry, StationRuntimeData
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,6 +86,32 @@ REFRESH_SCHEDULES = {
     "weekdays": "0 8 * * 1-5",
 }
 DISCOVERY_STEPS = ["home", "coordinates", "zone", "area", "station_id"]
+
+
+def _format_datetime(value: datetime | None) -> str:
+    """Format a timestamp in the Home Assistant local timezone."""
+    return dt_util.as_local(value).strftime("%Y-%m-%d %H:%M %Z") if value else "—"
+
+
+def _next_run(cron: str) -> str:
+    """Format the active schedule's next refresh in Home Assistant's timezone."""
+    try:
+        return _format_datetime(get_next_run_time(cron))
+    except ImportError, CronSimError, StopIteration:
+        return "—"
+
+
+def _fuel_options(tracked_fuels: list[str], stations: Iterable[StationRuntimeData]) -> list[str]:
+    """Combine saved fuels, common fuels and fuels reported by the stations."""
+    reported_fuels = (
+        fuel_display_name(key.rsplit("_", 1)[0])
+        for station in stations
+        for key in (station.coordinator.data or {}).get("fuels", {})
+    )
+    options: dict[str, str] = {}
+    for fuel in (*tracked_fuels, *MARKET_SUMMARY_FUELS.values(), *reported_fuels):
+        options.setdefault(fuel.casefold(), fuel)
+    return list(options.values())
 
 
 class CannotConnect(HomeAssistantError):
@@ -456,7 +483,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         """Keep public station candidates and registry status for selection."""
         self._nearby_candidates = tuple(candidates)
         self._registry_is_stale = snapshot.is_stale
-        self._registry_updated = self._format_datetime(snapshot.updated_at)
+        self._registry_updated = _format_datetime(snapshot.updated_at)
         self._search_step_id = source_step
         self._results_limited = results_limited
         self._result_limit = result_limit
@@ -640,11 +667,6 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         }
 
     @staticmethod
-    def _format_datetime(value: datetime | None) -> str:
-        """Format a timestamp in the Home Assistant local timezone."""
-        return dt_util.as_local(value).strftime("%Y-%m-%d %H:%M %Z") if value else "—"
-
-    @staticmethod
     def _format_candidate_label(candidate: StationCandidate) -> str:
         """Build a compact, accessible label for a station choice."""
         prefix = ""
@@ -749,28 +771,56 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show or save the hub options."""
-        current = self.config_entry.options
+        entry = cast(OsservaprezziConfigEntry, self.config_entry)
+        current = entry.options
+        current_cron = current.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
+        current_schedule = next(
+            (key for key, cron in REFRESH_SCHEDULES.items() if cron == current_cron), "custom"
+        )
         errors: dict[str, str] = {}
         if user_input is not None:
-            cron = user_input[CONF_CRON_EXPRESSION].strip()
-            if validate_cron_expression(cron):
-                return self.async_create_entry(
-                    title="",
-                    data={
-                        **current,
-                        **user_input,
-                        CONF_CRON_EXPRESSION: cron,
-                        CONF_PRICE_STALE_HOURS: int(user_input[CONF_PRICE_STALE_HOURS]),
+            schedule = user_input[CONF_REFRESH_SCHEDULE]
+            try:
+                stale_hours = int(user_input[CONF_PRICE_STALE_HOURS])
+            except TypeError, ValueError:
+                stale_hours = 0
+            if stale_hours not in PRICE_STALE_HOUR_OPTIONS:
+                errors[CONF_PRICE_STALE_HOURS] = "invalid_stale_hours"
+            if schedule != "custom" and schedule not in REFRESH_SCHEDULES:
+                errors[CONF_REFRESH_SCHEDULE] = "invalid_schedule"
+            if not errors:
+                self._hub_options = {
+                    **current,
+                    **{
+                        key: value
+                        for key, value in user_input.items()
+                        if key != CONF_REFRESH_SCHEDULE
                     },
-                )
-            errors[CONF_CRON_EXPRESSION] = "invalid_cron_expression"
+                    CONF_PRICE_STALE_HOURS: stale_hours,
+                    CONF_TRACKED_SERVICE_MODES: [
+                        normalize_service_mode(mode)
+                        for mode in user_input.get(CONF_TRACKED_SERVICE_MODES) or []
+                    ],
+                }
+                if schedule == "custom":
+                    return await self.async_step_custom_cron()
+                return self._save_schedule(REFRESH_SCHEDULES[schedule])
+
+        runtime = getattr(entry, "runtime_data", None)
+        stations = runtime.stations.values() if runtime is not None else ()
+        tracked_fuels = current.get(CONF_TRACKED_FUELS, [])
 
         def field(key: str, default: Any) -> vol.Required:
             return vol.Required(key, default=current.get(key, default))
 
         schema = vol.Schema(
             {
-                field(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION): str,
+                vol.Required(CONF_REFRESH_SCHEDULE, default=current_schedule): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[*REFRESH_SCHEDULES, "custom"],
+                        translation_key="refresh_schedule",
+                    )
+                ),
                 vol.Required(
                     CONF_PRICE_STALE_HOURS,
                     default=str(current.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS)),
@@ -782,12 +832,18 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                 ),
                 field(CONF_TRACKED_FUELS, []): SelectSelector(
                     SelectSelectorConfig(
-                        options=list(MARKET_SUMMARY_FUELS.values()),
+                        options=_fuel_options(tracked_fuels, stations),
                         multiple=True,
                         custom_value=True,
                     )
                 ),
-                field(CONF_TRACKED_SERVICE_MODES, []): SelectSelector(
+                vol.Required(
+                    CONF_TRACKED_SERVICE_MODES,
+                    default=[
+                        normalize_service_mode(mode)
+                        for mode in current.get(CONF_TRACKED_SERVICE_MODES, [])
+                    ],
+                ): SelectSelector(
                     SelectSelectorConfig(
                         options=[ServiceMode.SELF.value, ServiceMode.SERVED.value],
                         multiple=True,
@@ -820,6 +876,33 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
             step_id="init",
             errors=errors,
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            description_placeholders={"next_run": _next_run(current_cron)},
+        )
+
+    async def async_step_custom_cron(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Validate a custom schedule before saving the hub options."""
+        current_cron = self.config_entry.options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            cron = user_input[CONF_CRON_EXPRESSION].strip()
+            if validate_cron_expression(cron):
+                return self._save_schedule(cron)
+            errors[CONF_CRON_EXPRESSION] = "invalid_cron_expression"
+        return self.async_show_form(
+            step_id="custom_cron",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required(CONF_CRON_EXPRESSION, default=current_cron): str}),
+                user_input,
+            ),
+            errors=errors,
+            description_placeholders={"next_run": _next_run(current_cron)},
+        )
+
+    def _save_schedule(self, cron: str) -> ConfigFlowResult:
+        return self.async_create_entry(
+            title="", data={**self._hub_options, CONF_CRON_EXPRESSION: cron}
         )
 
 
@@ -954,7 +1037,7 @@ class StationSubentryFlow(
             step_id="station_settings",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
             errors=errors,
-            description_placeholders={"next_run": self._next_run(current_cron)},
+            description_placeholders={"next_run": _next_run(current_cron)},
         )
 
     async def async_step_custom_cron(
@@ -977,7 +1060,7 @@ class StationSubentryFlow(
                 user_input,
             ),
             errors=errors,
-            description_placeholders={"next_run": self._next_run(current_cron)},
+            description_placeholders={"next_run": _next_run(current_cron)},
         )
 
     def _save_schedule(self, cron: str) -> SubentryFlowResult:
@@ -1005,23 +1088,4 @@ class StationSubentryFlow(
         subentry = self._get_reconfigure_subentry()
         runtime = getattr(self._get_entry(), "runtime_data", None)
         station = runtime.stations.get(subentry.subentry_id) if runtime is not None else None
-        fuels = (station.coordinator.data or {}).get("fuels", {}) if station is not None else {}
-        options = {
-            fuel.casefold(): fuel
-            for fuel in (
-                "Benzina",
-                "Gasolio",
-                "GPL",
-                "Metano",
-                *(fuel_display_name(key.rsplit("_", 1)[0]) for key in fuels),
-            )
-        }
-        saved_names = {fuel.casefold() for fuel in tracked_fuels}
-        return [*tracked_fuels, *(fuel for key, fuel in options.items() if key not in saved_names)]
-
-    def _next_run(self, cron: str) -> str:
-        """Format the active schedule's next refresh in Home Assistant's timezone."""
-        try:
-            return self._format_datetime(get_next_run_time(cron))
-        except ImportError, CronSimError, StopIteration:
-            return "—"
+        return _fuel_options(tracked_fuels, (station,) if station is not None else ())

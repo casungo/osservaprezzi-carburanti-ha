@@ -659,9 +659,9 @@
     "step": {
       "init": {
         "title": "Hub settings",
-        "description": "Station defaults apply wherever a station has no setting of its own.",
+        "description": "Station defaults apply wherever a station has no setting of its own. Next refresh with the current schedule: {next_run}.",
         "data": {
-          "cron_expression": "Cron expression",
+          "refresh_schedule": "Refresh schedule",
           "price_stale_hours": "Mark prices stale after",
           "tracked_fuels": "Tracked fuels",
           "tracked_service_modes": "Tracked service modes",
@@ -671,15 +671,23 @@
           "market_summary_exclude_stale": "Exclude stale prices from Market Summary"
         },
         "data_description": {
-          "cron_expression": "Default refresh schedule for stations. Example: 30 8 * * * (daily at 08:30).",
           "tracked_fuels": "Leave empty to track all fuels.",
           "tracked_service_modes": "Leave empty to track both service modes.",
           "market_summary_fuels": "Leave empty to automatically add standard fuels found at configured stations."
         }
+      },
+      "custom_cron": {
+        "title": "Custom schedule",
+        "description": "Next refresh with the current schedule: {next_run}.",
+        "data": {
+          "cron_expression": "Cron expression"
+        }
       }
     },
     "error": {
-      "invalid_cron_expression": "The cron expression is invalid. Example: 30 7 * * * (daily at 07:30)."
+      "invalid_cron_expression": "The cron expression is invalid. Example: 30 7 * * * (daily at 07:30).",
+      "invalid_stale_hours": "Choose one of the supported price freshness thresholds.",
+      "invalid_schedule": "Choose one of the available schedules."
     }
   }
 }

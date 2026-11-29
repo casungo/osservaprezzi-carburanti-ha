@@ -323,6 +323,8 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         payload["fuels"][0]["insertDate"] = (dt_util.utcnow() - timedelta(hours=12)).isoformat()
         payload["fuels"].append({**payload["fuels"][0], "isSelf": False, "price": 1.9})
         payload["fuels"].append({**payload["fuels"][-1], "name": "GPL", "fuelId": 4, "price": 0.8})
+        extra_fuel = "HVO" if station_id == "123" else "Blue Diesel"
+        payload["fuels"].append({**payload["fuels"][0], "name": extra_fuel, "fuelId": 99})
         return payload
 
     monkeypatch.setattr(
@@ -372,17 +374,27 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     previous_runtime = entry.runtime_data
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
+    assert result["description_placeholders"]["next_run"] != "—"
+    selectors = {key.schema: selector for key, selector in result["data_schema"].schema.items()}
+    assert selectors["refresh_schedule"].config["options"] == [
+        "daily",
+        "twice_daily",
+        "every_six_hours",
+        "weekdays",
+        "custom",
+    ]
+    assert set(selectors["tracked_fuels"].config["options"]) == {
+        "Benzina",
+        "Gasolio",
+        "GPL",
+        "Metano",
+        "HVO",
+        "Blue Diesel",
+    }
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
-            "cron_expression": "invalid",
-        },
-    )
-    assert result["errors"] == {"cron_expression": "invalid_cron_expression"}
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "cron_expression": "0 6 * * *",
+            "refresh_schedule": "every_six_hours",
             "price_stale_hours": "48",
             "tracked_service_modes": ["served"],
             "tracked_fuels": ["Benzina"],
@@ -396,7 +408,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     inherited, overridden = entry.runtime_data.stations.values()
     assert {**entry.options, **inherited.coordinator.subentry.data}[
         "cron_expression"
-    ] == "0 6 * * *"
+    ] == "0 */6 * * *"
     assert {**entry.options, **overridden.coordinator.subentry.data}[
         "cron_expression"
     ] == "0 7 * * *"
@@ -415,8 +427,18 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
+            "refresh_schedule": "custom",
             "market_summary_exclude_stale": False,
         },
+    )
+    assert result["step_id"] == "custom_cron"
+    assert result["description_placeholders"]["next_run"] != "—"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"cron_expression": "invalid"}
+    )
+    assert result["errors"] == {"cron_expression": "invalid_cron_expression"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"cron_expression": "0 */6 * * *"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()

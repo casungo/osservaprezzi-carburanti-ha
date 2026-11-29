@@ -1304,7 +1304,7 @@ def test_station_fuel_options(monkeypatch, data):
     expected = ["benzina", "Premium", "Gasolio", "GPL", "Metano"]
     if data:
         expected.append("HVO")
-    assert flow._fuel_options(["benzina", "Premium"]) == expected
+    assert flow._fuel_options(["benzina", "Premium", "BENZINA"]) == expected
     entry.runtime_data.stations.clear()
     assert flow._fuel_options([]) == ["Benzina", "Gasolio", "GPL", "Metano"]
 
@@ -1363,36 +1363,106 @@ def test_station_settings_reject_invalid_values(monkeypatch, stale):
     assert result["description_placeholders"] == {"next_run": "—"}
 
 
-def test_hub_options_reject_invalid_cron_and_store_valid_values(monkeypatch):
+def test_hub_options_custom_schedule_preserves_settings(monkeypatch):
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.config_flow.validate_cron_expression",
         lambda value: value == "0 6 * * 1-5",
     )
+    next_run = MagicMock(return_value=datetime(2026, 10, 19, 8, 30, tzinfo=UTC))
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.config_flow.get_next_run_time", next_run
+    )
     flow = OsservaprezziCarburantiConfigFlow.async_get_options_flow(None)
-    flow.config_entry = MagicMock(options={"legacy": "preserved"})
+    flow.config_entry = MagicMock(options={"legacy": "preserved"}, runtime_data=None)
 
     form = asyncio.run(flow.async_step_init())
     assert form["step_id"] == "init"
-    defaults = {
-        "cron_expression": "30 8 * * *",
-        "price_stale_hours": "24",
-        "tracked_fuels": [],
-        "tracked_service_modes": [],
-        "market_summary_enabled": True,
-        "market_summary_fuels": [],
-        "market_summary_service_mode": "any",
-        "market_summary_exclude_stale": True,
+    assert form["description_placeholders"] == {"next_run": "2026-10-19 08:30 UTC"}
+    settings = {
+        CONF_PRICE_STALE_HOURS: "48",
+        CONF_TRACKED_FUELS: ["HVO"],
+        CONF_TRACKED_SERVICE_MODES: ["servito", "SELF"],
+        "market_summary_enabled": False,
+        "market_summary_fuels": ["Metano"],
+        "market_summary_service_mode": "served",
+        "market_summary_exclude_stale": False,
     }
-    invalid = asyncio.run(flow.async_step_init({**defaults, CONF_CRON_EXPRESSION: "noon"}))
+    custom_form = asyncio.run(flow.async_step_init({**settings, CONF_REFRESH_SCHEDULE: "custom"}))
+    assert custom_form["step_id"] == "custom_cron"
+    assert custom_form["description_placeholders"] == form["description_placeholders"]
+    invalid = asyncio.run(flow.async_step_custom_cron({CONF_CRON_EXPRESSION: "noon"}))
     assert invalid["errors"] == {CONF_CRON_EXPRESSION: "invalid_cron_expression"}
-    valid = asyncio.run(
-        flow.async_step_init(
-            {**defaults, CONF_CRON_EXPRESSION: " 0 6 * * 1-5 ", CONF_PRICE_STALE_HOURS: "48"}
-        )
-    )
+    assert invalid["description_placeholders"] == form["description_placeholders"]
+    valid = asyncio.run(flow.async_step_custom_cron({CONF_CRON_EXPRESSION: " 0 6 * * 1-5 "}))
     assert valid["data"] == {
-        **defaults,
+        **settings,
         "legacy": "preserved",
         CONF_CRON_EXPRESSION: "0 6 * * 1-5",
         CONF_PRICE_STALE_HOURS: 48,
+        CONF_TRACKED_SERVICE_MODES: ["served", "self"],
+    }
+    assert [call.args for call in next_run.call_args_list] == [("30 8 * * *",)] * 3
+
+
+@pytest.mark.parametrize(
+    ("schedule", "stale", "errors"),
+    [
+        ("invalid", "24", {CONF_REFRESH_SCHEDULE: "invalid_schedule"}),
+        ("daily", "invalid", {CONF_PRICE_STALE_HOURS: "invalid_stale_hours"}),
+        ("custom", "5", {CONF_PRICE_STALE_HOURS: "invalid_stale_hours"}),
+    ],
+)
+def test_hub_options_reject_invalid_settings(schedule, stale, errors):
+    flow = OsservaprezziCarburantiConfigFlow.async_get_options_flow(None)
+    flow.config_entry = MagicMock(options={CONF_CRON_EXPRESSION: "0 6 * * *"}, runtime_data=None)
+    form = asyncio.run(
+        flow.async_step_init({CONF_REFRESH_SCHEDULE: schedule, CONF_PRICE_STALE_HOURS: stale})
+    )
+    assert form["step_id"] == "init"
+    assert form["errors"] == errors
+
+
+def test_hub_options_offer_reported_and_saved_fuels(monkeypatch):
+    flow = OsservaprezziCarburantiConfigFlow.async_get_options_flow(None)
+    stations = {
+        "one": MagicMock(coordinator=MagicMock(data={"fuels": {"hvo_self": {}}})),
+        "two": MagicMock(
+            coordinator=MagicMock(data={"fuels": {"hvo_servito": {}, "diesel+_self": {}}})
+        ),
+    }
+    flow.config_entry = MagicMock(
+        options={CONF_TRACKED_FUELS: ["hvo", "Premium", "premium"]},
+        runtime_data=MagicMock(stations=stations),
+    )
+    selector_config = MagicMock(side_effect=lambda **kwargs: kwargs)
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.config_flow.SelectSelectorConfig",
+        selector_config,
+    )
+
+    asyncio.run(flow.async_step_init())
+
+    assert selector_config.call_args_list[2].kwargs["options"] == [
+        "hvo",
+        "Premium",
+        "Benzina",
+        "Gasolio",
+        "GPL",
+        "Metano",
+        "Diesel+",
+    ]
+
+
+def test_hub_options_save_preset():
+    flow = OsservaprezziCarburantiConfigFlow.async_get_options_flow(None)
+    flow.config_entry = MagicMock(options={})
+    result = asyncio.run(
+        flow.async_step_init(
+            {CONF_REFRESH_SCHEDULE: "every_six_hours", CONF_PRICE_STALE_HOURS: "24"}
+        )
+    )
+    assert result["data"] == {
+        CONF_CRON_EXPRESSION: "0 */6 * * *",
+        CONF_PRICE_STALE_HOURS: 24,
+        CONF_TRACKED_SERVICE_MODES: [],
     }

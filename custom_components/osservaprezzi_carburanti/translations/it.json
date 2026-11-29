@@ -659,9 +659,9 @@
     "step": {
       "init": {
         "title": "Impostazioni dell’hub",
-        "description": "Le impostazioni predefinite si applicano alle stazioni che non hanno valori propri.",
+        "description": "Le impostazioni predefinite si applicano alle stazioni che non hanno valori propri. Prossimo aggiornamento previsto con la pianificazione attiva: {next_run}.",
         "data": {
-          "cron_expression": "Espressione cron",
+          "refresh_schedule": "Pianificazione degli aggiornamenti",
           "price_stale_hours": "Considera obsoleti i prezzi dopo",
           "tracked_fuels": "Carburanti monitorati",
           "tracked_service_modes": "Modalità di servizio monitorate",
@@ -671,15 +671,23 @@
           "market_summary_exclude_stale": "Escludi i prezzi obsoleti dal riepilogo di mercato"
         },
         "data_description": {
-          "cron_expression": "Orari di aggiornamento predefiniti per le stazioni. Esempio: 30 8 * * * (ogni giorno alle 08:30).",
           "tracked_fuels": "Lascia vuoto per monitorare tutti i carburanti.",
           "tracked_service_modes": "Lascia vuoto per monitorare entrambe le modalità di servizio.",
           "market_summary_fuels": "Lascia vuoto per aggiungere automaticamente i carburanti standard presenti nelle stazioni configurate."
         }
+      },
+      "custom_cron": {
+        "title": "Pianificazione personalizzata",
+        "description": "Prossimo aggiornamento previsto con la pianificazione attiva: {next_run}.",
+        "data": {
+          "cron_expression": "Espressione cron"
+        }
       }
     },
     "error": {
-      "invalid_cron_expression": "L'espressione cron non è valida. Esempio: 30 7 * * * (ogni giorno alle 07:30)."
+      "invalid_cron_expression": "L'espressione cron non è valida. Esempio: 30 7 * * * (ogni giorno alle 07:30).",
+      "invalid_stale_hours": "Scegli una delle soglie di freschezza supportate.",
+      "invalid_schedule": "Scegli una pianificazione disponibile."
     }
   }
 }

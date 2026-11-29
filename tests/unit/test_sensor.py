@@ -285,19 +285,26 @@ class TestEntitySetupRegression:
         coordinator.data = {"fuels": {}, "station_info": {}}
         assert entity.extra_state_attributes == {}
 
-    def test_price_sensor_preserves_fuel_acronyms_in_cached_label(self):
+    @pytest.mark.parametrize(
+        ("fuel_suffix", "translation_key"),
+        [("self", "fuel_price_self"), ("servito", "fuel_price_served")],
+    )
+    def test_price_sensor_preserves_fuel_acronyms_in_translation(
+        self, fuel_suffix, translation_key
+    ):
         coordinator = SimpleNamespace(
             data={
-                "fuels": {"GPL_E5_self": {"price": 0.9}},
+                "fuels": {f"GPL_E5_{fuel_suffix}": {"price": 0.9}},
                 "station_info": {},
             },
             hass=SimpleNamespace(),
         )
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
 
-        entity = OsservaprezziStationSensor(coordinator, entry, "GPL_E5_self")
+        entity = OsservaprezziStationSensor(coordinator, entry, f"GPL_E5_{fuel_suffix}")
 
-        assert entity._attr_name == "GPL E5 Self"
+        assert entity._attr_translation_key == translation_key
+        assert entity._attr_translation_placeholders == {"fuel": "GPL E5"}
         assert entity.extra_state_attributes["fuel_type_name"] == "GPL E5"
 
     def test_info_and_location_sensor_properties(self):

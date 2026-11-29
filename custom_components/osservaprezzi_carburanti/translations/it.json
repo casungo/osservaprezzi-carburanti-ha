@@ -136,6 +136,12 @@
       "monitored_stations": {
         "name": "Impianti monitorati"
       },
+      "fuel_price_self": {
+        "name": "{fuel} Self"
+      },
+      "fuel_price_served": {
+        "name": "{fuel} Servito"
+      },
       "location": {
         "name": "Posizione"
       },
@@ -197,6 +203,17 @@
         "state": {
           "on": "Aperta",
           "off": "Chiusa"
+        },
+        "state_attributes": {
+          "today_schedule_status": {
+            "name": "Stato orario di oggi",
+            "state": {
+              "closed": "Chiusa",
+              "always_open": "Aperta 24/7",
+              "scheduled": "Orari programmati",
+              "unavailable": "Non disponibile"
+            }
+          }
         }
       },
       "food_beverage": {

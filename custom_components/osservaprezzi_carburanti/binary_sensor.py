@@ -142,6 +142,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
             "self_service_available": None,
             "served_available": None,
             "today_schedule": None,
+            "today_schedule_status": "unavailable",
         }
         if schedule is None:
             return result
@@ -152,14 +153,19 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
             if schedule.get(field) is not None:
                 result[key] = bool(schedule[field])
         if schedule.get("flagChiusura"):
-            result["today_schedule"] = "Closed"
+            result["today_schedule_status"] = "closed"
+        elif schedule.get("flagNonComunicato"):
+            return result
         elif schedule.get("flagH24"):
             result["today_schedule"] = "24/7"
+            result["today_schedule_status"] = "always_open"
         else:
             intervals = schedule_intervals_for_date(schedule, now.date(), now.tzinfo)
-            result["today_schedule"] = (
-                ", ".join(f"{start:%H:%M}-{end:%H:%M}" for start, end in intervals) or None
-            )
+            if intervals:
+                result["today_schedule"] = ", ".join(
+                    f"{start:%H:%M}-{end:%H:%M}" for start, end in intervals
+                )
+                result["today_schedule_status"] = "scheduled"
         return result
 
     @property

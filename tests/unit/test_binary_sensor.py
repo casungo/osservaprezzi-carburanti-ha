@@ -323,6 +323,7 @@ def test_open_closed_extra_state_attributes(monkeypatch):
         "self_service_available": None,
         "served_available": None,
         "today_schedule": None,
+        "today_schedule_status": "unavailable",
     }
 
     coordinator.data["opening_hours"] = [
@@ -331,7 +332,8 @@ def test_open_closed_extra_state_attributes(monkeypatch):
     assert sensor.extra_state_attributes == {
         "self_service_available": True,
         "served_available": False,
-        "today_schedule": "Closed",
+        "today_schedule": None,
+        "today_schedule_status": "closed",
     }
 
     coordinator.data["opening_hours"] = [{"giornoSettimanaId": 1, "flagH24": True}]
@@ -339,6 +341,7 @@ def test_open_closed_extra_state_attributes(monkeypatch):
         "self_service_available": None,
         "served_available": None,
         "today_schedule": "24/7",
+        "today_schedule_status": "always_open",
     }
 
     coordinator.data["opening_hours"] = [
@@ -356,4 +359,14 @@ def test_open_closed_extra_state_attributes(monkeypatch):
         "self_service_available": True,
         "served_available": True,
         "today_schedule": "08:00-12:00, 15:00-19:00",
+        "today_schedule_status": "scheduled",
     }
+
+    for schedule in ({}, {"flagNonComunicato": True, "flagH24": True}):
+        coordinator.data["opening_hours"] = [{"giornoSettimanaId": 1, **schedule}]
+        assert sensor.extra_state_attributes == {
+            "self_service_available": None,
+            "served_available": None,
+            "today_schedule": None,
+            "today_schedule_status": "unavailable",
+        }

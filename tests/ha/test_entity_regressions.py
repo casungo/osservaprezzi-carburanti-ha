@@ -6,6 +6,7 @@ import json
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from homeassistant.components.recorder.db_schema import StateAttributes
@@ -14,6 +15,7 @@ from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, is_callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.translation import async_translate_state_attr
 from homeassistant.util import dt as dt_util
 
 from custom_components.osservaprezzi_carburanti.const import (
@@ -26,14 +28,21 @@ from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationMan
 from tests.ha.test_init import STATION_ID, _station_payload
 
 
+@pytest.mark.parametrize(
+    ("language", "served_name", "always_open_name"),
+    [("en", "Served", "Open 24/7"), ("it", "Servito", "Aperta 24/7")],
+)
 async def test_entities_keep_translation_keys_and_device_configuration_url(
-    hass, monkeypatch
+    hass, monkeypatch, language, served_name, always_open_name
 ) -> None:
     """Expose localized names without changing stable entity or device identity."""
+    hass.config.language = language
     await hass.config.async_set_time_zone("Europe/Rome")
+    payload = _station_payload()
+    payload["fuels"].append({**payload["fuels"][0], "isSelf": False})
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
-        AsyncMock(return_value=_station_payload()),
+        AsyncMock(return_value=payload),
     )
     monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(
@@ -56,6 +65,13 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
     service = entity_registry.async_get_or_create(
         "binary_sensor", DOMAIN, f"{STATION_ID}_service_1", config_entry=entry
     )
+    existing_self_price = entity_registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{STATION_ID}_Benzina_self",
+        config_entry=entry,
+        suggested_object_id="station_benzina_self",
+    )
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
@@ -72,13 +88,51 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
         assert entity_id is not None
         assert entity_registry.async_get(entity_id).translation_key == translation_key
 
+    for fuel_suffix, translation_key, expected_name, expected_id in (
+        ("self", "fuel_price_self", "Self", existing_self_price.entity_id),
+        (
+            "servito",
+            "fuel_price_served",
+            served_name,
+            f"sensor.union_borghesano_lucchese_benzina_{served_name.lower()}",
+        ),
+    ):
+        entity_id = entity_registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{STATION_ID}_Benzina_{fuel_suffix}"
+        )
+        assert entity_id == expected_id
+        registered = entity_registry.async_get(entity_id)
+        assert registered.translation_key == translation_key
+        assert registered.original_name == f"Benzina {expected_name}"
+        assert hass.states.get(entity_id).name == f"{payload['name']} Benzina {expected_name}"
+
+    open_id = entity_registry.async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{STATION_ID}_open_closed"
+    )
+    open_state = hass.states.get(open_id)
+    assert open_state.attributes["today_schedule"] == "24/7"
+    status = open_state.attributes["today_schedule_status"]
+    assert status == "always_open"
+    assert (
+        async_translate_state_attr(
+            hass,
+            status,
+            "binary_sensor",
+            DOMAIN,
+            "station_open_closed",
+            None,
+            "today_schedule_status",
+        )
+        == always_open_name
+    )
+
     service_state = hass.states.get(service.entity_id)
     assert service_state.state == "on"
     assert {"service_id", "service_name", "service_icon"}.isdisjoint(service_state.attributes)
 
     for platform, suffix, visible_attributes, recorded_attributes in (
         ("sensor", "location", {"latitude", "longitude"}, set()),
-        ("binary_sensor", "open_closed", {"today_schedule"}, set()),
+        ("binary_sensor", "open_closed", {"today_schedule", "today_schedule_status"}, set()),
         (
             "sensor",
             "Benzina_self",
@@ -136,6 +190,9 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
             ],
         }
     )
+    attributes = hass.states.get(open_id).attributes
+    assert attributes["today_schedule"] == "08:00-20:00"
+    assert attributes["today_schedule_status"] == "scheduled"
     assert next_entity._time_listener is not None
     _, transition_time = next_entity._next_change
     assert transition_time is not None

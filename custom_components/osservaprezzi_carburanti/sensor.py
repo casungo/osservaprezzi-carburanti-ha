@@ -514,7 +514,10 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         self._fuel_display_name = fuel_display_name(self._fuel_name)
         self._attr_native_unit_of_measurement = fuel_unit(self._fuel_name)
         self._is_self_service = self._service_type == ServiceMode.SELF
-        self._attr_name = f"{self._fuel_display_name} {self._service_type.title()}"
+        self._attr_translation_key = (
+            "fuel_price_self" if self._is_self_service else "fuel_price_served"
+        )
+        self._attr_translation_placeholders = {"fuel": self._fuel_display_name}
         self._attr_unique_id = f"{self._station_id}_{fuel_key}"
         self._attr_icon = _get_fuel_icon(self._fuel_name)
         self._attr_suggested_display_precision = 3

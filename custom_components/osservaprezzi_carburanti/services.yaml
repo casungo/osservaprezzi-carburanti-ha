@@ -8,8 +8,6 @@ compare_stations:
   name: Compare station prices
   description: Compares fuel prices across the selected stations. If no target is set, compares all loaded stations.
   target:
-    device:
-      integration: osservaprezzi_carburanti
     entity:
       integration: osservaprezzi_carburanti
   fields:
@@ -81,8 +79,6 @@ refresh_prices:
   name: Refresh fuel prices
   description: Refreshes prices for stations selected by target or station ID. If neither is set, refreshes all active stations.
   target:
-    device:
-      integration: osservaprezzi_carburanti
     entity:
       integration: osservaprezzi_carburanti
   fields:

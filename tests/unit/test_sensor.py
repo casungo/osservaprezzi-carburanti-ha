@@ -1183,8 +1183,10 @@ def test_setup_filters_fuel_sensors(options, expected):
     entry = SimpleNamespace(
         entry_id="entry_1",
         data={CONF_STATION_ID: "12345", **options},
+        options=options,
         async_on_unload=lambda unsubscribe: None,
     )
+    coordinator.config_entry = entry
     coordinator.subentry = entry
     coordinator.station_id = entry.data[CONF_STATION_ID]
     entry.runtime_data = OsservaprezziRuntimeData(

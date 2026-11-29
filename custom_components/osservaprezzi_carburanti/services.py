@@ -171,8 +171,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                     station_ids.update(
                         identifier
                         for domain, identifier in device.identifiers
-                        if domain == DOMAIN
-                        and identifier not in {HUB_UNIQUE_ID, "market_summary"}
+                        if domain == DOMAIN and identifier not in {HUB_UNIQUE_ID, "market_summary"}
                     )
             entities = er.async_get(hass)
             for entity_id in selected.referenced | selected.indirectly_referenced:
@@ -296,7 +295,11 @@ def async_register_services(hass: HomeAssistant) -> None:
                 continue
             station_info = coordinator.data.get("station_info", {})
             station_name = station_display_name(station_info, subentry_id)
-            configured_stale_hours = coordinator.subentry.data.get(
+            station_options = {
+                **getattr(getattr(coordinator, "config_entry", None), "options", {}),
+                **coordinator.subentry.data,
+            }
+            configured_stale_hours = station_options.get(
                 CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS
             )
             fuels: dict[str, Any] = {}

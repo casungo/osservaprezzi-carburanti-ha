@@ -44,13 +44,14 @@ async def async_get_config_entry_diagnostics(
         fuels = data.get("fuels", {})
         services = data.get("services", [])
         opening_hours = data.get("opening_hours", [])
+        station_options = {**entry.options, **subentry.data}
         try:
             next_refresh = get_next_run_time(
-                subentry.data.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
+                station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
             ).isoformat()
         except ImportError, TypeError, ValueError:
             next_refresh = None
-        stale_hours = int(subentry.data.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
+        stale_hours = int(station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
         stale_count = (
             sum(
                 price_metadata(

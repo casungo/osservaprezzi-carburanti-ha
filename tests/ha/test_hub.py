@@ -268,8 +268,12 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     await hass.async_block_till_done()
     assert entry.runtime_data is not previous_runtime
     inherited, overridden = entry.runtime_data.stations.values()
-    assert inherited.coordinator.config_entry.options["cron_expression"] == "0 6 * * *"
-    assert overridden.coordinator.config_entry.options["cron_expression"] == "0 7 * * *"
+    assert {**entry.options, **inherited.coordinator.subentry.data}[
+        "cron_expression"
+    ] == "0 6 * * *"
+    assert {**entry.options, **overridden.coordinator.subentry.data}[
+        "cron_expression"
+    ] == "0 7 * * *"
     registry = er.async_get(hass)
 
     def state(unique_id):

@@ -220,5 +220,10 @@ async def test_price_units_in_entities_comparison_and_events(hass, monkeypatch) 
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert {event.data["fuel_key"]: event.data["unit"] for event in events} == expected_units
+    assert {event.data["subentry_id"] for event in events} == {coordinator.subentry.subentry_id}
+    assert {event.data["service_mode"] for event in events} == {"self"}
+    assert {event.data["delta"] for event in events} == {
+        round(1.6 - payload["fuels"][0]["price"], 3)
+    }
 
     assert await hass.config_entries.async_unload(entry.entry_id)

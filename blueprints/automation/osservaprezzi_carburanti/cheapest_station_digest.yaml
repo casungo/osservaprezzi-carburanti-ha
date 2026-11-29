@@ -2,6 +2,8 @@ blueprint:
   name: Cheapest station digest
   description: Send a scheduled digest of the cheapest configured fuel stations.
   domain: automation
+  homeassistant:
+    min_version: 2026.3.0
   input:
     notify_action:
       name: Notification action
@@ -50,31 +52,56 @@ blueprint:
           max: 1000
           step: 1
           mode: box
-trigger:
-  - platform: time
+    top_n:
+      name: Maximum results
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 50
+          step: 1
+          mode: box
+    sort_by:
+      name: Sort by
+      default: price
+      selector:
+        select:
+          options: [price, distance]
+    zone:
+      name: Zone for distance calculation (optional)
+      default: ''
+      selector:
+        entity:
+          domain: zone
+triggers:
+  - trigger: time
     at: !input time
-condition:
+conditions:
   - condition: time
     weekday: !input weekdays
-action:
+actions:
   - variables:
       fuel_type: !input fuel_type
       service_mode: !input service_mode
       only_open: !input only_open
       exclude_stale: !input exclude_stale
       liters: !input liters
+      top_n: !input top_n
+      sort_by: !input sort_by
+      zone: !input zone
   - action: osservaprezzi_carburanti.compare_stations
-    data:
-      fuel_type: '{{ fuel_type }}'
-      service_mode: '{{ service_mode }}'
-      only_open: '{{ only_open }}'
-      exclude_stale: '{{ exclude_stale }}'
-      liters: '{{ liters }}'
+    data: >-
+      {{ dict(fuel_type=fuel_type, service_mode=service_mode, only_open=only_open,
+              exclude_stale=exclude_stale, liters=liters | float(0), sort_by=sort_by,
+              **({'zone': zone} if zone else {})) }}
     response_variable: response
   - variables:
       message: >-
-        {% for station in response.ranking %}
-        {{ loop.index }}. {{ station.station_name }}: {{ station.price }} {{ station.unit | default('€/L') }}
+        {% for station in response.ranking[:top_n | int(5)] %}
+        {{ loop.index }}. {{ station.station_name }} ({{ station.service_mode | title }}): {{ station.price }} {{ station.unit | default('€/L') }}
+        {%- if liters | float(0) > 0 %}
+        (estimated total €{{ '%.2f' | format(station.estimated_total_eur) }}, savings €{{ '%.2f' | format(station.savings_eur) }})
+        {%- endif %}
         {% else %}
         No matching station prices.
         {% endfor %}

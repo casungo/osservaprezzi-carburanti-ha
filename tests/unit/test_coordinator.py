@@ -20,7 +20,11 @@ from homeassistant.config_entries import ConfigSubentry
 
 from custom_components.osservaprezzi_carburanti import coordinator as coordinator_module
 from custom_components.osservaprezzi_carburanti.api import InvalidStationPayloadError
-from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID
+from custom_components.osservaprezzi_carburanti.const import (
+    CONF_STATION_ID,
+    CONF_TRACKED_FUELS,
+    CONF_TRACKED_SERVICE_MODES,
+)
 from custom_components.osservaprezzi_carburanti.coordinator import (
     CarburantiDataUpdateCoordinator,
 )
@@ -30,7 +34,8 @@ def _make_coordinator() -> CarburantiDataUpdateCoordinator:
     """Create a coordinator instance without invoking Home Assistant base classes."""
     coordinator = object.__new__(CarburantiDataUpdateCoordinator)
     coordinator.hass = MagicMock()
-    coordinator.subentry = MagicMock(data={CONF_STATION_ID: "123"})
+    coordinator.config_entry = MagicMock(options={})
+    coordinator.subentry = MagicMock(data={CONF_STATION_ID: "123"}, subentry_id="station-123")
     coordinator.station_id = "123"
     coordinator.csv_manager = MagicMock()
     coordinator.data = None
@@ -256,18 +261,20 @@ class TestStationProcessing:
         update(1.7)
         update(1.7)
         bus.async_fire.assert_not_called()
-        update(1.8)
+        update(1.8004)
         bus.async_fire.assert_called_once_with(
             coordinator_module.EVENT_PRICE_CHANGED,
             {
                 "station_id": "123",
+                "subentry_id": "station-123",
                 "station_name": "Station",
                 "fuel": "Benzina",
                 "fuel_key": "Benzina_self",
                 "unit": "€/L",
                 "is_self": True,
+                "service_mode": "self",
                 "old_price": 1.7,
-                "new_price": 1.8,
+                "new_price": 1.8004,
                 "delta": 0.1,
                 "direction": "up",
             },
@@ -276,6 +283,36 @@ class TestStationProcessing:
         update(1.6)
         assert bus.async_fire.call_args.args[1]["direction"] == "down"
         assert bus.async_fire.call_args.args[1]["delta"] == -0.2
+
+    def test_price_changed_event_respects_station_tracking(self) -> None:
+        coordinator = _make_coordinator()
+        coordinator.config_entry.options = {
+            CONF_TRACKED_FUELS: ["Gasolio"],
+            CONF_TRACKED_SERVICE_MODES: ["SERVITO"],
+        }
+        coordinator.subentry.data = {
+            CONF_STATION_ID: "123",
+            CONF_TRACKED_FUELS: ["Benzina Speciale", "Metano"],
+        }
+        fuels = [
+            {"name": "Benzina_Speciale", "isSelf": False, "price": 1.7},
+            {"name": "Benzina_Speciale", "isSelf": True, "price": 1.7},
+            {"name": "Gasolio", "isSelf": False, "price": 1.7},
+            {"name": "Metano", "isSelf": False, "price": 1.7},
+        ]
+        coordinator.data = coordinator._process_station_data({"id": 123, "fuels": fuels})
+        for fuel in fuels:
+            fuel["price"] = 1.6
+
+        result = coordinator._process_station_data({"id": 123, "fuels": fuels})
+
+        events = [call.args[1] for call in coordinator.hass.bus.async_fire.call_args_list]
+        assert [(event["fuel"], event["service_mode"]) for event in events] == [
+            ("Benzina_Speciale", "served"),
+            ("Metano", "served"),
+        ]
+        assert result["fuels"]["Gasolio_servito"]["previous_price"] == 1.7
+        assert result["fuels"]["Benzina_Speciale_self"]["previous_price"] == 1.7
 
     def test_process_station_data_enriches_station_and_fuels(self) -> None:
         coordinator = _make_coordinator()

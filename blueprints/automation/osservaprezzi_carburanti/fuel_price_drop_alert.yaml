@@ -2,9 +2,12 @@ blueprint:
   name: Fuel price drop alert
   description: Notify when a fuel price drops below a target or by a minimum amount.
   domain: automation
+  homeassistant:
+    min_version: 2026.3.0
   input:
     notify_action:
       name: Notification action
+      description: Use {{ message }} as the notification message.
       selector:
         action: {}
     target_price:
@@ -29,6 +32,13 @@ blueprint:
       name: Fuel name (empty for all)
       default: ''
       selector:
+        select:
+          custom_value: true
+          options: [Benzina, Gasolio, GPL, Metano]
+    station_id:
+      name: Station ID (empty for all)
+      default: ''
+      selector:
         text: {}
     service_mode:
       name: Service mode
@@ -40,23 +50,25 @@ variables:
   target_price: !input target_price
   minimum_drop: !input minimum_drop
   fuel: !input fuel
+  station_id: !input station_id
   service_mode: !input service_mode
-trigger:
-  - platform: event
+triggers:
+  - trigger: event
     event_type: osservaprezzi_carburanti_price_changed
-condition:
+conditions:
   - condition: template
     value_template: >-
+      {% set event_service_mode = trigger.event.data.service_mode | default('self' if trigger.event.data.is_self else 'served') %}
       {{ trigger.event.data.direction == 'down'
          and (fuel | trim == '' or trigger.event.data.fuel | lower == fuel | trim | lower)
-         and (service_mode == 'any' or (trigger.event.data.is_self and service_mode == 'self')
-              or (not trigger.event.data.is_self and service_mode == 'served'))
+         and (station_id | trim == '' or trigger.event.data.station_id | string == station_id | trim)
+         and (service_mode == 'any' or service_mode == event_service_mode)
          and ((target_price | float(0) > 0 and trigger.event.data.new_price | float(0) < target_price | float(0))
               or trigger.event.data.delta | float(0) <= -(minimum_drop | float(0))) }}
-action:
+actions:
   - variables:
       message: >-
-        {{ trigger.event.data.station_name }}: {{ trigger.event.data.fuel }}
+        {{ trigger.event.data.station_name }}: {{ trigger.event.data.fuel }} ({{ trigger.event.data.service_mode | default('self' if trigger.event.data.is_self else 'served') | title }})
         {{ trigger.event.data.old_price }} → {{ trigger.event.data.new_price }} {{ trigger.event.data.unit | default('€/L') }}
         ({{ trigger.event.data.delta }} {{ trigger.event.data.unit | default('€/L') }}).
   - choose: []

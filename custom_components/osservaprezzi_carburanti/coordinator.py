@@ -19,13 +19,15 @@ from homeassistant.util import dt as dt_util
 from .api import fetch_station_data
 from .const import (
     CONF_STATION_ID,
+    CONF_TRACKED_FUELS,
+    CONF_TRACKED_SERVICE_MODES,
     DOMAIN,
     EVENT_PRICE_CHANGED,
     PriceDirection,
     ServiceMode,
 )
 from .csv_manager import CSVStationManager
-from .data_helpers import fuel_unit, parse_coordinate
+from .data_helpers import fuel_display_name, fuel_unit, normalize_service_mode, parse_coordinate
 from .models import ProcessedFuel, ProcessedPayload, ProcessedStationInfo, StationPayload
 from .price_metadata import _finite_price
 from .runtime import OsservaprezziConfigEntry
@@ -360,10 +362,18 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             },
         )
 
+        station_options = {**self.config_entry.options, **self.subentry.data}
+        tracked_fuels = {fuel.lower() for fuel in station_options.get(CONF_TRACKED_FUELS, [])}
+        tracked_service_modes = {
+            normalize_service_mode(mode)
+            for mode in station_options.get(CONF_TRACKED_SERVICE_MODES, [])
+        }
+
         for fuel in data.get("fuels", []):
             fuel_name = fuel.get("name", "Unknown")
             # Preserve the "servito" suffix in stored fuel keys and entity IDs.
             service_type = ServiceMode.SELF if fuel.get("isSelf") else "servito"
+            service_mode = normalize_service_mode(service_type)
             fuel_key = f"{fuel_name}_{service_type}"
             new_price = fuel.get("price")
             existing_fuel = (self.data or {}).get("fuels", {}).get(fuel_key)
@@ -374,19 +384,31 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                 previous_price = existing_fuel.get("price") if existing_fuel else None
                 price_changed_at = now_iso if previous_price is not None else None
                 bus = getattr(self.hass, "bus", None)
-                if previous_price is not None and new_price is not None and bus is not None:
+                if (
+                    previous_price is not None
+                    and new_price is not None
+                    and bus is not None
+                    and (not tracked_service_modes or service_mode in tracked_service_modes)
+                    and (
+                        not tracked_fuels
+                        or fuel_name.lower() in tracked_fuels
+                        or fuel_display_name(fuel_name).lower() in tracked_fuels
+                    )
+                ):
                     bus.async_fire(
                         EVENT_PRICE_CHANGED,
                         {
                             "station_id": str(station_id),
+                            "subentry_id": self.subentry.subentry_id,
                             "station_name": data.get("name") or data.get("nomeImpianto"),
                             "fuel": fuel_name,
                             "unit": fuel_unit(fuel_name),
                             "fuel_key": fuel_key,
                             "is_self": bool(fuel.get("isSelf")),
+                            "service_mode": service_mode,
                             "old_price": previous_price,
                             "new_price": new_price,
-                            "delta": round(new_price - previous_price, 4),
+                            "delta": round(new_price - previous_price, 3),
                             "direction": PriceDirection.UP
                             if new_price > previous_price
                             else PriceDirection.DOWN,

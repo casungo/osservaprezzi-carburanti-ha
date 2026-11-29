@@ -26,7 +26,8 @@ def _make_coordinator() -> CarburantiDataUpdateCoordinator:
     """Create a coordinator instance without invoking Home Assistant base classes."""
     coordinator = object.__new__(CarburantiDataUpdateCoordinator)
     coordinator.hass = MagicMock()
-    coordinator.config_entry = MagicMock()
+    coordinator.config_entry = MagicMock(options={})
+    coordinator.subentry = MagicMock(data={})
     coordinator.csv_manager = MagicMock()
     coordinator.data = None
     coordinator._csv_update_listener = None

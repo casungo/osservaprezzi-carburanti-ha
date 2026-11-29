@@ -29,9 +29,8 @@
       },
       "coordinates": {
         "title": "Trova stazioni vicino a coordinate",
-        "description": "Le coordinate vengono usate solo per questa ricerca locale. Non vengono salvate né inviate al MIMIT o ad altri servizi.",
+        "description": "Seleziona sulla mappa la posizione e il raggio di ricerca. Vengono usati solo per questa ricerca locale e non vengono salvati né inviati al MIMIT o ad altri servizi.",
         "data": {
-          "radius_km": "Raggio di ricerca (km)",
           "text_filter": "Nome, marchio, indirizzo o gestore contiene",
           "station_type": "Tipologia impianto contiene",
           "result_limit": "Numero massimo di risultati",
@@ -131,9 +130,8 @@
           },
           "coordinates": {
             "title": "Trova stazioni vicino a coordinate",
-            "description": "Le coordinate vengono usate solo per questa ricerca locale. Non vengono salvate né inviate al MIMIT o ad altri servizi.",
+            "description": "Seleziona sulla mappa la posizione e il raggio di ricerca. Vengono usati solo per questa ricerca locale e non vengono salvati né inviati al MIMIT o ad altri servizi.",
             "data": {
-              "radius_km": "Raggio di ricerca (km)",
               "text_filter": "Nome, marchio, indirizzo o gestore contiene",
               "station_type": "Tipologia impianto contiene",
               "result_limit": "Numero massimo di risultati",
@@ -539,9 +537,8 @@
         },
         "coordinates": {
           "title": "Trova stazioni vicino a coordinate",
-          "description": "Le coordinate vengono usate solo per questa ricerca locale. Non vengono salvate né inviate al MIMIT o ad altri servizi.",
+          "description": "Seleziona sulla mappa la posizione e il raggio di ricerca. Vengono usati solo per questa ricerca locale e non vengono salvati né inviati al MIMIT o ad altri servizi.",
           "data": {
-            "radius_km": "Raggio di ricerca (km)",
             "text_filter": "Nome, marchio, indirizzo o gestore contiene",
             "station_type": "Tipologia impianto contiene",
             "result_limit": "Numero massimo di risultati",

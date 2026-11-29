@@ -14,6 +14,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.selector import LocationSelector
 
 from custom_components.osservaprezzi_carburanti.config_flow import (
     CONF_LATITUDE,
@@ -330,8 +331,7 @@ async def _exercise_coordinates_path(hass: HomeAssistant) -> None:
         hass,
         "coordinates",
         {
-            "location": dict(ROME),
-            CONF_RADIUS_KM: 200,
+            "location": {**ROME, "radius": 200_000},
             CONF_RESULT_LIMIT: 1,
         },
     )
@@ -460,17 +460,28 @@ async def _configure(
 
 def _assert_nearby_schema(result: dict[str, Any]) -> None:
     """Check the native selector bounds used by nearby searches."""
-    radius = _schema_validator(result, CONF_RADIUS_KM)
+    if result["step_id"] == "home":
+        radius = _schema_validator(result, CONF_RADIUS_KM)
+        radius_config = getattr(radius, "config", None)
+        _assert(
+            radius_config is not None
+            and _config_value(radius_config, "min") == 0.1
+            and _config_value(radius_config, "max") == 200
+            and _config_value(radius_config, "step") == 0.1,
+            f"invalid radius selector: {radius_config}",
+        )
+    else:
+        location = _schema_validator(result, "location")
+        _assert(
+            isinstance(location, LocationSelector) and location.config.get("radius") is True,
+            f"invalid location selector: {location}",
+        )
+        _assert(
+            CONF_RADIUS_KM not in result["data_schema"].schema,
+            "unexpected separate radius field",
+        )
     limit = _schema_validator(result, CONF_RESULT_LIMIT)
-    radius_config = getattr(radius, "config", None)
     limit_config = getattr(limit, "config", None)
-    _assert(
-        radius_config is not None
-        and _config_value(radius_config, "min") == 0.1
-        and _config_value(radius_config, "max") == 200
-        and _config_value(radius_config, "step") == 0.1,
-        f"invalid radius selector: {radius_config}",
-    )
     _assert(
         limit_config is not None
         and _config_value(limit_config, "min") == 1

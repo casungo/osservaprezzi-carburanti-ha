@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -14,11 +16,15 @@ from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DO
 from tests.ha.test_hub import hub
 
 
-async def test_coordinate_selectors_are_bounded_real_number_selectors(
+@pytest.mark.parametrize("home_latitude", [41.9, 91.0])
+async def test_coordinate_selectors(
     hass: HomeAssistant,
     monkeypatch,
+    home_latitude: float,
 ) -> None:
-    """Keep coordinate controls valid under the installed HA selector schema."""
+    """Check the real map selector and the suggested search circle."""
+    hass.config.latitude = home_latitude
+    hass.config.longitude = 12.5
     manager = MagicMock()
     manager.registry_station_types.return_value = ("Stradale", "Autostradale")
     monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
@@ -39,7 +45,17 @@ async def test_coordinate_selectors_are_bounded_real_number_selectors(
         marker for marker in fields if marker.schema == config_flow.CONF_STATION_TYPE
     )
     assert isinstance(fields[location], LocationSelector)
-    assert fields[location].config == {"radius": False}
+    assert fields[location].config == {"radius": True}
+    assert config_flow.CONF_RADIUS_KM not in fields
+    if home_latitude == 41.9:
+        suggested = location.description["suggested_value"]
+        assert fields[location](suggested) == {
+            "latitude": 41.9,
+            "longitude": 12.5,
+            "radius": config_flow.DEFAULT_RADIUS_KM * 1000,
+        }
+    else:
+        assert location.description is None
     assert isinstance(fields[station_type], SelectSelector)
     assert fields[station_type].config["options"] == ["Stradale", "Autostradale"]
     assert fields[station_type].config["custom_value"] is True

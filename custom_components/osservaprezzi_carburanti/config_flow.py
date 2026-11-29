@@ -259,30 +259,47 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 longitude = parse_coordinate(location[CONF_LONGITUDE], -180, 180)
                 if latitude is None or longitude is None:
                     raise ValueError("Coordinates are out of range")
+                radius = location.get("radius")
+                if radius is None:
+                    radius = user_input.get(CONF_RADIUS_KM, DEFAULT_RADIUS_KM)
+                    units_per_km = 1
+                else:
+                    units_per_km = 1000
+                if isinstance(radius, bool):
+                    raise ValueError("Search radius must be numeric")
+                radius_km = float(radius) / units_per_km
+                if not 0 < radius_km <= MAX_RADIUS_KM:
+                    raise ValueError("Search radius is out of range")
                 result, error = await self._async_search_nearby(
                     latitude=latitude,
                     longitude=longitude,
-                    user_input=user_input,
+                    user_input={**user_input, CONF_RADIUS_KM: radius_km},
                     source_step="coordinates",
                 )
                 if result is not None:
                     return result
                 errors["base"] = cast(str, error)
-            except KeyError, TypeError, ValueError:
+            except KeyError, OverflowError, TypeError, ValueError:
                 errors["base"] = "invalid_location"
 
+        suggested = dict(self._search_inputs.get("coordinates", {}))
+        if "location" not in suggested:
+            home_latitude = as_coordinate(self.hass.config.latitude, -90, 90)
+            home_longitude = as_coordinate(self.hass.config.longitude, -180, 180)
+            if home_latitude is not None and home_longitude is not None:
+                suggested["location"] = {
+                    CONF_LATITUDE: home_latitude,
+                    CONF_LONGITUDE: home_longitude,
+                    "radius": DEFAULT_RADIUS_KM * 1000,
+                }
+
+        fields = {
+            vol.Required("location"): LocationSelector(LocationSelectorConfig(radius=True)),
+            **self._common_search_fields(),
+        }
         return self.async_show_form(
             step_id="coordinates",
-            data_schema=self.add_suggested_values_to_schema(
-                self._nearby_search_schema(
-                    {
-                        vol.Required("location"): LocationSelector(
-                            LocationSelectorConfig(radius=False)
-                        ),
-                    }
-                ),
-                self._search_inputs.get("coordinates"),
-            ),
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), suggested),
             errors=errors,
         )
 

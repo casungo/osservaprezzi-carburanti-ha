@@ -14,6 +14,7 @@ import pytest
 
 sys.path.insert(0, ".")
 
+from custom_components.osservaprezzi_carburanti import config_flow
 from custom_components.osservaprezzi_carburanti.config_flow import (
     CONF_LATITUDE,
     CONF_LONGITUDE,
@@ -24,6 +25,7 @@ from custom_components.osservaprezzi_carburanti.config_flow import (
     CONF_RESULT_LIMIT,
     CONF_STATION_TYPE,
     CONF_TEXT_FILTER,
+    DEFAULT_RADIUS_KM,
     CannotConnect,
     InvalidStation,
     OsservaprezziCarburantiConfigFlow,
@@ -718,8 +720,22 @@ def _registry_manager(
     return manager
 
 
+@pytest.mark.parametrize(
+    ("radius_input", "radius_km"),
+    [
+        ({"location": {CONF_LATITUDE: 41.9, CONF_LONGITUDE: 12.5, "radius": 3500}}, 3.5),
+        ({"location": {CONF_LATITUDE: 41.9, CONF_LONGITUDE: 12.5}}, DEFAULT_RADIUS_KM),
+        ({CONF_LATITUDE: 41.9, CONF_LONGITUDE: 12.5, CONF_RADIUS_KM: 5}, 5),
+        (
+            {"location": {CONF_LATITUDE: 41.9, CONF_LONGITUDE: 12.5, "radius": None}},
+            DEFAULT_RADIUS_KM,
+        ),
+    ],
+)
 def test_config_flow_coordinates_search_with_filters(
     monkeypatch: pytest.MonkeyPatch,
+    radius_input: dict[str, Any],
+    radius_km: float,
 ) -> None:
     flow = _make_config_flow(monkeypatch)
     manager = _registry_manager(
@@ -741,9 +757,7 @@ def test_config_flow_coordinates_search_with_filters(
     result = asyncio.run(
         flow.async_step_coordinates(
             {
-                CONF_LATITUDE: 41.9,
-                CONF_LONGITUDE: 12.5,
-                CONF_RADIUS_KM: 5,
+                **radius_input,
                 CONF_RESULT_LIMIT: 5,
                 CONF_TEXT_FILTER: "citta",
                 CONF_STATION_TYPE: "strada",
@@ -753,6 +767,8 @@ def test_config_flow_coordinates_search_with_filters(
 
     assert result["step_id"] == "select_station"
     assert result["description_placeholders"]["result_count"] == "1"
+    search = flow.hass.async_add_executor_job.await_args.args[0]
+    assert search.keywords["radius_km"] == radius_km
 
 
 @pytest.mark.parametrize(
@@ -779,6 +795,45 @@ def test_config_flow_coordinates_rejects_invalid_location(
     result = asyncio.run(flow.async_step_coordinates(user_input))
 
     assert result["errors"] == {"base": "invalid_location"}
+
+
+@pytest.mark.parametrize("radius", [0, -100, 250_000, True, float("nan"), float("inf")])
+def test_config_flow_coordinates_rejects_invalid_radius(monkeypatch, radius):
+    flow = _make_config_flow(monkeypatch)
+
+    result = asyncio.run(
+        flow.async_step_coordinates(
+            {"location": {CONF_LATITUDE: 41.9, CONF_LONGITUDE: 12.5, "radius": radius}}
+        )
+    )
+
+    assert result["errors"] == {"base": "invalid_location"}
+    flow.hass.async_add_executor_job.assert_not_awaited()
+
+
+def test_config_flow_coordinates_schema(monkeypatch):
+    flow = _make_config_flow(monkeypatch)
+    flow.hass.config.latitude = 41.9
+    flow.hass.config.longitude = 12.5
+    selector = MagicMock()
+    monkeypatch.setattr(config_flow, "LocationSelector", selector)
+    schema = MagicMock()
+    monkeypatch.setattr(
+        config_flow,
+        "vol",
+        SimpleNamespace(
+            Required=lambda field, **kwargs: field,
+            Optional=lambda field, **kwargs: field,
+            Schema=schema,
+        ),
+    )
+
+    asyncio.run(flow.async_step_coordinates())
+
+    fields = schema.call_args.args[0]
+    assert CONF_RADIUS_KM not in fields
+    assert fields["location"] is selector.return_value
+    selector.assert_called_once_with({"radius": True})
 
 
 def test_config_flow_coordinates_registry_error(

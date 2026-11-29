@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 from zoneinfo import ZoneInfo
+
+import pytest
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
@@ -50,6 +52,47 @@ async def test_manual_station_id_path(hass: HomeAssistant, monkeypatch) -> None:
     assert result["data"] == {}
     assert next(iter(result["result"].subentries.values())).data[CONF_STATION_ID] == "123"
     validate_station.assert_awaited_once_with(hass, "123")
+
+
+@pytest.mark.parametrize(
+    ("radius_fields", "expected_radius_km"),
+    [
+        ({"radius": 3500}, 3.5),
+        ({}, config_flow.DEFAULT_RADIUS_KM),
+        ({"radius": 0}, None),
+        ({"radius": -100}, None),
+        ({"radius": 250_000}, None),
+    ],
+)
+async def test_coordinates_search_radius(hass, monkeypatch, radius_fields, expected_radius_km):
+    """Send the map circle through HA validation and verify the local search radius."""
+    manager = MagicMock()
+    manager.registry_station_types.return_value = ()
+    manager.async_ensure_registry = AsyncMock(
+        return_value=RegistrySnapshot(stations=(), updated_at=None, is_stale=False)
+    )
+    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
+    search = Mock(wraps=config_flow.find_nearby_stations)
+    monkeypatch.setattr(config_flow, "find_nearby_stations", search)
+
+    flow = hass.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    flow_id = result["flow_id"]
+    await flow.async_configure(flow_id, {"next_step_id": "coordinates"})
+    location = {"latitude": 41.9, "longitude": 12.5, **radius_fields}
+    result = await flow.async_configure(flow_id, {"location": location})
+
+    assert result["step_id"] == "coordinates"
+    location_field = next(
+        field for field in result["data_schema"].schema if field.schema == "location"
+    )
+    assert location_field.description["suggested_value"] == location
+    if expected_radius_km is None:
+        assert result["errors"] == {"base": "invalid_location"}
+        search.assert_not_called()
+    else:
+        assert result["errors"] == {"base": "no_stations_found"}
+        assert search.call_args.kwargs["radius_km"] == expected_radius_km
 
 
 async def test_nearby_home_path_adds_selected_stations(

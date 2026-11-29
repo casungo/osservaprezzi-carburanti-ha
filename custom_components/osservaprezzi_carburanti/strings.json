@@ -29,9 +29,8 @@
       },
       "coordinates": {
         "title": "Find stations near coordinates",
-        "description": "The coordinates are used only for this local search. They are not stored or sent to MIMIT or another provider.",
+        "description": "Select the location and search radius on the map. They are used only for this local search and are never saved or sent to MIMIT or any other provider.",
         "data": {
-          "radius_km": "Search radius (km)",
           "text_filter": "Name, brand, address, or operator contains",
           "station_type": "Station type contains",
           "result_limit": "Maximum results",
@@ -131,9 +130,8 @@
           },
           "coordinates": {
             "title": "Find stations near coordinates",
-            "description": "The coordinates are used only for this local search. They are not stored or sent to MIMIT or another provider.",
+            "description": "Select the location and search radius on the map. They are used only for this local search and are never saved or sent to MIMIT or any other provider.",
             "data": {
-              "radius_km": "Search radius (km)",
               "text_filter": "Name, brand, address, or operator contains",
               "station_type": "Station type contains",
               "result_limit": "Maximum results",
@@ -539,9 +537,8 @@
         },
         "coordinates": {
           "title": "Find stations near coordinates",
-          "description": "The coordinates are used only for this local search. They are not stored or sent to MIMIT or another provider.",
+          "description": "Select the location and search radius on the map. They are used only for this local search and are never saved or sent to MIMIT or any other provider.",
           "data": {
-            "radius_km": "Search radius (km)",
             "text_filter": "Name, brand, address, or operator contains",
             "station_type": "Station type contains",
             "result_limit": "Maximum results",

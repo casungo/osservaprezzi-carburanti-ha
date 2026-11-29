@@ -480,7 +480,7 @@ class TestCSVParsing:
         csv_manager._csv_etag = '"abc123"'
         csv_manager._csv_last_modified = "Wed, 01 Jan 2025 00:00:00 GMT"
         (tmp_path / ".storage").mkdir()
-        for path in (csv_manager._cache_path, csv_manager._metadata_path):
+        for path in (*csv_manager._legacy_csv_paths, csv_manager._cache_path):
             Path(path).write_text("{}", encoding="utf-8")
 
         result = asyncio.run(csv_manager.async_clear_cache())
@@ -492,7 +492,7 @@ class TestCSVParsing:
         assert csv_manager._csv_etag is None
         assert csv_manager._csv_last_modified is None
         assert not Path(csv_manager._cache_path).exists()
-        assert not Path(csv_manager._metadata_path).exists()
+        assert all(not Path(path).exists() for path in csv_manager._legacy_csv_paths)
 
     def test_clear_cache_handles_remove_error(self, tmp_path):
         async def raise_remove(func, *args):
@@ -506,8 +506,126 @@ class TestCSVParsing:
         (tmp_path / ".storage").mkdir()
         csv_manager = CSVStationManager(hass)
         Path(csv_manager._cache_path).write_text("{}", encoding="utf-8")
+        for path in csv_manager._legacy_csv_paths:
+            Path(path).write_text("csv", encoding="utf-8")
 
         assert asyncio.run(csv_manager.async_clear_cache()) is False
+        assert all(not Path(path).exists() for path in csv_manager._legacy_csv_paths)
+
+    def test_clear_cache_removes_legacy_csv_when_json_cache_is_absent(self, tmp_path):
+        hass = MagicMock()
+        hass.config.path.side_effect = lambda *parts: str(tmp_path.joinpath(*parts))
+        hass.async_add_executor_job.side_effect = _run_in_executor
+        (tmp_path / ".storage").mkdir()
+        csv_manager = CSVStationManager(hass)
+        legacy_csv = Path(csv_manager._legacy_csv_paths[0])
+        legacy_csv.write_text("legacy csv", encoding="utf-8")
+
+        assert not Path(csv_manager._cache_path).exists()
+        assert asyncio.run(csv_manager.async_clear_cache()) is True
+        assert not legacy_csv.exists()
+
+    def test_migrate_legacy_files_moves_json_and_removes_all_raw_csv(self, tmp_path):
+        hass = MagicMock()
+
+        def path(*parts):
+            return str(tmp_path.joinpath(*parts))
+
+        hass.config.path.side_effect = path
+        hass.async_add_executor_job.side_effect = _run_in_executor
+        old_csv = tmp_path / "osservaprezzi_stations.csv"
+        old_cache = tmp_path / "osservaprezzi_cache.json"
+        old_csv.write_text("csv", encoding="utf-8")
+        old_cache.write_text("cache", encoding="utf-8")
+        storage = tmp_path / ".storage"
+        storage.mkdir()
+        csv_manager = CSVStationManager(hass)
+
+        asyncio.run(csv_manager._async_migrate_legacy_files())
+
+        assert not old_csv.exists()
+        assert not old_cache.exists()
+        released_raw = storage / "osservaprezzi_carburanti_stations.csv"
+        released_raw.write_text("csv", encoding="utf-8")
+
+        asyncio.run(csv_manager._async_migrate_legacy_files())
+
+        assert not old_csv.exists()
+        assert not released_raw.exists()
+        assert (storage / "osservaprezzi_carburanti_cache.json").read_text(
+            encoding="utf-8"
+        ) == "cache"
+
+    def test_migrate_legacy_json_does_not_replace_existing_cache(self, tmp_path):
+        hass = MagicMock()
+        hass.config.path.side_effect = lambda *parts: str(tmp_path.joinpath(*parts))
+        hass.async_add_executor_job.side_effect = _run_in_executor
+        (tmp_path / ".storage").mkdir()
+        old_cache = tmp_path / "osservaprezzi_cache.json"
+        new_cache = tmp_path / ".storage" / "osservaprezzi_carburanti_cache.json"
+        old_cache.write_text("legacy", encoding="utf-8")
+        new_cache.write_text("current", encoding="utf-8")
+        legacy_csv = tmp_path / "osservaprezzi_stations.csv"
+        legacy_csv.write_text("legacy csv", encoding="utf-8")
+        csv_manager = CSVStationManager(hass)
+
+        asyncio.run(csv_manager._async_migrate_legacy_files())
+
+        assert new_cache.read_text(encoding="utf-8") == "current"
+        assert old_cache.read_text(encoding="utf-8") == "legacy"
+        assert not legacy_csv.exists()
+
+    def test_legacy_raw_only_initialize_downloads_fresh(self, tmp_path, monkeypatch):
+        hass = MagicMock()
+        hass.config.path.side_effect = lambda *parts: str(tmp_path.joinpath(*parts))
+        hass.async_add_executor_job.side_effect = _run_in_executor
+        old_csv = tmp_path / "osservaprezzi_stations.csv"
+        old_csv.write_text("old", encoding="utf-8")
+        storage = tmp_path / ".storage"
+        storage.mkdir()
+        csv_manager = CSVStationManager(hass)
+        csv_manager.session = FakeCSVSession(
+            FakeCSVResponse(status=200, text="\n".join(PIPE_CSV_LINES))
+        )
+        monkeypatch.setattr(
+            csv_module.dt_util,
+            "now",
+            lambda: datetime(2026, 6, 1, tzinfo=UTC),
+        )
+
+        assert asyncio.run(csv_manager.async_initialize()) is True
+
+        assert not old_csv.exists()
+        assert "12345" in csv_manager._stations_cache
+        assert Path(csv_manager._cache_path).exists()
+
+    def test_migrate_legacy_files_ignores_raw_cleanup_error(self, tmp_path, monkeypatch):
+        hass = MagicMock()
+        hass.config.path.side_effect = lambda *parts: str(tmp_path.joinpath(*parts))
+        hass.async_add_executor_job.side_effect = _run_in_executor
+        old_csv = tmp_path / "osservaprezzi_stations.csv"
+        old_csv.write_text("old", encoding="utf-8")
+        (tmp_path / ".storage").mkdir()
+        csv_manager = CSVStationManager(hass)
+        monkeypatch.setattr(csv_module.os, "remove", MagicMock(side_effect=OSError("nope")))
+
+        asyncio.run(csv_manager._async_migrate_legacy_files())
+
+        assert old_csv.exists()
+
+    def test_migrate_legacy_files_ignores_json_migration_error(self, tmp_path, monkeypatch):
+        hass = MagicMock()
+        hass.config.path.side_effect = lambda *parts: str(tmp_path.joinpath(*parts))
+        hass.async_add_executor_job.side_effect = _run_in_executor
+        old_cache = tmp_path / "osservaprezzi_cache.json"
+        old_cache.write_text("{}", encoding="utf-8")
+        (tmp_path / ".storage").mkdir()
+        csv_manager = CSVStationManager(hass)
+        monkeypatch.setattr(csv_module.os, "replace", MagicMock(side_effect=OSError("nope")))
+
+        asyncio.run(csv_manager._async_migrate_legacy_files())
+
+        assert old_cache.exists()
 
     def test_update_skips_recent_cache(self, csv_manager, monkeypatch):
         now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
@@ -695,11 +813,13 @@ class TestCSVParsing:
         assert csv_manager._csv_last_modified == "today"
         assert "12345" in csv_manager._stations_cache
         assert Path(csv_manager._cache_path).exists()
+        assert all(not Path(path).exists() for path in csv_manager._legacy_csv_paths)
 
     def test_initialize_uses_recent_cache(self, csv_manager, monkeypatch):
         now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
         csv_manager._stations_cache = {"123": {"id": "123"}}
         csv_manager._last_update = now - timedelta(hours=1)
+        csv_manager._async_migrate_legacy_files = AsyncMock()
         csv_manager._async_load_cached_data = AsyncMock(return_value=True)
         csv_manager._async_update_csv_data = AsyncMock()
         monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
@@ -819,6 +939,7 @@ class TestCSVParsing:
             "now",
             lambda: datetime(2026, 6, 3, tzinfo=UTC),
         )
+        csv_manager._async_migrate_legacy_files = AsyncMock()
         csv_manager._async_load_cached_data = AsyncMock(return_value=True)
         csv_manager._last_update = datetime(2026, 6, 1, tzinfo=UTC)
         csv_manager._stations_cache = {"123": {"id": "123"}}
@@ -851,6 +972,7 @@ class TestCSVParsing:
             "now",
             lambda: datetime(2026, 6, 2, tzinfo=UTC),
         )
+        csv_manager._async_migrate_legacy_files = AsyncMock()
         csv_manager._async_load_cached_data = AsyncMock(return_value=cache_loaded)
         csv_manager._last_update = last_update
         csv_manager._stations_cache = stations
@@ -1031,6 +1153,7 @@ def test_failed_initialize_applies_cooldown_and_resets_on_clear_or_expiry(csv_ma
     assert asyncio.run(csv_manager.async_initialize()) is False
     assert csv_manager._async_initialize.await_count == 2
 
+    csv_manager._async_remove_legacy_csv_files = AsyncMock()
     assert asyncio.run(csv_manager.async_clear_cache()) is True
     csv_manager._async_initialize.return_value = True
     assert asyncio.run(csv_manager.async_initialize()) is True

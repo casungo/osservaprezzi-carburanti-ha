@@ -15,7 +15,6 @@ import pytest
 import voluptuous as vol
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import (
@@ -49,21 +48,6 @@ STATION_ID = "54233"
 _REAL_STORE_REMOVE = Store.async_remove
 
 
-async def test_setup_rejects_unsupported_config_entry_version(hass: HomeAssistant) -> None:
-    """Mark a version 1 entry as a migration error during setup."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=1,
-        unique_id=STATION_ID,
-        data={CONF_STATION_ID: STATION_ID},
-    )
-    entry.add_to_hass(hass)
-
-    assert await hass.config_entries.async_setup(entry.entry_id) is False
-    assert entry.state is ConfigEntryState.MIGRATION_ERROR
-    assert entry.version == 1
-
-
 async def test_station_not_found_repair_issue_is_removed_after_refresh(
     hass: HomeAssistant,
     monkeypatch,
@@ -89,7 +73,6 @@ async def test_station_not_found_repair_issue_is_removed_after_refresh(
 
     entry = MockConfigEntry(
         domain=DOMAIN,
-        version=2,
         title="Missing station",
         unique_id=STATION_ID,
         data={CONF_STATION_ID: STATION_ID},
@@ -149,7 +132,6 @@ async def test_cancelled_setup_unloads_forwarded_platforms_and_can_retry(
     monkeypatch.setattr(hass.config_entries, "async_unload_platforms", delayed_unload_platforms)
     entry = MockConfigEntry(
         domain=DOMAIN,
-        version=2,
         title="Cancellation test",
         unique_id=STATION_ID,
         data={CONF_STATION_ID: STATION_ID},
@@ -393,7 +375,6 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
 
     entry = MockConfigEntry(
         domain=DOMAIN,
-        version=2,
         title="UNION - BORGHESANO LUCCHESE",
         unique_id=STATION_ID,
         data={CONF_STATION_ID: STATION_ID},
@@ -731,7 +712,6 @@ async def test_refresh_button_is_translated_and_targets_its_station(hass, monkey
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
     entry = MockConfigEntry(
         domain=DOMAIN,
-        version=2,
         title="Station",
         unique_id=f"station_{STATION_ID}",
         data={CONF_STATION_ID: STATION_ID},

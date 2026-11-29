@@ -15,7 +15,7 @@ Fuel prices from two public stations rendered with Home Assistant's built-in das
 <details>
 <summary>Station discovery and multi-station setup</summary>
 
-Choose from Home location, manual coordinates, a Home Assistant zone, municipality/registry search, or a station ID:
+Choose from Home location, a point on the map, a Home Assistant zone, municipality/registry search, or a station ID:
 
 ![Station setup dialog showing discovery methods](docs/images/setup-methods.png)
 
@@ -33,7 +33,7 @@ Select one or more stations from the search results in a single setup flow:
 
 - **Fuel price sensors** — automatic price sensors (3-decimal precision) for each available fuel and service mode (Self / Servito), with price delta, direction (`up`/`down`/`unchanged`/`new`), staleness tracking, and rolling 30-day stats (`min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`).
 - **Market Summary** — cheapest and average fuel prices across the stations configured on the Hub.
-- **5 station setup & discovery methods** — search locally over the cached official MIMIT registry near Home, manual coordinates, a Home Assistant zone, or by municipality/province, or enter a station ID directly. Supports multi-station selection and station settings via **Configure station**.
+- **5 station setup & discovery methods** — search locally over the cached official MIMIT registry near Home, a point on the map, a Home Assistant zone, or by municipality/province, or enter a station ID directly. Supports multi-station selection and station settings via **Configure station**.
 - **Privacy-first local search** — coordinates and zones are used only in memory inside Home Assistant to compute distances; they are never persisted by the integration or sent to MIMIT.
 - **Flexible refresh & filtering** — schedules based on 5-field cron expressions (Home Assistant time zone), configurable staleness threshold (6–168 h), optional fuel and service-mode filters, plus a per-station **Refresh prices** button.
 - **Schedules, services & metadata** — open/closed binary sensor, next opening/closing change sensor (with Italian national holidays), station info & GPS location sensors, and diagnostic binary sensors for 11 station services.
@@ -85,7 +85,7 @@ To set up the Hub, go to **Settings → Devices & services → + Add integration
 ### Setup methods
 
 - **Find stations near Home** — uses Home Assistant's Home location with a custom radius (0.1–200 km).
-- **Find stations near coordinates** — enter latitude/longitude manually (used only in memory).
+- **Find stations near coordinates** — choose a point with Home Assistant's interactive map picker (`LocationSelector`). The coordinates are used only in memory.
 - **Find stations near a zone** — pick any Home Assistant `zone.*` entity.
 - **Search the station registry** — filter by municipality, province, free text, and station type (case- and accent-insensitive, 1–100 results).
 - **Enter a station ID** — direct entry using the ID from `https://carburanti.mise.gov.it/ospzSearch/dettaglio/<ID>`.
@@ -94,18 +94,18 @@ Select one or more stations when setting up the Hub. To add a station later, ope
 
 ### Hub and station options
 
-Open the Hub options to set the global refresh schedule and price staleness threshold. Set overrides in the station subentry where needed.
+Set the global refresh schedule, price staleness threshold, and default tracked fuels and service modes in the Hub options. Stations inherit these defaults unless their subentry defines an override.
 
-- **Refresh schedule** — enter a 5-field cron expression in Home Assistant's time zone. The default is daily at 08:30 (`30 8 * * *`). For example, `30 7,19 * * *` runs at 07:30 and 19:30. [Crontab Guru](https://crontab.guru/)
+- **Refresh schedule** — set a 5-field cron expression in Home Assistant's time zone. The default is daily at 08:30 (`30 8 * * *`). In **Configure station**, choose **Daily**, **Twice daily**, **Every 6 hours**, **Weekdays**, or **Custom** for the station schedule. The form shows the next run for the current schedule. **Custom** accepts a cron expression, such as `30 7,19 * * *` for 07:30 and 19:30. [Crontab Guru](https://crontab.guru/)
 - **Price staleness threshold** — mark prices stale after 24 hours by default.
-- **Market Summary** — choose the fuels to summarize from those reported by the configured stations and whether to exclude stale prices from the summary. The Hub exposes **Cheapest** and **Average** sensors for the selected fuels.
-- **Tracked fuels and service modes** — in each station subentry, optionally limit the price sensors to selected fuels and/or Self vs. Servito. Leave the selection empty to track all.
+- **Tracked fuels and service modes** — limit tracking to selected fuels and/or Self and Servito. An empty filter includes all values for that field.
+- **Market Summary** — turn the summary on or off (`enabled`, on by default), select fuels reported by the configured stations, and choose the service mode (`any`, `self`, or `served`). **Exclude stale prices** (`exclude_stale`) is on by default. The Hub exposes **Cheapest** and **Average** sensors for the selected fuels.
 
 ### Upgrading from v2.x to v3.0
 
 - Home Assistant automatically moves existing stations into subentries under the Hub. It preserves the entity IDs and Recorder history of retained entities, as well as the station device IDs.
 - Replace references to the removed station name, Osservaprezzi ID and brand sensors in dashboards, templates and automations. Station name and brand are available as attributes on fuel price and Location sensors.
-- **Next Schedule Change** now has a timestamp as its state and reports the kind of change in `change_type`. Read the timestamp from the state in place of `next_change_time`. For time calculations, use the timestamp state in place of `minutes_until_change` and the fuel sensor's `last_update` in place of `price_age_minutes`. Use `price_is_stale` to check whether a price is stale.
+- **Next Schedule Change** now has a timestamp as its state and reports the kind of change in `change_type`. Read the timestamp from the state in place of `next_change_time`. For time calculations, use the timestamp state in place of `minutes_until_change` and the fuel sensor's `last_update` in place of `price_age_minutes`. Use `price_is_stale` to check whether a price is stale. Remove any references to `service_id`, `service_name`, and `service_icon` on station service binary sensors.
 - Check unit assumptions in templates that use Metano, GNL, CNG or LNG prices. These prices are expressed in `€/kg`.
 - Use Home Assistant's `target:` for device or entity selection in refresh and comparison actions. In templates that read comparison rankings, use `subentry_id` for the Home Assistant station subentry and `station_id` for the Osservaprezzi ID.
 
@@ -117,11 +117,14 @@ Open the Hub options to set the global refresh schedule and price staleness thre
 | --- | --- | --- |
 | **Sensor** | Fuel prices (one per fuel & Self/Servito mode) | State in `€/L` or `€/kg` for Metano, GNL, CNG and LNG (3 decimals). Attributes: `fuel_type_name`, `is_self_service`, `last_update`, `validity_date`, `previous_price`, `price_changed_at`, `price_delta`, `price_direction`, `price_is_stale`, `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, plus station metadata. |
 | **Sensor** | Market Summary (Cheapest and Average per fuel) | On the Hub. The state is in `€/L` or `€/kg` for Metano, GNL, CNG and LNG (3 decimals). The cheapest sensor also identifies the station and service mode. |
+| **Sensor** | `Station registry last update`, `Monitored stations` | Hub diagnostics showing the latest registry update (`TIMESTAMP`) and the number of monitored stations. |
 | **Sensor** | Station info (`Company`, `Phone`, `Email`, `Website`, `Location`) | Diagnostic metadata. `Location` is enabled by default and exposes GPS coordinates for map cards. |
 | **Sensor** | `Next Schedule Change` | Next opening or closing as a Home Assistant timestamp (`TIMESTAMP`), accounting for Italian holidays. If no transition is scheduled, the timestamp has no value. The `change_type` attribute reports `opens_at`, `closes_at`, `always_open`, `no_schedule`, or `no_opening`. |
-| **Binary sensor** | `Open` | Current open/closed status with `today_schedule`, `self_service_available`, and `served_available` attributes. |
+| **Binary sensor** | `Open` | Current open/closed status with `today_schedule`, the localized `today_schedule_status`, `self_service_available`, and `served_available` attributes. |
 | **Binary sensor** | Station services (disabled by default, diagnostic) | Food & Beverage, Workshop, Camper/Truck Parking, Camper Dump Station, Children's Area, ATM, Disabled Services, Wi-Fi, Tire Service, Car Wash, EV Charging. |
-| **Button** | `Refresh prices` | Manually refreshes that station only; also usable to retry after transient errors. |
+| **Button** | `Refresh prices` | Manually refreshes that station and can retry after transient errors. |
+| **Button** | `Refresh all prices`, `Update station registry` | Hub buttons to refresh all monitored station prices or update the shared station registry. |
+| **Event** | `Price change` | One `event.*` entity per station, with `price_up` and `price_down` event types. |
 
 ---
 
@@ -131,9 +134,9 @@ All actions are registered globally under `osservaprezzi_carburanti`. Shared CSV
 
 | Action | Response | Description |
 | --- | --- | --- |
-| `compare_stations` | Required (`stations`, `ranking`) | Compares loaded stations and returns a sorted ranking with `subentry_id` and the price `unit`. Use `target:` to limit the comparison to selected station devices or entities. Supports `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `liters` (computes `estimated_total_eur` and `savings_eur`), `sort_by` (`price`/`distance`), and origin (`latitude`/`longitude` or `zone`). |
-| `refresh_prices` | Optional (`refreshed_station_ids`, `refreshed_count`) | Refreshes all active stations, or only the stations selected with `target:` (`device_id` or `entity_id`) or `data.station_ids`. Fails explicitly if a refresh cannot fetch fresh data. |
-| `search_registry` | Required (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Searches the local cached registry by area (`municipality`, `province`, `query`, `station_type`) or proximity (`latitude`/`longitude` or `zone`, `radius_km`), up to `limit` (1–50), flagging already configured stations. Proximity results include `distance_km`. |
+| `compare_stations` | Required (`stations`, `ranking`) | Compares loaded stations and returns a sorted ranking with `subentry_id` and the price `unit`. Use `target:` to limit the comparison by entity, device, area, floor, or label. Supports `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `liters` (computes `estimated_total_eur` and `savings_eur`), `sort_by` (`price`/`distance`), and origin (`location` map selector, `zone`, or `latitude`/`longitude`). |
+| `refresh_prices` | Optional (`refreshed_station_ids`, `refreshed_count`) | Refreshes all active stations, or only the stations selected with `target:` or `data.station_ids`. Fails explicitly if a refresh cannot fetch fresh data. |
+| `search_registry` | Required (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Searches the local cached registry by area (`municipality`, `province`, `query`, `station_type`) or proximity (`location` map selector, `zone`, or `latitude`/`longitude`, `radius_km`), up to `limit` (1–50), flagging already configured stations. Proximity results include `distance_km`. |
 | `force_csv_update` | None | Downloads the official MIMIT station registry CSV immediately and refreshes all loaded stations. |
 | `clear_cache` | None | Clears the shared CSV cache, downloads a fresh copy, and refreshes all loaded stations. |
 
@@ -186,16 +189,19 @@ response_variable: registry_results
 
 ### Price-changed event
 
-Whenever a fuel price changes during a refresh, the integration fires `osservaprezzi_carburanti_price_changed` with:
+When a tracked fuel price changes during a refresh, the integration fires `osservaprezzi_carburanti_price_changed` with:
 
-`station_id`, `station_name`, `fuel`, `fuel_key`, `is_self`, `old_price`, `new_price`, `delta`, `unit` (`€/L` or `€/kg`), and `direction` (`up` / `down`).
+`station_id`, `subentry_id`, `station_name`, `fuel`, `fuel_key`, `is_self`, `service_mode` (`self` or `served`), `old_price`, `new_price`, `delta`, `unit` (`€/L` or `€/kg`), and `direction` (`up` or `down`).
+
+The bus event and the station's **Price change** event entity respect the effective `tracked_fuels` and `tracked_service_modes` filters. Use the station's event entity to trigger automations on `price_up` or `price_down`.
 
 ### Blueprints
 
-Ready-to-use automation blueprints are provided in [`blueprints/automation/osservaprezzi_carburanti/`](./blueprints/automation/osservaprezzi_carburanti/):
+Three ready-to-use automation blueprints are provided in [`blueprints/automation/osservaprezzi_carburanti/`](./blueprints/automation/osservaprezzi_carburanti/):
 
-- **`fuel_price_drop_alert.yaml`** — notifies when a price drops below a target or by a minimum delta using `osservaprezzi_carburanti_price_changed`.
-- **`cheapest_station_digest.yaml`** — sends a scheduled ranking digest using `osservaprezzi_carburanti.compare_stations`.
+- **`fuel_price_drop_alert.yaml`** — notifies when a price drops below a target or by a minimum delta using `osservaprezzi_carburanti_price_changed`. You can filter by station ID, fuel, and service mode.
+- **`cheapest_station_digest.yaml`** — sends a scheduled ranking digest using `osservaprezzi_carburanti.compare_stations`. Set the maximum number of results and sort by price or distance from a zone.
+- **`market_summary_price_alert.yaml`** — notifies when a selected Market Summary sensor falls below a target price.
 
 Copy the files into `<config>/blueprints/automation/osservaprezzi_carburanti/` in Home Assistant, create automations from them, and use `{{ message }}` in your notification action.
 
@@ -297,10 +303,30 @@ To display all fuel types grouped by name, replace `filter` with a wildcard (`va
 
 ## Diagnostics & Troubleshooting
 
-- **Privacy-safe diagnostics**: Home Assistant's diagnostics download includes options, coordinator status/counts, and shared registry health; station IDs, names, addresses, and coordinates are redacted or omitted.
-- **Prices look stale**: verify the cron expression and staleness threshold in the Hub options and any station overrides, then run `osservaprezzi_carburanti.refresh_prices` (or press the device's **Refresh prices** button).
-- **Registry search finds nothing**: the local registry copy may be outdated — run `osservaprezzi_carburanti.force_csv_update` (or `clear_cache`) and try again.
-- **Station not found (404)**: open **Settings → System → Repairs** to replace the station ID or remove the station subentry.
+- **Download diagnostics** — open the Hub device or an individual station device to download diagnostics for that device. The download includes relevant options, update status, and shared registry health. Station IDs, names, addresses, and coordinates are redacted or omitted.
+- **Prices look stale** — check the refresh schedule, staleness threshold and any station overrides. Press **Refresh prices** on the station or **Refresh all prices** on the Hub, or run `osservaprezzi_carburanti.refresh_prices`.
+- **Registry search finds nothing** — press **Update station registry** on the Hub, or run `osservaprezzi_carburanti.force_csv_update` or `clear_cache`, then try again.
+- **Station not found (404)** — open **Settings → System → Repairs**. In the `station_not_found` repair, search the local registry for a replacement, enter a replacement station ID, or remove the station subentry.
+
+---
+
+## Data updates
+
+- **Station data** — Home Assistant polls live station data on the effective cron schedule. Use the station or Hub refresh button for an immediate update. On reload, the integration skips the initial fetch for a station if its restored cache was updated within the last 15 minutes.
+- **Station registry** — the integration checks the shared MIMIT CSV every 24 hours using `ETag` and `Last-Modified` when available. It releases the in-memory registry after five minutes of inactivity and keeps the disk cache for later searches.
+
+## Known limitations
+
+- Coverage is limited to Italian stations listed by MIMIT.
+- Station operators report their own prices. Use the price staleness threshold to flag older reports.
+- Opening hours, services and contact details may be missing for some stations.
+- Outbound station requests are spaced by at least two seconds to respect upstream rate limits.
+
+## Removing the integration
+
+1. Open **Settings → Devices & services → Osservaprezzi Carburanti**. To remove one station, choose **Delete** from its subentry menu. To remove all stations and the Hub, choose **Delete** from the Hub menu.
+2. Home Assistant removes the corresponding persisted station caches and station repair issues automatically.
+3. To uninstall the integration files, open **Osservaprezzi Carburanti** in Marketplace or HACS, choose the removal option, and restart Home Assistant.
 
 ---
 

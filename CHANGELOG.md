@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Metano, GNL, CNG and LNG prices use `€/kg` across sensors, action responses and price-change events. Update templates and thresholds that assume `€/L`.
+- Remove the remaining legacy station name sensor and the `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name` and `service_icon` attributes. Use station metadata, `last_update` or `price_is_stale`, and the schedule sensor's timestamp state as applicable.
+- Comparison rankings use `subentry_id` in place of `entry_id`. The Osservaprezzi station ID remains available as `station_id`.
+
+### Added
+
+- Register a native Hub device with registry freshness and monitored-station diagnostics, plus **Refresh all prices** and **Update station registry** buttons.
+- Add Hub defaults for refresh schedules, staleness and tracked fuels and service modes. Make Market Summary configurable by fuel, service mode and staleness, with an on/off option.
+- Add station schedule presets and a next-run preview to **Configure station**.
+- Add per-device diagnostic downloads for the Hub and each station.
+- Accept a `location` map selection in comparison and registry search actions. Search for replacement stations directly from the station-not-found repair.
+- Add a per-station **Price change** event entity and the **Market Summary alert** automation blueprint.
+
+### Changed
+
+- Use typed station subentries throughout setup, platforms and actions. Share local discovery across setup, reconfiguration and Repairs, and reuse opening-hours logic across entities and actions.
+- Use Home Assistant targets in comparison and refresh actions, and include the canonical `service_mode` in comparison results.
+- Include `subentry_id` and `service_mode` in price-change events and respect the station's effective fuel and service-mode filters.
+- Localize fuel price entity names and today's schedule status. Use entity descriptions for platform metadata and remove obsolete translation keys.
+- Modernize the price-drop and ranking-digest blueprints. Filter price drops by station and customize the digest result count and sorting, including distance from a zone.
+- Reduce Recorder writes from volatile attributes. Release the shared registry from RAM after five idle minutes and skip the initial fetch when a restored station cache is at most 15 minutes old.
+- Update both READMEs and the Home Assistant Quality Scale inventory.
+
+### Fixed
+
+- Restore station subentry reconfiguration and apply Hub option inheritance consistently across entities, actions and diagnostics.
+- Clean up persisted station caches and station repair issues when their subentries or the Hub are removed.
+
 ## [3.0.0-beta.1] - 2026-11-28
 
 ### Breaking Changes

@@ -13,9 +13,7 @@ rules:
     comment: The integration provides no custom conditions.
   docs-high-level-description: done
   docs-installation-instructions: done
-  docs-removal-instructions:
-    status: todo
-    comment: Document how to remove the integration and its stored data.
+  docs-removal-instructions: done
   docs-triggers:
     status: exempt
     comment: The integration provides no custom triggers. The price-change event is documented.
@@ -54,13 +52,9 @@ rules:
   discovery-update-info:
     status: exempt
     comment: The integration has no automatic discovery flow.
-  docs-data-update:
-    status: todo
-    comment: Document when live station data and the cached registry are refreshed.
+  docs-data-update: done
   docs-examples: done
-  docs-known-limitations:
-    status: todo
-    comment: Summarize coverage, upstream data freshness and optional station fields.
+  docs-known-limitations: done
   docs-supported-devices:
     status: exempt
     comment: The integration monitors stations from a public registry and supports no user hardware.
@@ -73,9 +67,7 @@ rules:
   entity-category: done
   entity-device-class: done
   entity-disabled-by-default: done
-  entity-translations:
-    status: todo
-    comment: Dynamic fuel-price names are assembled in Python.
+  entity-translations: done
   exception-translations: done
   icon-translations:
     status: todo

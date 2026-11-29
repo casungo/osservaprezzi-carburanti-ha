@@ -6,9 +6,10 @@ import asyncio
 import logging
 import math
 import sys
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
@@ -339,6 +340,78 @@ def test_fetch_station_data_reraises_client_errors(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(aiohttp.ClientError, match="boom"):
         asyncio.run(fetch_station_data(MagicMock(), "123"))
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "backoff"),
+    [
+        ("15", 15),
+        ("Sat, 01 Mar 2025 12:00:20 GMT", 20),
+        ("900", 300),
+        ("Sat, 01 Mar 2025 12:15:00 GMT", 300),
+        (None, 4),
+        ("invalid", 4),
+    ],
+)
+def test_http_429_delays_other_stations(monkeypatch, retry_after, backoff):
+    async def exercise():
+        hass = SimpleNamespace(data={})
+        now = 10.0
+        limited_response = _FakeResponse(429)
+        if retry_after is not None:
+            limited_response.headers["Retry-After"] = retry_after
+        session = _FakeSession(limited_response)
+
+        async def advance_clock(delay):
+            nonlocal now
+            assert len(session.get_calls) == 1
+            now += delay
+
+        sleep = AsyncMock(side_effect=advance_clock)
+        monkeypatch.setattr(api, "time", SimpleNamespace(monotonic=lambda: now))
+        monkeypatch.setattr(api.asyncio, "sleep", sleep)
+        monkeypatch.setattr(api.dt_util, "now", lambda: datetime(2025, 3, 1, 12, tzinfo=UTC))
+        monkeypatch.setattr(api, "API_REQUEST_INTERVAL_SECONDS", 2)
+        monkeypatch.setattr(api, "async_get_clientsession", lambda _: session)
+
+        with pytest.raises(aiohttp.ClientResponseError) as exc_info:
+            await fetch_station_data(hass, "123")
+
+        assert exc_info.value.status == 429
+        assert api._request_limit(hass).next_allowed == 10.0 + backoff
+
+        session.response = _FakeResponse(200, {"id": "456", "name": "Other station"})
+        assert (await fetch_station_data(hass, "456"))["id"] == "456"
+        sleep.assert_awaited_once_with(backoff)
+
+    asyncio.run(exercise())
+
+
+def test_waiting_station_rechecks_extended_deadline(monkeypatch):
+    async def exercise():
+        hass = SimpleNamespace(data={})
+        now = 10.0
+        limit = api._request_limit(hass)
+        limit.next_allowed = 12.0
+        monkeypatch.setattr(api, "time", SimpleNamespace(monotonic=lambda: now))
+        monkeypatch.setattr(api, "API_REQUEST_INTERVAL_SECONDS", 2)
+
+        async def advance_clock(delay):
+            nonlocal now
+            if now == 10.0:
+                assert not limit.lock.locked()
+                await api._apply_rate_limit_backoff(hass, 15)
+                await api._apply_rate_limit_backoff(hass, 4)
+            now += delay
+
+        sleep = AsyncMock(side_effect=advance_clock)
+        monkeypatch.setattr(api.asyncio, "sleep", sleep)
+        await api._wait_for_request_slot(hass, "456")
+
+        assert [call.args for call in sleep.await_args_list] == [(2.0,), (13.0,)]
+        assert limit.next_allowed == 27.0
+
+    asyncio.run(exercise())
 
 
 def test_wait_for_request_slot_sleeps_when_throttled(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -6,7 +6,10 @@ import asyncio
 import json
 import logging
 import time
-from math import isfinite
+from collections.abc import Mapping
+from datetime import UTC
+from email.utils import parsedate_to_datetime
+from math import ceil, isfinite
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -14,6 +17,7 @@ import aiohttp
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 from .const import (
     API_REQUEST_INTERVAL_SECONDS,
@@ -25,6 +29,7 @@ from .const import (
 from .models import StationPayload
 
 _LOGGER = logging.getLogger(__name__)
+MAX_RETRY_AFTER_SECONDS = 300
 REQUIRED_FUEL_FIELDS = frozenset({"name", "price", "fuelId", "isSelf", "serviceAreaId"})
 
 
@@ -83,6 +88,35 @@ def _is_valid_fuel_price(value: object) -> bool:
         return isfinite(float(value)) and value >= 0
     except OverflowError, TypeError, ValueError:
         return False
+
+
+def parse_retry_after_seconds(headers: Mapping[str, str] | None) -> int | None:
+    """Return the positive, capped delay from a Retry-After header."""
+    retry_after = headers.get("Retry-After") if headers is not None else None
+    if not retry_after:
+        return None
+
+    try:
+        seconds = float(retry_after)
+    except TypeError, ValueError, OverflowError:
+        seconds = None
+    if seconds is not None and isfinite(seconds):
+        parsed_delay = int(seconds)
+        if parsed_delay > 0:
+            return min(parsed_delay, MAX_RETRY_AFTER_SECONDS)
+    try:
+        retry_at = parsedate_to_datetime(retry_after)
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=UTC)
+        now = dt_util.now()
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=UTC)
+        delay = (retry_at.astimezone(UTC) - now.astimezone(UTC)).total_seconds()
+    except TypeError, ValueError, OverflowError, IndexError:
+        return None
+    if isfinite(delay) and delay > 0:
+        return min(ceil(delay), MAX_RETRY_AFTER_SECONDS)
+    return None
 
 
 async def fetch_station_data(
@@ -153,6 +187,10 @@ async def fetch_station_data(
                 headers=response.headers,
             )
         if response.status == 429:
+            retry_after = parse_retry_after_seconds(response.headers)
+            backoff = retry_after or API_REQUEST_INTERVAL_SECONDS * 2
+            await _apply_rate_limit_backoff(hass, backoff)
+            _LOGGER.debug("Applied a shared station API backoff of %s seconds", backoff)
             raise aiohttp.ClientResponseError(
                 request_info=response.request_info,
                 history=response.history,
@@ -186,16 +224,27 @@ def _request_limit(hass: HomeAssistant) -> _RequestLimit:
     return cast(_RequestLimit, domain_data.setdefault("api_request_limit", _RequestLimit()))
 
 
+async def _apply_rate_limit_backoff(hass: HomeAssistant, delay_seconds: float) -> None:
+    """Defer new station requests until at least the requested deadline."""
+    limit = _request_limit(hass)
+    async with limit.lock:
+        limit.next_allowed = max(limit.next_allowed, time.monotonic() + delay_seconds)
+
+
 async def _wait_for_request_slot(hass: HomeAssistant, station_id: str) -> None:
     """Reserve an outbound request slot without holding the lock during I/O."""
     limit = _request_limit(hass)
-    async with limit.lock:
-        wait_time = limit.next_allowed - time.monotonic()
-        if wait_time > 0:
-            _LOGGER.debug(
-                "Waiting %.2fs before requesting station %s to avoid API bursts",
-                wait_time,
-                station_id,
-            )
-            await asyncio.sleep(wait_time)
-        limit.next_allowed = time.monotonic() + API_REQUEST_INTERVAL_SECONDS
+    while True:
+        async with limit.lock:
+            now = time.monotonic()
+            wait_time = limit.next_allowed - now
+            if wait_time <= 0:
+                limit.next_allowed = now + API_REQUEST_INTERVAL_SECONDS
+                return
+        _LOGGER.debug(
+            "Waiting %.2fs before requesting station %s to avoid API bursts",
+            wait_time,
+            station_id,
+        )
+        # Recheck the deadline after sleeping in case a 429 extended it.
+        await asyncio.sleep(wait_time)

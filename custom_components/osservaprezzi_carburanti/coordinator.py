@@ -4,8 +4,6 @@ import asyncio
 import logging
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
-from email.utils import parsedate_to_datetime
-from math import ceil, isfinite
 from typing import Any, cast
 
 import aiohttp
@@ -16,7 +14,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import fetch_station_data
+from .api import fetch_station_data, parse_retry_after_seconds
 from .const import (
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
@@ -35,7 +33,6 @@ from .runtime import OsservaprezziConfigEntry
 _LOGGER = logging.getLogger(__name__)
 
 RETRY_DELAYS: tuple[int, ...] = (30, 60, 120)
-MAX_RETRY_AFTER_SECONDS = 300
 _UNSET = object()
 
 
@@ -227,29 +224,8 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
     @staticmethod
     def _get_retry_delay(err: Exception | None, default_delay: int) -> int:
         """Return the retry delay, preferring Retry-After when available."""
-        if isinstance(err, aiohttp.ClientResponseError) and err.status == 429 and err.headers:
-            retry_after = err.headers.get("Retry-After")
-            if retry_after:
-                try:
-                    seconds = float(retry_after)
-                except TypeError, ValueError, OverflowError:
-                    seconds = None
-                if seconds is not None and isfinite(seconds):
-                    parsed_delay = int(seconds)
-                    if parsed_delay > 0:
-                        return min(parsed_delay, MAX_RETRY_AFTER_SECONDS)
-                try:
-                    retry_at = parsedate_to_datetime(retry_after)
-                    if retry_at.tzinfo is None:
-                        retry_at = retry_at.replace(tzinfo=UTC)
-                    now = dt_util.now()
-                    if now.tzinfo is None:
-                        now = now.replace(tzinfo=UTC)
-                    delay = (retry_at.astimezone(UTC) - now.astimezone(UTC)).total_seconds()
-                except TypeError, ValueError, OverflowError, IndexError:
-                    return default_delay
-                if isfinite(delay) and delay > 0:
-                    return min(ceil(delay), MAX_RETRY_AFTER_SECONDS)
+        if isinstance(err, aiohttp.ClientResponseError) and err.status == 429:
+            return parse_retry_after_seconds(err.headers) or default_delay
         return default_delay
 
     @staticmethod

@@ -80,6 +80,14 @@ def _make_response_error(
 
 
 class TestRetryDelay:
+    def test_uses_default_for_429_without_headers(self) -> None:
+        err = _make_response_error(429)
+        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 60) == 60
+
+    def test_ignores_retry_after_on_other_statuses(self) -> None:
+        err = _make_response_error(503, {"Retry-After": "15"})
+        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 60) == 60
+
     def test_uses_retry_after_header(self) -> None:
         err = _make_response_error(429, {"Retry-After": "15"})
         assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 15

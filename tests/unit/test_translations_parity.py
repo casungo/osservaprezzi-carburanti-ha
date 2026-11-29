@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from string import Formatter
 
+from custom_components.osservaprezzi_carburanti import const
 from custom_components.osservaprezzi_carburanti.binary_sensor import (
     SERVICE_BINARY_SENSOR_DESCRIPTIONS,
 )
@@ -123,7 +124,21 @@ def test_service_field_parity() -> None:
 
 def test_static_translation_keys() -> None:
     document = translations()[0]
-    exception_keys: set[str] = set()
+    service_yaml = (ROOT / "services.yaml").read_text(encoding="utf-8")
+    service_selector_keys = set(
+        re.findall(
+            r"^      selector:[ \t]*\n        select:[ \t]*\n"
+            r"(?: {10,}[^\n]*\n)*?          translation_key: ([\w-]+)[ \t]*$",
+            service_yaml,
+            re.MULTILINE,
+        )
+    )
+    referenced_keys: dict[str, set[str]] = {
+        "exceptions": set(),
+        "issues": set(),
+        "selector": service_selector_keys,
+    }
+    assert service_selector_keys <= document["selector"].keys()
     for path in ROOT.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         constants = {
@@ -144,7 +159,7 @@ def test_static_translation_keys() -> None:
                     key = (
                         value.value
                         if isinstance(value, ast.Constant)
-                        else constants.get(value.id)
+                        else constants.get(value.id, vars(const).get(value.id))
                         if isinstance(value, ast.Name)
                         else None
                     )
@@ -159,15 +174,17 @@ def test_static_translation_keys() -> None:
                     )
                     if function in {"async_create_issue", "create_issue"}:
                         section = document["issues"]
+                        referenced_keys["issues"].add(key)
                     elif function.endswith("SelectorConfig"):
                         section = document["selector"]
+                        referenced_keys["selector"].add(key)
                     elif function == "DeviceInfo":
                         section = document["device"]
                     elif function.endswith("EntityDescription"):
                         section = document["entity"][path.stem]
                     else:
                         section = document["exceptions"]
-                        exception_keys.add(key)
+                        referenced_keys["exceptions"].add(key)
                     assert key in section, f"{path.name}:{node.lineno}: {key}"
             elif isinstance(node, (ast.Assign, ast.AnnAssign)):
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]
@@ -184,10 +201,9 @@ def test_static_translation_keys() -> None:
                                 f"{path.name}:{node.lineno}: {value.value}"
                             )
 
-    orphaned_exceptions = document["exceptions"].keys() - exception_keys
-    assert not orphaned_exceptions, (
-        f"Orphaned exception translations: {sorted(orphaned_exceptions)}"
-    )
+    for section_name, keys in referenced_keys.items():
+        orphaned = document[section_name].keys() - keys
+        assert not orphaned, f"Orphaned translations in {section_name}: {sorted(orphaned)}"
 
 
 def test_removed_station_sensor_translation_keys() -> None:

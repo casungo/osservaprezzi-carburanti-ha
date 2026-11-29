@@ -21,6 +21,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.json import json_bytes
+from homeassistant.helpers.storage import STORAGE_DIR
 from homeassistant.util import dt as dt_util
 from homeassistant.util.json import json_loads_object
 
@@ -111,11 +112,11 @@ class CSVStationManager:
         self._listeners: list[Callable[[], None]] = []
         self._csv_etag: str | None = None
         self._csv_last_modified: str | None = None
-        self._cache_path = hass.config.path(".storage", f"{DOMAIN}_cache.json")
-        self._metadata_path = hass.config.path(".storage", f"{DOMAIN}_cache_metadata.json")
+        self._cache_path = hass.config.path(STORAGE_DIR, f"{DOMAIN}_cache.json")
+        self._metadata_path = hass.config.path(STORAGE_DIR, f"{DOMAIN}_cache_metadata.json")
         self._legacy_csv_paths = (
             hass.config.path("osservaprezzi_stations.csv"),
-            hass.config.path(".storage", f"{DOMAIN}_stations.csv"),
+            hass.config.path(STORAGE_DIR, f"{DOMAIN}_stations.csv"),
         )
         self._detected_separator = "|"
         self._operation_lock = asyncio.Lock()

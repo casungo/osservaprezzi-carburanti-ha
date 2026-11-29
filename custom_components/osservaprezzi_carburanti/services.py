@@ -45,7 +45,7 @@ from .price_metadata import price_metadata
 from .schedule import is_station_open
 
 _LOGGER = logging.getLogger(__name__)
-_SERVICES_REGISTERED = f"{DOMAIN}_services_registered"
+_SERVICES_REGISTERED = "services_registered"
 
 _STATION_TARGET_KEYS = ("area_id", "device_id", "entity_id", "floor_id", "label_id")
 _STATION_TARGET_FIELDS = {
@@ -164,7 +164,8 @@ async def async_refresh_coordinators(
 
 def async_register_services(hass: HomeAssistant) -> None:
     """Register integration services once per Home Assistant instance."""
-    if hass.data.get(_SERVICES_REGISTERED):
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    if domain_data.get(_SERVICES_REGISTERED):
         return
 
     def _iter_coordinators() -> list[tuple[str, CarburantiDataUpdateCoordinator]]:
@@ -519,4 +520,4 @@ def async_register_services(hass: HomeAssistant) -> None:
     )
     for name, handler, options in registrations:
         hass.services.async_register(DOMAIN, name, handler, **options)
-    hass.data[_SERVICES_REGISTERED] = tuple(name for name, _, _ in registrations)
+    domain_data[_SERVICES_REGISTERED] = tuple(name for name, _, _ in registrations)

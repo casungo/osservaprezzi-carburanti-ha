@@ -185,6 +185,90 @@ async def test_subentry_add_and_reconfigure(hass, monkeypatch):
     assert subentry.data["cron_expression"] == "0 */6 * * *"
 
 
+async def test_beta_1_hub_upgrades_to_beta_2(hass, monkeypatch, caplog):
+    def stale_payload(hass, station_id):
+        payload = _station_payload(station_id)
+        payload["fuels"][0]["insertDate"] = (dt_util.utcnow() - timedelta(days=7)).isoformat()
+        return payload
+
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(side_effect=stale_payload),
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=3,
+        unique_id=HUB_UNIQUE_ID,
+        options={},
+        subentries_data=[station("123")],
+    )
+    entry.add_to_hass(hass)
+    subentry = next(iter(entry.subentries.values()))
+    registry, devices = er.async_get(hass), dr.async_get(hass)
+    legacy_market = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, "market_summary")}
+    )
+    market = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "market_cheapest_benzina",
+        config_entry=entry,
+        device_id=legacy_market.id,
+        suggested_object_id="my_cheapest_benzina",
+    )
+    registry.async_update_entity(market.entity_id, name="My cheapest Benzina")
+    station_device = devices.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        config_subentry_id=subentry.subentry_id,
+        identifiers={(DOMAIN, "123")},
+    )
+    fuel = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "123_Benzina_self",
+        config_entry=entry,
+        config_subentry_id=subentry.subentry_id,
+        device_id=station_device.id,
+        suggested_object_id="my_station_benzina",
+    )
+    registry.async_update_entity(fuel.entity_id, name="My station Benzina")
+
+    with caplog.at_level(logging.WARNING, logger="homeassistant.helpers.frame"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert devices.async_get(legacy_market.id) is None
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+
+        hub_device = devices.async_get_device_by_identifier((DOMAIN, HUB_UNIQUE_ID), entry.entry_id)
+        assert hub_device is not None
+        assert registry.async_get_entity_id("sensor", DOMAIN, market.unique_id) == market.entity_id
+        migrated_market = registry.async_get(market.entity_id)
+        assert migrated_market.device_id == hub_device.id
+        assert migrated_market.name == "My cheapest Benzina"
+        assert registry.async_get_entity_id("sensor", DOMAIN, fuel.unique_id) == fuel.entity_id
+        assert registry.async_get(fuel.entity_id).name == "My station Benzina"
+        assert hass.states.get(market.entity_id).state == STATE_UNAVAILABLE
+        assert hass.states.get(fuel.entity_id) is not None
+        assert entry.options == {}
+        market_options = (await diagnostics.async_get_config_entry_diagnostics(hass, entry))[
+            "market_summary"
+        ]
+        assert market_options["enabled"] is True
+        assert market_options["exclude_stale"] is True
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert not [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "homeassistant.helpers.frame" and record.levelno >= logging.WARNING
+    ]
+
+
 async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     def fresh_payload(hass, station_id):
         payload = _station_payload(station_id)

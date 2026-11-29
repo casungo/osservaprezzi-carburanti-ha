@@ -456,7 +456,7 @@ def test_async_setup_registers_global_services_without_entries() -> None:
 
 def test_register_services_is_idempotent() -> None:
     hass, registered_services = _build_hass_with_services()
-    hass.data = {services_module._SERVICES_REGISTERED: True}
+    hass.data = {init_module.DOMAIN: {services_module._SERVICES_REGISTERED: True}}
 
     init_module._async_register_services(hass)
 
@@ -1967,14 +1967,14 @@ def test_unload_entry_cancels_initial_refresh_task() -> None:
                     "coordinator": coordinator,
                     "initial_refresh_task": pending_task,
                 },
+                services_module._SERVICES_REGISTERED: (
+                    services_module.SERVICE_FORCE_CSV_UPDATE,
+                    services_module.SERVICE_CLEAR_CACHE,
+                    services_module.SERVICE_COMPARE_STATIONS,
+                    services_module.SERVICE_REFRESH_PRICES,
+                    services_module.SERVICE_SEARCH_REGISTRY,
+                ),
             },
-            services_module._SERVICES_REGISTERED: (
-                services_module.SERVICE_FORCE_CSV_UPDATE,
-                services_module.SERVICE_CLEAR_CACHE,
-                services_module.SERVICE_COMPARE_STATIONS,
-                services_module.SERVICE_REFRESH_PRICES,
-                services_module.SERVICE_SEARCH_REGISTRY,
-            ),
         }
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
         entry = SimpleNamespace(
@@ -2028,14 +2028,14 @@ def test_unload_entry_releases_station_and_keeps_services() -> None:
         init_module.DOMAIN: {
             init_module._CSV_MANAGER: coordinator.csv_manager,
             init_module._CSV_UPDATE_LISTENER: MagicMock(),
+            services_module._SERVICES_REGISTERED: (
+                services_module.SERVICE_FORCE_CSV_UPDATE,
+                services_module.SERVICE_CLEAR_CACHE,
+                services_module.SERVICE_COMPARE_STATIONS,
+                services_module.SERVICE_REFRESH_PRICES,
+                services_module.SERVICE_SEARCH_REGISTRY,
+            ),
         },
-        services_module._SERVICES_REGISTERED: (
-            services_module.SERVICE_FORCE_CSV_UPDATE,
-            services_module.SERVICE_CLEAR_CACHE,
-            services_module.SERVICE_COMPARE_STATIONS,
-            services_module.SERVICE_REFRESH_PRICES,
-            services_module.SERVICE_SEARCH_REGISTRY,
-        ),
     }
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
     entry = SimpleNamespace(
@@ -2054,7 +2054,7 @@ def test_unload_entry_releases_station_and_keeps_services() -> None:
     listener.assert_called_once()
     assert coordinator.shutdown_calls == 1
     hass.services.async_remove.assert_not_called()
-    assert services_module._SERVICES_REGISTERED in hass.data
+    assert services_module._SERVICES_REGISTERED in hass.data[init_module.DOMAIN]
 
 
 def test_unload_entry_returns_false_without_cleanup() -> None:
@@ -2181,8 +2181,7 @@ def test_refresh_service_reports_coordinator_failure_without_exception(monkeypat
     assert successful.refresh_calls == 1
 
 
-@pytest.mark.parametrize("modern", [False, True])
-def test_stale_cleanup_removes_orphaned_devices(monkeypatch, modern) -> None:
+def test_stale_cleanup_detaches_orphaned_devices(monkeypatch) -> None:
     hass = MagicMock()
     entry = SimpleNamespace(
         options={}, entry_id="entry_1", data={init_module.CONF_STATION_ID: "200"}
@@ -2199,7 +2198,7 @@ def test_stale_cleanup_removes_orphaned_devices(monkeypatch, modern) -> None:
     orphaned = SimpleNamespace(
         id="dev_old",
         identifiers={(init_module.DOMAIN, "100")},
-        **({"config_entry_id": entry.entry_id} if modern else {}),
+        config_entries={entry.entry_id},
     )
     current = SimpleNamespace(id="dev_new", identifiers={(init_module.DOMAIN, "200")})
     other = SimpleNamespace(id="dev_other", identifiers={("other_domain", "100")})
@@ -2214,14 +2213,10 @@ def test_stale_cleanup_removes_orphaned_devices(monkeypatch, modern) -> None:
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
     init_module._async_cleanup_stale_registry(hass, entry, device_registry, "dev_hub")
 
-    if modern:
-        device_registry.async_remove_device.assert_called_once_with("dev_old")
-        device_registry.async_update_device.assert_not_called()
-    else:
-        device_registry.async_update_device.assert_called_once_with(
-            "dev_old", remove_config_entry_id="entry_1"
-        )
-        device_registry.async_remove_device.assert_not_called()
+    device_registry.async_update_device.assert_called_once_with(
+        "dev_old", remove_config_entry_id="entry_1"
+    )
+    device_registry.async_remove_device.assert_not_called()
 
 
 def test_initial_refresh_continues_when_last_refresh_from_cache(monkeypatch) -> None:
@@ -2298,7 +2293,7 @@ def test_cleanup_moves_market_summary_to_hub(monkeypatch) -> None:
     (
         "first",
         "duplicate",
-        "modern",
+        "hub_loaded",
         "cache_error",
         "missing_device",
         "cache_state",
@@ -2313,7 +2308,14 @@ def test_cleanup_moves_market_summary_to_hub(monkeypatch) -> None:
     ],
 )
 def test_migration_consolidates_station_entry(
-    monkeypatch, first, duplicate, modern, cache_error, missing_device, cache_state, missing_market
+    monkeypatch,
+    first,
+    duplicate,
+    hub_loaded,
+    cache_error,
+    missing_device,
+    cache_state,
+    missing_market,
 ):
     station = SimpleNamespace(
         entry_id="old",
@@ -2336,7 +2338,7 @@ def test_migration_consolidates_station_entry(
             entry_id="hub",
             unique_id="hub",
             state=init_module.ConfigEntryState.LOADED
-            if modern
+            if hub_loaded
             else init_module.ConfigEntryState.NOT_LOADED,
             subentries={"existing": existing_subentry} if duplicate else {},
         )
@@ -2388,7 +2390,7 @@ def test_migration_consolidates_station_entry(
     device = SimpleNamespace(
         id="device",
         identifiers={(init_module.DOMAIN, "123")},
-        **({"config_entry_id": "old"} if modern else {}),
+        config_entries={"old"},
     )
     market = SimpleNamespace(
         id="market",
@@ -2417,7 +2419,7 @@ def test_migration_consolidates_station_entry(
         assert subentry.data[init_module.CONF_TRACKED_SERVICE_MODES] == ["served", "self"]
     else:
         assert station.data == {init_module.CONF_MIGRATED_TO_HUB: True}
-        if modern:
+        if hub_loaded:
             hass.config_entries.async_schedule_reload.assert_called_once_with(hub.entry_id)
         else:
             hass.config_entries.async_schedule_reload.assert_not_called()
@@ -2427,7 +2429,16 @@ def test_migration_consolidates_station_entry(
         config_entry_id=hub.entry_id,
         config_subentry_id=next(iter(hub.subentries.values())).subentry_id,
     )
-    assert devices.async_update_device.called is not missing_device
+    if missing_device:
+        devices.async_update_device.assert_not_called()
+    else:
+        devices.async_update_device.assert_called_once_with(
+            device.id,
+            add_config_entry_id=hub.entry_id,
+            add_config_subentry_id=next(iter(hub.subentries.values())).subentry_id,
+            remove_config_entry_id=station.entry_id,
+            remove_config_subentry_id=None,
+        )
     if missing_market:
         devices.async_remove_device.assert_not_called()
     else:

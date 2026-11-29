@@ -119,6 +119,8 @@ def test_static_translation_keys() -> None:
                         section = document["issues"]
                     elif function.endswith("SelectorConfig"):
                         section = document["selector"]
+                    elif function == "DeviceInfo":
+                        section = document["device"]
                     elif function.endswith("EntityDescription"):
                         section = document["entity"][path.stem]
                     else:

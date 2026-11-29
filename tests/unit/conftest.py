@@ -239,6 +239,12 @@ def _mock_ha_modules():
     sys.modules["homeassistant.helpers.issue_registry"].async_get = MagicMock(
         return_value=MagicMock(issues={})
     )
+    sys.modules["homeassistant.helpers.device_registry"].DeviceEntryType = MagicMock(
+        SERVICE="service"
+    )
+    sys.modules["homeassistant.helpers.entity_registry"].async_entries_for_device = MagicMock(
+        return_value=[]
+    )
     sys.modules["homeassistant.helpers.device_registry"].DeviceInfo = dict
     sys.modules["homeassistant.helpers.entity"].DeviceInfo = dict
     entity_category = MagicMock(DIAGNOSTIC="diagnostic", CONFIG="config")

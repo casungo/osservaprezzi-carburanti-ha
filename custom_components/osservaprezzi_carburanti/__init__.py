@@ -38,6 +38,7 @@ from .csv_manager import (
     CSV_MANAGER_DATA_KEY,
     get_shared_csv_manager,
 )
+from .entity import hub_device_info
 from .runtime import OsservaprezziConfigEntry, OsservaprezziRuntimeData, StationRuntimeData
 from .services import async_register_services as _async_register_services
 from .services import async_unregister_services
@@ -403,10 +404,17 @@ def _async_cleanup_stale_registry(hass: HomeAssistant, entry: OsservaprezziConfi
             entity_registry.async_remove(entity.entity_id)
 
     device_registry = dr.async_get(hass)
+    hub_device = device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id, **hub_device_info()
+    )
     expected_identifiers = {(DOMAIN, station_id) for station_id in station_ids.values()}
+    expected_identifiers.add((DOMAIN, HUB_UNIQUE_ID))
     for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
         identifiers: set[tuple[str, str]] = getattr(device, "identifiers", set())
-        if identifiers & expected_identifiers or (DOMAIN, "market_summary") in identifiers:
+        if identifiers & expected_identifiers:
+            continue
+        if (DOMAIN, "market_summary") in identifiers:
+            _async_move_market_summary(entity_registry, device_registry, device.id, hub_device.id)
             continue
         if any(
             isinstance(item, tuple)
@@ -421,6 +429,20 @@ def _async_cleanup_stale_registry(hass: HomeAssistant, entry: OsservaprezziConfi
                 device_registry.async_update_device(
                     device.id, remove_config_entry_id=entry.entry_id
                 )
+
+
+def _async_move_market_summary(
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+    market_device_id: str,
+    hub_device_id: str,
+) -> None:
+    """Move registered sensors before removing their former device."""
+    for entity in er.async_entries_for_device(
+        entity_registry, market_device_id, include_disabled_entities=True
+    ):
+        entity_registry.async_update_entity(entity.entity_id, device_id=hub_device_id)
+    device_registry.async_remove_device(market_device_id)
 
 
 def _async_remove_csv_owner_if_unused(hass: HomeAssistant) -> bool:
@@ -538,17 +560,17 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
                     remove_config_entry_id=config_entry.entry_id,
                     remove_config_subentry_id=None,
                 )
-        if not first_entry:
-            market_device = next(
-                (item for item in entry_devices if (DOMAIN, "market_summary") in item.identifiers),
-                None,
+        market_device = next(
+            (item for item in entry_devices if (DOMAIN, "market_summary") in item.identifiers),
+            None,
+        )
+        if market_device is not None:
+            hub_device = device_registry.async_get_or_create(
+                config_entry_id=hub.entry_id, **hub_device_info()
             )
-            if market_device is not None:
-                device_registry.async_update_device(
-                    market_device.id,
-                    add_config_entry_id=hub.entry_id,
-                    remove_config_entry_id=config_entry.entry_id,
-                )
+            _async_move_market_summary(
+                entity_registry, device_registry, market_device.id, hub_device.id
+            )
 
         old_store: Store[Any] = Store(hass, 1, f"{DOMAIN}.{config_entry.entry_id}.data")
         station_store: Store[Any] = Store(hass, 1, f"{DOMAIN}.{subentry.subentry_id}.data")

@@ -15,7 +15,6 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.typing import StateType
@@ -37,7 +36,6 @@ from .const import (
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
     DEFAULT_PRICE_STALE_HOURS,
-    DOMAIN,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
 from .data_helpers import fuel_display_name, station_display_name
@@ -45,6 +43,7 @@ from .entity import (
     OsservaprezziBaseEntity,
     ScheduleAwareEntity,
     _has_valid_opening_hours,
+    hub_device_info,
 )
 from .price_metadata import price_history_metadata
 from .price_metadata import price_metadata as _price_metadata
@@ -130,12 +129,7 @@ class MarketSummarySensor(SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _kind: str
     _attr_suggested_display_precision = 3
-    _attr_device_info = DeviceInfo(
-        identifiers={(DOMAIN, "market_summary")},
-        name="Osservaprezzi Market Summary",
-        manufacturer="MIMIT",
-        model="Osservaprezzi Carburanti",
-    )
+    _attr_device_info = hub_device_info()
 
     def __init__(
         self, hass: HomeAssistant, state: MarketSummaryState, fuel: str, slug: str

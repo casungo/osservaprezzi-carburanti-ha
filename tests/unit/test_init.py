@@ -2128,7 +2128,9 @@ def test_stale_cleanup_removes_orphaned_devices(monkeypatch, modern) -> None:
         async_update_entity=MagicMock(),
     )
     device_registry = SimpleNamespace(
-        async_update_device=MagicMock(), async_remove_device=MagicMock()
+        async_get_or_create=MagicMock(return_value=SimpleNamespace(id="dev_hub")),
+        async_update_device=MagicMock(),
+        async_remove_device=MagicMock(),
     )
     orphaned = SimpleNamespace(
         id="dev_old",
@@ -2189,7 +2191,7 @@ def test_initial_refresh_continues_when_last_refresh_from_cache(monkeypatch) -> 
     assert stop_event.is_set()
 
 
-def test_cleanup_preserves_market_summary(monkeypatch) -> None:
+def test_cleanup_moves_market_summary_to_hub(monkeypatch) -> None:
     entry = SimpleNamespace(entry_id="entry", data={init_module.CONF_STATION_ID: "1"})
     entities = {
         key: SimpleNamespace(
@@ -2205,20 +2207,33 @@ def test_cleanup_preserves_market_summary(monkeypatch) -> None:
     registry = SimpleNamespace(
         entities=entities, async_remove=MagicMock(), async_update_entity=MagicMock()
     )
-    devices = SimpleNamespace(async_update_device=MagicMock())
+    devices = MagicMock()
+    devices.async_get_or_create.return_value.id = "hub_device"
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: registry)
     monkeypatch.setattr(init_module.dr, "async_get", lambda hass: devices)
     monkeypatch.setattr(
         init_module.dr,
         "async_entries_for_config_entry",
         lambda *args: [
-            SimpleNamespace(id="market", identifiers={(init_module.DOMAIN, "market_summary")})
+            SimpleNamespace(id="market", identifiers={(init_module.DOMAIN, "market_summary")}),
+            SimpleNamespace(
+                id="hub_device", identifiers={(init_module.DOMAIN, init_module.HUB_UNIQUE_ID)}
+            ),
         ],
+    )
+    monkeypatch.setattr(
+        init_module.er, "async_entries_for_device", MagicMock(return_value=entities.values())
     )
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
     init_module._async_cleanup_stale_registry(MagicMock(), entry)
     registry.async_remove.assert_not_called()
+    for entity in entities.values():
+        registry.async_update_entity.assert_any_call(entity.entity_id, device_id="hub_device")
+    devices.async_get_or_create.assert_called_once_with(
+        config_entry_id=entry.entry_id, **init_module.hub_device_info()
+    )
     devices.async_update_device.assert_not_called()
+    devices.async_remove_device.assert_called_once_with("market")
 
 
 @pytest.mark.parametrize(
@@ -2339,6 +2354,13 @@ def test_migration_consolidates_station_entry(
         config_subentry_id=next(iter(hub.subentries.values())).subentry_id,
     )
     assert devices.async_update_device.called is not missing_device
+    if missing_market:
+        devices.async_remove_device.assert_not_called()
+    else:
+        devices.async_get_or_create.assert_called_once_with(
+            config_entry_id=hub.entry_id, **init_module.hub_device_info()
+        )
+        devices.async_remove_device.assert_called_once_with("market")
     if save_cache:
         store.async_save.assert_awaited_once_with({"cached": True})
 

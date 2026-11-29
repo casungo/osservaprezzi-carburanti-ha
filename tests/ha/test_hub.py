@@ -10,8 +10,8 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.osservaprezzi_carburanti import async_migrate_entry, config_flow
-from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
+from custom_components.osservaprezzi_carburanti import async_migrate_entry, config_flow, sensor
+from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID
 from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
 from tests.ha.test_init import _station_payload
 
@@ -29,7 +29,7 @@ def hub(*stations: str) -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
         version=3,
-        unique_id="hub",
+        unique_id=HUB_UNIQUE_ID,
         data={},
         subentries_data=[station(value) for value in stations],
     )
@@ -65,11 +65,29 @@ async def test_migration_consolidates_registries(hass, monkeypatch):
         original.append((device.id, entity.entity_id))
     assert await async_migrate_entry(hass, entries[0])
     assert registry.async_get(original[0][1]) is not None
+    legacy_market = devices.async_get_or_create(
+        config_entry_id=entries[1].entry_id, identifiers={(DOMAIN, "market_summary")}
+    )
+    legacy_summary = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "market_cheapest_benzina",
+        config_entry=entries[1],
+        device_id=legacy_market.id,
+    )
     assert await async_migrate_entry(hass, entries[1])
     assert registry.async_get(original[1][1]) is not None
     await hass.async_block_till_done()
     assert hass.config_entries.async_get_entry(entries[1].entry_id) is None
-    assert entries[0].unique_id == "hub"
+    assert entries[0].unique_id == HUB_UNIQUE_ID
+    assert devices.async_get(legacy_market.id) is None
+    migrated_summary = registry.async_get(legacy_summary.entity_id)
+    assert migrated_summary.config_entry_id == entries[0].entry_id
+    hub_device = devices.async_get_device_by_identifier(
+        (DOMAIN, HUB_UNIQUE_ID), entries[0].entry_id
+    )
+    assert hub_device is not None
+    assert migrated_summary.device_id == hub_device.id
     assert len(entries[0].subentries) == 2
     assert await hass.config_entries.async_setup(entries[0].entry_id)
     await hass.async_block_till_done()
@@ -129,13 +147,41 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
     entry = hub("123", "456")
     entry.add_to_hass(hass)
+    registry, devices = er.async_get(hass), dr.async_get(hass)
+    legacy_market = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, "market_summary")}
+    )
+    legacy_average = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "market_average_benzina",
+        config_entry=entry,
+        device_id=legacy_market.id,
+    )
+    registry.async_update_entity(legacy_average.entity_id, name="My average")
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    registry = er.async_get(hass)
+    hub_device = devices.async_get_device_by_identifier((DOMAIN, HUB_UNIQUE_ID), entry.entry_id)
+    assert hub_device is not None
+    assert hub_device.name == "Osservaprezzi Carburanti"
+    assert hub_device.manufacturer == "MIMIT"
+    assert hub_device.model == "Osservaprezzi Carburanti"
+    assert hub_device.configuration_url == "https://carburanti.mise.gov.it/"
+    assert hub_device.entry_type is dr.DeviceEntryType.SERVICE
+    assert devices.async_get(legacy_market.id) is None
+    for station_id in ("123", "456"):
+        station_device = devices.async_get_device_by_identifier(
+            (DOMAIN, station_id), entry.entry_id
+        )
+        assert station_device.via_device_id == hub_device.id
+        assert station_device.entry_type is dr.DeviceEntryType.SERVICE
     cheapest = registry.async_get_entity_id("sensor", DOMAIN, "market_cheapest_benzina")
     average = registry.async_get_entity_id("sensor", DOMAIN, "market_average_benzina")
     assert cheapest
-    assert average
+    assert average == legacy_average.entity_id
+    assert registry.async_get(average).name == "My average"
+    assert registry.async_get(average).device_id == hub_device.id
+    assert registry.async_get(cheapest).device_id == hub_device.id
     first, second = entry.runtime_data.stations.values()
     data = dict(second.coordinator.data)
     data["fuels"] = {"Benzina_self": {"price": 1.2}}
@@ -145,4 +191,21 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
     assert float(hass.states.get(average).state) == 1.499
     assert registry.async_get(cheapest).config_subentry_id is None
     assert first.coordinator is not second.coordinator
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_empty_hub_registers_device(hass, monkeypatch):
+    monkeypatch.setattr(sensor, "MARKET_SUMMARY_FUELS", ())
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    entry = hub()
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    devices = dr.async_get(hass)
+    assert (
+        devices.async_get_device_by_identifier((DOMAIN, HUB_UNIQUE_ID), entry.entry_id) is not None
+    )
+    assert not er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     assert await hass.config_entries.async_unload(entry.entry_id)

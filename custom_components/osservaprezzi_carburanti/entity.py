@@ -7,12 +7,12 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import callback
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_STATION_ID, DOMAIN
+from .const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID
 from .coordinator import CarburantiDataUpdateCoordinator
 from .data_helpers import station_display_name
 
@@ -22,6 +22,18 @@ HOLIDAY_SCHEDULE_ID = 8
 FIXED_HOLIDAYS = frozenset(
     {(1, 1), (1, 6), (4, 25), (5, 1), (6, 2), (8, 15), (11, 1), (12, 8), (12, 25), (12, 26)}
 )
+
+
+def hub_device_info() -> DeviceInfo:
+    """Return the device info for the hub and its market summary sensors."""
+    return DeviceInfo(
+        identifiers={(DOMAIN, HUB_UNIQUE_ID)},
+        entry_type=DeviceEntryType.SERVICE,
+        manufacturer="MIMIT",
+        model="Osservaprezzi Carburanti",
+        translation_key="hub",
+        configuration_url="https://carburanti.mise.gov.it/",
+    )
 
 
 def _is_italian_holiday(check_date: date) -> bool:
@@ -186,8 +198,11 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
         """Return the device info shared by all station entities."""
         station_info = self.station_info
         station_name = station_display_name(station_info, self._station_id)
-        return DeviceInfo(
+        # HA 2026.3 uses via_device. Newer releases still accept it at runtime.
+        return DeviceInfo(  # type: ignore[typeddict-unknown-key]
             identifiers={(DOMAIN, self._station_id)},
+            via_device=(DOMAIN, HUB_UNIQUE_ID),
+            entry_type=DeviceEntryType.SERVICE,
             name=station_name,
             manufacturer=station_info.get("brand"),
             model=station_info.get("station_type") or "Fuel Station",

@@ -65,7 +65,8 @@ def test_manifest_invariants() -> None:
     """Enforce stable integration metadata and forbid pinning HA Core dependencies."""
     manifest = json.loads((COMPONENT_ROOT / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["domain"] == "osservaprezzi_carburanti"
-    assert manifest["integration_type"] == "service"
+    assert manifest["integration_type"] == "hub"
+    assert manifest["single_config_entry"] is True
     assert manifest["iot_class"] == "cloud_polling"
     assert manifest["config_flow"] is True
 

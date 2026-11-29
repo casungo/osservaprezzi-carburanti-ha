@@ -7,7 +7,11 @@ from datetime import UTC
 from types import SimpleNamespace
 
 from custom_components.osservaprezzi_carburanti import services as services_module
-from custom_components.osservaprezzi_carburanti.const import DOMAIN, SERVICE_COMPARE_STATIONS
+from custom_components.osservaprezzi_carburanti.const import (
+    DOMAIN,
+    HUB_UNIQUE_ID,
+    SERVICE_COMPARE_STATIONS,
+)
 
 
 class _Coordinator:
@@ -284,15 +288,18 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
 
     c1 = _RefreshCoord("101")
     c2 = _RefreshCoord("202")
+    hub_target = _RefreshCoord(HUB_UNIQUE_ID)
+    legacy_target = _RefreshCoord("market_summary")
+    devices = {
+        "dev1": SimpleNamespace(identifiers={(DOMAIN, "101")}),
+        "hub": SimpleNamespace(identifiers={(DOMAIN, HUB_UNIQUE_ID)}),
+        "legacy": SimpleNamespace(identifiers={(DOMAIN, "market_summary")}),
+    }
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", _RefreshCoord)
     monkeypatch.setattr(
         services_module.dr,
         "async_get",
-        lambda _hass: SimpleNamespace(
-            async_get=lambda dev_id: (
-                SimpleNamespace(identifiers={(DOMAIN, "101")}) if dev_id == "dev1" else None
-            )
-        ),
+        lambda _hass: SimpleNamespace(async_get=devices.get),
     )
     monkeypatch.setattr(
         services_module.er,
@@ -306,7 +313,14 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
 
     registry = _ServiceRegistry()
     hass = SimpleNamespace(
-        data={DOMAIN: {"e1": {"coordinator": c1}, "e2": {"coordinator": c2}}},
+        data={
+            DOMAIN: {
+                "e1": {"coordinator": c1},
+                "e2": {"coordinator": c2},
+                "hub": {"coordinator": hub_target},
+                "legacy": {"coordinator": legacy_target},
+            }
+        },
         services=registry,
     )
     _add_hub(hass)
@@ -317,7 +331,7 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
         handler(
             SimpleNamespace(
                 data={
-                    "device_id": ["dev1", "missing_dev"],
+                    "device_id": ["dev1", "hub", "legacy", "missing_dev"],
                     "entity_id": ["sensor.s2", "sensor.missing"],
                 }
             )
@@ -326,6 +340,8 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
     assert set(result["refreshed_station_ids"]) == {"101", "202"}
     c1.async_request_manual_refresh.assert_awaited_once()
     c2.async_request_manual_refresh.assert_awaited_once()
+    hub_target.async_request_manual_refresh.assert_not_awaited()
+    legacy_target.async_request_manual_refresh.assert_not_awaited()
 
 
 def test_services_ignore_unloaded_and_missing_runtime_entries():

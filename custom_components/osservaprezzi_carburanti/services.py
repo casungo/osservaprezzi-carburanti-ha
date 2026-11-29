@@ -22,6 +22,7 @@ from .const import (
     CONF_PRICE_STALE_HOURS,
     DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
+    HUB_UNIQUE_ID,
     SERVICE_CLEAR_CACHE,
     SERVICE_COMPARE_STATIONS,
     SERVICE_FORCE_CSV_UPDATE,
@@ -365,7 +366,8 @@ def async_register_services(hass: HomeAssistant) -> None:
                         requested_station_ids.update(
                             identifier
                             for domain, identifier in device.identifiers
-                            if domain == DOMAIN and identifier != "market_summary"
+                            if domain == DOMAIN
+                            and identifier not in {HUB_UNIQUE_ID, "market_summary"}
                         )
             if raw_entity_ids:
                 ent_reg = er.async_get(hass)

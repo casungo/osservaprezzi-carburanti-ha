@@ -1,4 +1,9 @@
 {
+  "device": {
+    "hub": {
+      "name": "Osservaprezzi Carburanti"
+    }
+  },
   "config": {
     "step": {
       "user": {

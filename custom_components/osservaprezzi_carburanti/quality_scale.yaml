@@ -1,0 +1,94 @@
+rules:
+  # Bronze
+  action-setup: done
+  appropriate-polling: done
+  brands: done
+  common-modules: done
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency: done
+  docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: The integration provides no custom conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions:
+    status: todo
+    comment: Document how to remove the integration and its stored data.
+  docs-triggers:
+    status: exempt
+    comment: The integration provides no custom triggers. The price-change event is documented.
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup:
+    status: todo
+    comment: The initial station API refresh runs in the background after setup.
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable:
+    status: todo
+    comment: Verify outage and recovery logging for all refresh paths, including cached data.
+  parallel-updates: done
+  reauthentication-flow:
+    status: exempt
+    comment: The public MIMIT endpoints require no authentication.
+  test-coverage: done
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: Users choose stations from a public registry during configuration.
+  discovery-update-info:
+    status: exempt
+    comment: The integration has no automatic discovery flow.
+  docs-data-update:
+    status: todo
+    comment: Document when live station data and the cached registry are refreshed.
+  docs-examples: done
+  docs-known-limitations:
+    status: todo
+    comment: Summarize coverage, upstream data freshness and optional station fields.
+  docs-supported-devices:
+    status: exempt
+    comment: The integration monitors stations from a public registry and supports no user hardware.
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: Users explicitly select each station to track.
+  entity-category: done
+  entity-device-class: done
+  entity-disabled-by-default: done
+  entity-translations:
+    status: todo
+    comment: Dynamic fuel-price names are assembled in Python.
+  exception-translations: done
+  icon-translations:
+    status: todo
+    comment: Dynamic fuel-price icons are selected in Python. Static station and service icons use icons.json.
+  reconfiguration-flow:
+    status: todo
+    comment: Station subentries support reconfiguration. The hub config flow has no reconfigure step.
+  repair-issues: done
+  stale-devices: done
+
+  # Platinum
+  async-dependency: done
+  inject-websession: done
+  strict-typing:
+    status: todo
+    comment: Extend strict typing to remaining Any annotations at API and configuration boundaries.

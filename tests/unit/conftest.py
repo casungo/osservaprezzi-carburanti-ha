@@ -25,12 +25,21 @@ class _MockEntity:
 class _MockSensorEntityDescription:
     key: str
     translation_key: str
-    icon: str
     entity_category: str
+    icon: str | None = None
 
 
 class _MockSensorEntity(_MockEntity):
     """Minimal sensor entity test double."""
+
+
+@dataclass
+class _MockBinarySensorEntityDescription:
+    key: str
+    translation_key: str
+    entity_category: str
+    entity_registry_enabled_default: bool
+    icon: str | None = None
 
 
 class _MockBinarySensorEntity(_MockEntity):
@@ -237,6 +246,9 @@ def _mock_ha_modules():
     sys.modules[
         "homeassistant.components.binary_sensor"
     ].BinarySensorEntity = _MockBinarySensorEntity
+    sys.modules[
+        "homeassistant.components.binary_sensor"
+    ].BinarySensorEntityDescription = _MockBinarySensorEntityDescription
     sys.modules["homeassistant.components.diagnostics"].async_redact_data = lambda data, keys: {
         key: "**REDACTED**" if key in keys else value for key, value in data.items()
     }

@@ -6,7 +6,9 @@ import re
 from pathlib import Path
 from string import Formatter
 
-import pytest
+from custom_components.osservaprezzi_carburanti.binary_sensor import (
+    SERVICE_BINARY_SENSOR_DESCRIPTIONS,
+)
 
 ROOT = Path(__file__).resolve().parents[2] / "custom_components" / "osservaprezzi_carburanti"
 FILES = (ROOT / "strings.json", ROOT / "translations/en.json", ROOT / "translations/it.json")
@@ -171,13 +173,9 @@ def test_removed_station_sensor_translation_keys() -> None:
 
 
 def test_service_entity_translation_keys() -> None:
-    tree = ast.parse((ROOT / "const.py").read_text(encoding="utf-8"))
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "SERVICE_ID_TO_TRANSLATION_KEY"
-            for target in node.targets
-        ):
-            mapping = ast.literal_eval(node.value)
-            assert set(mapping.values()) <= translations()[0]["entity"]["binary_sensor"].keys()
-            return
-    pytest.fail("SERVICE_ID_TO_TRANSLATION_KEY not found")
+    strings = translations()[0]["entity"]["binary_sensor"]
+    icons = json.loads((ROOT / "icons.json").read_text(encoding="utf-8"))["entity"]["binary_sensor"]
+    for description in SERVICE_BINARY_SENSOR_DESCRIPTIONS:
+        assert description.translation_key in strings
+        assert description.translation_key in icons
+        assert description.icon is None

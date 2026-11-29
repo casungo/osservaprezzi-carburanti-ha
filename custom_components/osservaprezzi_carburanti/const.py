@@ -55,69 +55,6 @@ API_REQUEST_INTERVAL_SECONDS = 2
 CSV_URL = "https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv"
 CSV_UPDATE_INTERVAL = 24  # hours
 
-# Additional services mapping
-ADDITIONAL_SERVICES = {
-    "1": {
-        "name": "Food&Beverage",
-        "icon": "mdi:food",
-    },
-    "2": {
-        "name": "Officina",
-        "icon": "mdi:car-wrench",
-    },
-    "3": {
-        "name": "Sosta Camper/Tir",
-        "icon": "mdi:truck",
-    },
-    "4": {
-        "name": "Scarico per camper",
-        "icon": "mdi:water-pump",
-    },
-    "5": {
-        "name": "Area bambini",
-        "icon": "mdi:human-child",
-    },
-    "6": {
-        "name": "Bancomat",
-        "icon": "mdi:cash-multiple",
-    },
-    "7": {
-        "name": "Servizi per disabili",
-        "icon": "mdi:wheelchair-accessibility",
-    },
-    "8": {
-        "name": "Wi-Fi",
-        "icon": "mdi:wifi",
-    },
-    "9": {
-        "name": "Gommista",
-        "icon": "mdi:tire",
-    },
-    "10": {
-        "name": "Autolavaggio",
-        "icon": "mdi:car-wash",
-    },
-    "11": {
-        "name": "Ricarica elettrica",
-        "icon": "mdi:ev-station",
-    },
-}
-
-# Map service IDs to translation keys for entity localization
-SERVICE_ID_TO_TRANSLATION_KEY = {
-    "1": "food_beverage",
-    "2": "workshop",
-    "3": "parking",
-    "4": "dump_station",
-    "5": "playground",
-    "6": "atm",
-    "7": "disabled_access",
-    "8": "wifi",
-    "9": "tire_service",
-    "10": "car_wash",
-    "11": "ev_charging",
-}
-
 # Headers for API calls
 DEFAULT_HEADERS = {
     "Accept": "application/json",

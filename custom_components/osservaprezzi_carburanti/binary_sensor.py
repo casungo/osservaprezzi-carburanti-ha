@@ -3,17 +3,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorEntityDescription
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import (
-    ADDITIONAL_SERVICES,
-    SERVICE_ID_TO_TRANSLATION_KEY,
-)
 from .coordinator import CarburantiDataUpdateCoordinator
 from .entity import (
     OsservaprezziBaseEntity,
@@ -29,6 +25,28 @@ from .schedule import (
 )
 
 PARALLEL_UPDATES = 0
+
+SERVICE_BINARY_SENSOR_DESCRIPTIONS: tuple[BinarySensorEntityDescription, ...] = tuple(
+    BinarySensorEntityDescription(
+        key=service_id,
+        translation_key=translation_key,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    )
+    for service_id, translation_key in (
+        ("1", "food_beverage"),
+        ("2", "workshop"),
+        ("3", "parking"),
+        ("4", "dump_station"),
+        ("5", "playground"),
+        ("6", "atm"),
+        ("7", "disabled_access"),
+        ("8", "wifi"),
+        ("9", "tire_service"),
+        ("10", "car_wash"),
+        ("11", "ev_charging"),
+    )
+)
 
 
 async def async_setup_entry(
@@ -53,14 +71,13 @@ async def async_setup_entry(
             ):
                 entities.append(StationOpenClosedBinarySensor(coordinator, subentry))
             available_service_ids = _get_available_service_ids(data.get("services", []))
-            for service_id, service_info in ADDITIONAL_SERVICES.items():
+            for description in SERVICE_BINARY_SENSOR_DESCRIPTIONS:
+                service_id = description.key
                 if (
                     service_id in available_service_ids
                     and f"{station_id}_service_{service_id}" not in known_unique_ids
                 ):
-                    entities.append(
-                        StationServiceBinarySensor(coordinator, subentry, service_id, service_info)
-                    )
+                    entities.append(StationServiceBinarySensor(coordinator, subentry, description))
             if not entities:
                 return
             known_unique_ids.update(
@@ -154,34 +171,25 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
 class StationServiceBinarySensor(OsservaprezziBaseEntity, BinarySensorEntity):
     """Representation of a binary sensor for a specific station service."""
 
-    _attr_entity_registry_enabled_default = False
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    entity_description: BinarySensorEntityDescription
     _attr_has_entity_name = True
 
     def __init__(
         self,
         coordinator: CarburantiDataUpdateCoordinator,
         subentry: ConfigSubentry,
-        service_id: str,
-        service_info: dict[str, str],
+        description: BinarySensorEntityDescription,
     ) -> None:
         """Initialize the service binary sensor."""
         super().__init__(coordinator, subentry)
-        self._service_id = service_id
-        self._attr_unique_id = f"{self._station_id}_service_{service_id}"
-        translation_key = SERVICE_ID_TO_TRANSLATION_KEY.get(service_id)
-        if translation_key:
-            self._attr_translation_key = translation_key
-        else:
-            self._attr_name = service_info["name"]
-        if not translation_key:
-            self._attr_icon = service_info["icon"]
+        self.entity_description = description
+        self._attr_unique_id = f"{self._station_id}_service_{description.key}"
 
     @property
     def is_on(self) -> bool:
         """Return True if the service is available at the station."""
         if not self.coordinator.data:
             return False
-        return self._service_id in _get_available_service_ids(
+        return self.entity_description.key in _get_available_service_ids(
             self.coordinator.data.get("services", [])
         )

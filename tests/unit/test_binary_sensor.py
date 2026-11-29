@@ -7,10 +7,11 @@ from datetime import datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from homeassistant.const import MATCH_ALL
+from homeassistant.const import MATCH_ALL, EntityCategory
 
 from custom_components.osservaprezzi_carburanti import binary_sensor as binary_sensor_module
 from custom_components.osservaprezzi_carburanti.binary_sensor import (
+    SERVICE_BINARY_SENSOR_DESCRIPTIONS,
     StationOpenClosedBinarySensor,
     StationServiceBinarySensor,
     async_setup_entry,
@@ -239,67 +240,31 @@ class TestOpenClosedSensor:
 
 
 class TestServiceBinarySensor:
-    def test_service_entity_uses_italian_name_for_known_service(self):
+    def test_service_entity_uses_description(self):
         coordinator = SimpleNamespace(data=_sample_station_data(), hass=SimpleNamespace())
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
-
-        entity = StationServiceBinarySensor(
-            coordinator,
-            entry,
-            "8",
-            {
-                "name": "Wi-Fi",
-                "icon": "mdi:wifi",
-                "description": "Wireless",
-                "image_url": "https://example.test/8.gif",
-            },
-        )
+        description = next(d for d in SERVICE_BINARY_SENSOR_DESCRIPTIONS if d.key == "8")
+        entity = StationServiceBinarySensor(coordinator, entry, description)
 
         assert entity._attr_unique_id == "12345_service_8"
         assert entity._attr_has_entity_name is True
-        assert entity._attr_translation_key == "wifi"
-        assert not hasattr(entity, "_attr_name")
+        assert entity.entity_description is description
+        assert description.translation_key == "wifi"
+        assert description.entity_category == EntityCategory.DIAGNOSTIC
+        assert description.entity_registry_enabled_default is False
         assert entity.is_on is True
 
-    def test_service_entity_falls_back_to_name_for_unknown_service(self):
-        coordinator = SimpleNamespace(
-            data={"services": ["99"], "station_info": {}}, hass=SimpleNamespace()
-        )
-        entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
+        coordinator.data = {"services": ["99"]}
+        assert entity.is_on is False
 
-        entity = StationServiceBinarySensor(
-            coordinator,
-            entry,
-            "99",
-            {
-                "name": "Custom Service",
-                "icon": "mdi:star",
-                "description": "Custom upstream service",
-                "image_url": "https://example.test/99.gif",
-            },
-        )
-
-        assert entity._attr_name == "Custom Service"
-        assert not hasattr(entity, "_attr_translation_key")
-        assert entity.is_on is True
-
-    def test_service_sensor_without_data_is_off_and_keeps_icon(self):
+    def test_service_sensor_without_data_is_off(self):
         coordinator = SimpleNamespace(data=None, hass=SimpleNamespace())
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
         entity = StationServiceBinarySensor(
-            coordinator,
-            entry,
-            "99",
-            {
-                "name": "Custom",
-                "icon": "mdi:star",
-                "description": "Desc",
-                "image_url": "https://example.test",
-            },
+            coordinator, entry, SERVICE_BINARY_SENSOR_DESCRIPTIONS[0]
         )
 
         assert entity.is_on is False
-        assert entity._attr_icon == "mdi:star"
 
 
 def test_open_closed_sensor_caches_state_reschedules_and_checks_coordinator_availability(
@@ -348,13 +313,12 @@ def test_open_closed_sensor_caches_state_reschedules_and_checks_coordinator_avai
     assert sensor.available is False
 
 
-def test_open_closed_extra_state_attributes_and_service_disabled_default(monkeypatch):
+def test_open_closed_extra_state_attributes(monkeypatch):
     monkeypatch.setattr(binary_sensor_module.dt_util, "now", lambda: datetime(2026, 6, 1, 12, 0))
     coordinator = SimpleNamespace(data={"opening_hours": []}, hass="hass", last_update_success=True)
     entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
     sensor = StationOpenClosedBinarySensor(coordinator, entry)
 
-    assert StationServiceBinarySensor._attr_entity_registry_enabled_default is False
     assert sensor.extra_state_attributes == {
         "self_service_available": None,
         "served_available": None,

@@ -74,25 +74,21 @@ INFO_SENSOR_DESCRIPTORS: tuple[SensorEntityDescription, ...] = (
     SensorEntityDescription(
         key="company",
         translation_key="station_company",
-        icon="mdi:office-building",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SensorEntityDescription(
         key="phoneNumber",
         translation_key="station_phone",
-        icon="mdi:phone",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SensorEntityDescription(
         key="email",
         translation_key="station_email",
-        icon="mdi:email",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SensorEntityDescription(
         key="website",
         translation_key="station_website",
-        icon="mdi:web",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
 )

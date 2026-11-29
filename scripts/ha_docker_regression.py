@@ -305,12 +305,11 @@ modules = [
 for module_name in modules:
     importlib.import_module(module_name)
 
-from custom_components.{DOMAIN}.const import ADDITIONAL_SERVICES, SERVICE_ID_TO_TRANSLATION_KEY
+from custom_components.{DOMAIN}.binary_sensor import SERVICE_BINARY_SENSOR_DESCRIPTIONS
 from custom_components.{DOMAIN}.entity import _get_available_service_ids
 
-missing = set(ADDITIONAL_SERVICES) - set(SERVICE_ID_TO_TRANSLATION_KEY)
-if missing:
-    raise AssertionError(f"Missing service translation keys: {{sorted(missing)}}")
+if not all(description.translation_key for description in SERVICE_BINARY_SENSOR_DESCRIPTIONS):
+    raise AssertionError("Missing service translation keys")
 
 normalized = _get_available_service_ids([{{"id": 1}}, "2", 3, {{"other": "ignored"}}])
 if normalized != {{"1", "2", "3"}}:

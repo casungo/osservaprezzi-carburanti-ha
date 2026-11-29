@@ -21,6 +21,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_CRON_EXPRESSION,
+    CONF_MARKET_SUMMARY_ENABLED,
+    CONF_MARKET_SUMMARY_FUELS,
     CONF_MIGRATED_TO_HUB,
     CONF_PRICE_STALE_HOURS,
     CONF_STATION_ID,
@@ -28,6 +30,7 @@ from .const import (
     CONF_TRACKED_SERVICE_MODES,
     CSV_UPDATE_INTERVAL,
     DEFAULT_CRON_EXPRESSION,
+    DEFAULT_MARKET_SUMMARY_ENABLED,
     DOMAIN,
     HUB_UNIQUE_ID,
     SUBENTRY_TYPE_STATION,
@@ -38,6 +41,7 @@ from .csv_manager import (
     CSV_MANAGER_DATA_KEY,
     get_shared_csv_manager,
 )
+from .data_helpers import fuel_display_name, normalize_service_mode
 from .entity import hub_device_info
 from .runtime import OsservaprezziConfigEntry, OsservaprezziRuntimeData, StationRuntimeData
 from .services import async_register_services as _async_register_services
@@ -399,18 +403,51 @@ def _async_cleanup_stale_registry(
     device_registry: dr.DeviceRegistry,
     hub_device_id: str,
 ) -> None:
-    """Remove registry records for obsolete station associations."""
+    """Remove registry records for obsolete stations and excluded sensors."""
     station_ids = {
         subentry_id: str(subentry.data[CONF_STATION_ID])
         for subentry_id, subentry in entry.subentries.items()
         if subentry.subentry_type == SUBENTRY_TYPE_STATION
     }
+    market_enabled = entry.options.get(CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED)
+    market_fuels = {fuel.lower() for fuel in entry.options.get(CONF_MARKET_SUMMARY_FUELS, [])}
     entity_registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
-        if entity.config_subentry_id is None:
+        subentry_id = entity.config_subentry_id
+        if subentry_id is None:
+            if entity.domain == "sensor" and entity.unique_id.startswith(
+                ("market_cheapest_", "market_average_")
+            ):
+                fuel = entity.unique_id.removeprefix("market_cheapest_").removeprefix(
+                    "market_average_"
+                )
+                if not market_enabled or (market_fuels and fuel not in market_fuels):
+                    entity_registry.async_remove(entity.entity_id)
             continue
-        station_id = station_ids.get(entity.config_subentry_id)
-        if station_id is None or not entity.unique_id.startswith(f"{station_id}_"):
+
+        station_id = station_ids.get(subentry_id)
+        prefix = f"{station_id}_"
+        if station_id is None or not entity.unique_id.startswith(prefix):
+            entity_registry.async_remove(entity.entity_id)
+            continue
+        if entity.domain != "sensor":
+            continue
+
+        suffix = entity.unique_id.removeprefix(prefix)
+        fuel, separator, mode = suffix.rpartition("_")
+        if not separator or mode not in ("self", "servito"):
+            continue
+        station_options = {**entry.options, **entry.subentries[subentry_id].data}
+        tracked_fuels = {fuel.lower() for fuel in station_options.get(CONF_TRACKED_FUELS, [])}
+        tracked_service_modes = {
+            normalize_service_mode(mode)
+            for mode in station_options.get(CONF_TRACKED_SERVICE_MODES, [])
+        }
+        if (
+            tracked_fuels
+            and fuel.lower() not in tracked_fuels
+            and fuel_display_name(fuel).lower() not in tracked_fuels
+        ) or (tracked_service_modes and normalize_service_mode(mode) not in tracked_service_modes):
             entity_registry.async_remove(entity.entity_id)
 
     expected_identifiers = {(DOMAIN, station_id) for station_id in station_ids.values()}

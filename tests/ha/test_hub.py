@@ -266,6 +266,12 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     second.coordinator.async_set_updated_data({**data, "fuels": {}})
     await hass.async_block_till_done()
     assert hass.states.get(gpl).state == STATE_UNAVAILABLE
+    station_gpl = registry.async_get_entity_id("sensor", DOMAIN, "456_GPL_servito")
+    assert station_gpl
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get_entity_id("sensor", DOMAIN, "456_GPL_servito") == station_gpl
+    assert registry.async_get_entity_id("sensor", DOMAIN, "market_cheapest_gpl") == gpl
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -274,6 +280,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         payload = _station_payload(station_id)
         payload["fuels"][0]["insertDate"] = (dt_util.utcnow() - timedelta(hours=12)).isoformat()
         payload["fuels"].append({**payload["fuels"][0], "isSelf": False, "price": 1.9})
+        payload["fuels"].append({**payload["fuels"][-1], "name": "GPL", "fuelId": 4, "price": 0.8})
         return payload
 
     monkeypatch.setattr(
@@ -301,6 +308,25 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    registry = er.async_get(hass)
+
+    def entity_id(unique_id):
+        return registry.async_get_entity_id("sensor", DOMAIN, unique_id)
+
+    def state(unique_id):
+        return hass.states.get(entity_id(unique_id))
+
+    station_sensors = ("123_location", "123_next_change", "123_company")
+    hub_sensors = ("hub_csv_registry_last_update", "hub_monitored_stations")
+    preserved_ids = {
+        unique_id: entity_id(unique_id) for unique_id in (*station_sensors, *hub_sensors)
+    }
+    assert all(preserved_ids.values())
+    market_pairs = ("cheapest", "average")
+    removed_by_selection = [f"market_{kind}_gpl" for kind in market_pairs]
+    assert all(entity_id(unique_id) for unique_id in removed_by_selection)
+    assert entity_id("123_Benzina_self")
+    assert entity_id("123_GPL_servito")
     previous_runtime = entry.runtime_data
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
@@ -332,12 +358,11 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     assert {**entry.options, **overridden.coordinator.subentry.data}[
         "cron_expression"
     ] == "0 7 * * *"
-    registry = er.async_get(hass)
-
-    def state(unique_id):
-        return hass.states.get(registry.async_get_entity_id("sensor", DOMAIN, unique_id))
-
-    assert state("123_Benzina_self").state == STATE_UNAVAILABLE
+    assert entity_id("123_Benzina_self") is None
+    assert entity_id("123_GPL_servito") is None
+    assert entity_id("456_GPL_servito")
+    assert all(entity_id(unique_id) is None for unique_id in removed_by_selection)
+    assert {unique_id: entity_id(unique_id) for unique_id in preserved_ids} == preserved_ids
     assert state("123_Benzina_servito").attributes["price_is_stale"] is False
     assert state("456_Benzina_self").attributes["price_is_stale"] is True
     assert state("market_cheapest_metano").state == STATE_UNAVAILABLE
@@ -364,8 +389,30 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert state("market_average_benzina").state == STATE_UNAVAILABLE
+    assert all(
+        entity_id(f"market_{kind}_{fuel}") is None
+        for kind in market_pairs
+        for fuel in ("benzina", "metano", "gpl")
+    )
+    assert {unique_id: entity_id(unique_id) for unique_id in preserved_ids} == preserved_ids
     assert state("123_Benzina_servito") is not None
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "tracked_fuels": [],
+            "tracked_service_modes": [],
+            "market_summary_enabled": True,
+            "market_summary_fuels": ["Benzina", "GPL"],
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert state("123_Benzina_self") is not None
+    assert state("123_GPL_servito") is not None
+    assert all(state(unique_id) is not None for unique_id in removed_by_selection)
+    assert all(state(f"market_{kind}_benzina") is not None for kind in market_pairs)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

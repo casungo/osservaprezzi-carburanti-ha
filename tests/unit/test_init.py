@@ -1299,6 +1299,7 @@ def test_refresh_cannot_recreate_repair_for_removed_subentry(monkeypatch) -> Non
 def test_stale_cleanup_matches_each_entity_to_its_own_subentry(monkeypatch) -> None:
     entry = SimpleNamespace(
         entry_id="hub",
+        options={},
         subentries={
             key: SimpleNamespace(subentry_type="station", data={"station_id": station_id})
             for key, station_id in (("first", "123"), ("second", "456"))
@@ -1308,6 +1309,7 @@ def test_stale_cleanup_matches_each_entity_to_its_own_subentry(monkeypatch) -> N
         {
             entity_id: SimpleNamespace(
                 entity_id=entity_id,
+                domain="sensor",
                 unique_id=unique_id,
                 config_entry_id=entry_id,
                 config_subentry_id=subentry_id,
@@ -1327,6 +1329,88 @@ def test_stale_cleanup_matches_each_entity_to_its_own_subentry(monkeypatch) -> N
 
     assert registry.removed == ["sensor.replaced", "sensor.removed"]
     assert registry.updated == []
+
+
+@pytest.mark.parametrize(
+    ("market_options", "removed_market_fuels"),
+    [
+        ({}, []),
+        ({"market_summary_fuels": ["BENZINA"]}, ["gpl"]),
+        ({"market_summary_enabled": False}, ["benzina", "gpl"]),
+    ],
+)
+def test_stale_cleanup_removes_only_excluded_sensors(
+    monkeypatch, market_options, removed_market_fuels
+) -> None:
+    entry = SimpleNamespace(
+        entry_id="hub",
+        options={
+            "tracked_fuels": ["benzina", "Diesel Premium"],
+            "tracked_service_modes": ["SERVITO"],
+            **market_options,
+        },
+        subentries={
+            "inherited": SimpleNamespace(subentry_type="station", data={"station_id": "123"}),
+            "overridden": SimpleNamespace(
+                subentry_type="station",
+                data={"station_id": "456", "tracked_fuels": [], "tracked_service_modes": []},
+            ),
+        },
+    )
+    entities = (
+        [
+            ("sensor", "123_" + suffix, "inherited")
+            for suffix in (
+                "Benzina_servito",
+                "Benzina_self",
+                "GPL_servito",
+                "Diesel_Premium_servito",
+                "location",
+                "next_change",
+                "company",
+                "phoneNumber",
+                "email",
+                "website",
+            )
+        ]
+        + [
+            ("binary_sensor", "123_GPL_self", "inherited"),
+            ("sensor", "456_GPL_self", "overridden"),
+            ("button", "hub_refresh_all_prices", None),
+            ("sensor", "hub_csv_registry_last_update", None),
+            ("sensor", "hub_monitored_stations", None),
+        ]
+        + [
+            ("sensor", f"market_{kind}_{fuel}", None)
+            for fuel in ("benzina", "gpl")
+            for kind in ("cheapest", "average")
+        ]
+    )
+    registry = FakeEntityRegistry(
+        {
+            f"{domain}.{unique_id}": SimpleNamespace(
+                entity_id=f"{domain}.{unique_id}",
+                domain=domain,
+                unique_id=unique_id,
+                config_entry_id=entry.entry_id,
+                config_subentry_id=subentry_id,
+            )
+            for domain, unique_id, subentry_id in entities
+        }
+    )
+    monkeypatch.setattr(init_module.er, "async_get", lambda hass: registry)
+
+    init_module._async_cleanup_stale_registry(MagicMock(), entry, MagicMock(), "hub_device")
+
+    assert registry.removed == [
+        "sensor.123_Benzina_self",
+        "sensor.123_GPL_servito",
+        *(
+            f"sensor.market_{kind}_{fuel}"
+            for fuel in removed_market_fuels
+            for kind in ("cheapest", "average")
+        ),
+    ]
 
 
 @pytest.mark.parametrize("suffix", ["address", "nomeImpianto", "name", "id", "brand"])
@@ -2096,7 +2180,9 @@ def test_refresh_service_reports_coordinator_failure_without_exception(monkeypat
 @pytest.mark.parametrize("modern", [False, True])
 def test_stale_cleanup_removes_orphaned_devices(monkeypatch, modern) -> None:
     hass = MagicMock()
-    entry = SimpleNamespace(entry_id="entry_1", data={init_module.CONF_STATION_ID: "200"})
+    entry = SimpleNamespace(
+        options={}, entry_id="entry_1", data={init_module.CONF_STATION_ID: "200"}
+    )
     entity_registry = SimpleNamespace(
         entities={},
         async_remove=MagicMock(),
@@ -2165,7 +2251,7 @@ def test_initial_refresh_continues_when_last_refresh_from_cache(monkeypatch) -> 
 
 
 def test_cleanup_moves_market_summary_to_hub(monkeypatch) -> None:
-    entry = SimpleNamespace(entry_id="entry", data={init_module.CONF_STATION_ID: "1"})
+    entry = SimpleNamespace(options={}, entry_id="entry", data={init_module.CONF_STATION_ID: "1"})
     entities = {
         key: SimpleNamespace(
             platform=init_module.DOMAIN,
@@ -2351,6 +2437,7 @@ def test_setup_ignores_other_subentry_types(monkeypatch):
         entry_id="hub",
         title="Hub",
         data={},
+        options={},
         subentries={"other": SimpleNamespace(subentry_type="other")},
         async_on_unload=MagicMock(),
         add_update_listener=MagicMock(),

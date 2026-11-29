@@ -40,6 +40,7 @@ def _make_coordinator() -> CarburantiDataUpdateCoordinator:
     coordinator.csv_manager = MagicMock()
     coordinator.data = None
     coordinator.last_refresh_from_cache = False
+    coordinator._in_outage_fallback = False
     coordinator._store = MagicMock()
     coordinator._store.async_save = AsyncMock()
     coordinator._store.async_load = AsyncMock(return_value=None)
@@ -648,6 +649,33 @@ class TestCoordinatorUpdates:
         assert len(warnings) == 1
         assert warnings[0].levelno == logging.WARNING
         assert "Keeping last known data" in warnings[0].getMessage()
+
+    def test_cache_fallback_logs_outage_and_recovery_transitions(self, monkeypatch, caplog):
+        coordinator = _make_coordinator()
+        coordinator.data = {"last": "known"}
+        coordinator._fast_fail_next_refresh = True
+        coordinator._process_station_data = MagicMock(return_value={"last": "live"})
+        error = aiohttp.ClientError("temporary")
+        monkeypatch.setattr(
+            coordinator_module,
+            "fetch_station_data",
+            AsyncMock(side_effect=[error, error, {}, {}, error]),
+        )
+        caplog.set_level(logging.DEBUG, logger=coordinator_module.__name__)
+
+        for from_cache in (True, True, False, False, True):
+            payload = asyncio.run(coordinator._async_fetch_station_data())
+            assert coordinator.last_refresh_from_cache is from_cache
+            assert payload == {"last": "known" if from_cache else "live"}
+
+        fallback = f"Keeping last known data for station {coordinator.station_id} after transient update failure: temporary"
+        recovery = f"Recovered live price updates for station {coordinator.station_id}"
+        assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
+            (logging.WARNING, fallback),
+            (logging.DEBUG, fallback),
+            (logging.INFO, recovery),
+            (logging.WARNING, fallback),
+        ]
 
     def test_async_update_data_does_not_persist_identical_fallback(
         self, monkeypatch: pytest.MonkeyPatch

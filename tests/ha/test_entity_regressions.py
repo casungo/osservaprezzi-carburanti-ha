@@ -15,6 +15,7 @@ from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, is_callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.icon import async_get_icons
 from homeassistant.helpers.translation import async_translate_state_attr
 from homeassistant.util import dt as dt_util
 
@@ -39,7 +40,23 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
     hass.config.language = language
     await hass.config.async_set_time_zone("Europe/Rome")
     payload = _station_payload()
-    payload["fuels"].append({**payload["fuels"][0], "isSelf": False})
+    fuel_icons = {
+        "Benzina": ("petrol", "mdi:gas-station"),
+        "HVO": ("diesel", "mdi:fuel"),
+        "GPL": ("lpg", "mdi:gas-cylinder"),
+        "GNL": ("methane", "mdi:molecule-co2"),
+        "LNG": ("methane", "mdi:molecule-co2"),
+        "CNG": ("methane", "mdi:molecule-co2"),
+        "Biometano": ("methane", "mdi:molecule-co2"),
+        "L-GNC": ("methane", "mdi:molecule-co2"),
+        "Other": ("other", "mdi:currency-eur"),
+    }
+    petrol = payload["fuels"][0]
+    payload["fuels"] = [
+        {**petrol, "name": fuel, "fuelId": fuel_id, "isSelf": is_self}
+        for fuel_id, fuel in enumerate(fuel_icons, start=1)
+        for is_self in (True, False)
+    ]
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         AsyncMock(return_value=payload),
@@ -71,6 +88,7 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
         f"{STATION_ID}_Benzina_self",
         config_entry=entry,
         suggested_object_id="station_benzina_self",
+        translation_key="fuel_price_self",
     )
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -89,10 +107,10 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
         assert entity_registry.async_get(entity_id).translation_key == translation_key
 
     for fuel_suffix, translation_key, expected_name, expected_id in (
-        ("self", "fuel_price_self", "Self", existing_self_price.entity_id),
+        ("self", "fuel_price_petrol_self", "Self", existing_self_price.entity_id),
         (
             "servito",
-            "fuel_price_served",
+            "fuel_price_petrol_served",
             served_name,
             f"sensor.union_borghesano_lucchese_benzina_{served_name.lower()}",
         ),
@@ -105,6 +123,18 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
         assert registered.translation_key == translation_key
         assert registered.original_name == f"Benzina {expected_name}"
         assert hass.states.get(entity_id).name == f"{payload['name']} Benzina {expected_name}"
+
+    icons = await async_get_icons(hass, "entity", [DOMAIN])
+    for fuel, (category, icon) in fuel_icons.items():
+        for suffix, mode in (("self", "self"), ("servito", "served")):
+            entity_id = entity_registry.async_get_entity_id(
+                "sensor", DOMAIN, f"{STATION_ID}_{fuel}_{suffix}"
+            )
+            assert entity_id is not None
+            key = f"fuel_price_{category}_{mode}"
+            assert entity_registry.async_get(entity_id).translation_key == key
+            assert icons[DOMAIN]["sensor"][key]["default"] == icon
+            assert "icon" not in hass.states.get(entity_id).attributes
 
     open_id = entity_registry.async_get_entity_id(
         "binary_sensor", DOMAIN, f"{STATION_ID}_open_closed"

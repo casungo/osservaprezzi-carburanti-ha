@@ -121,7 +121,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         super()._handle_coordinator_update()
 
     @callback
-    def _handle_time_tick(self, now: Any) -> None:
+    def _handle_time_tick(self, now: datetime) -> None:
         self._open = self._is_currently_open(dt_util.as_local(now))
         super()._handle_time_tick(now)
 

@@ -6,7 +6,6 @@ import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from math import asin, cos, degrees, isfinite, pi, radians, sin, sqrt
-from typing import Any
 
 from .data_helpers import as_coordinate
 
@@ -53,7 +52,7 @@ def _station_sort_id(station_id: str) -> tuple[int, int | str]:
     return 1, station_id.casefold()
 
 
-def _normalize_text(value: Any) -> str:
+def _normalize_text(value: object) -> str:
     """Normalize text for accent-insensitive local matching."""
     text = unicodedata.normalize("NFKD", str(value or ""))
     return "".join(
@@ -62,7 +61,7 @@ def _normalize_text(value: Any) -> str:
 
 
 def _station_matches_filters(
-    station: Mapping[str, Any],
+    station: Mapping[str, object],
     *,
     municipality: str,
     province: str,
@@ -93,7 +92,7 @@ def _station_matches_filters(
 
 
 def _candidate_from_station(
-    station: Mapping[str, Any],
+    station: Mapping[str, object],
     *,
     distance_km: float | None,
 ) -> StationCandidate | None:
@@ -120,7 +119,7 @@ def _candidate_from_station(
 
 
 def find_nearby_stations(
-    stations: Iterable[Mapping[str, Any]],
+    stations: Iterable[Mapping[str, object]],
     *,
     latitude: float,
     longitude: float,
@@ -203,7 +202,7 @@ def find_nearby_stations(
 
 
 def find_stations_by_area(
-    stations: Iterable[Mapping[str, Any]],
+    stations: Iterable[Mapping[str, object]],
     *,
     municipality: str,
     province: str | None = None,
@@ -254,7 +253,7 @@ def find_stations_by_area(
     return tuple(candidates[:limit])
 
 
-def _optional_text(value: Any) -> str | None:
+def _optional_text(value: object) -> str | None:
     """Normalize an optional text value."""
     if value is None:
         return None

@@ -219,10 +219,34 @@
       "monitored_stations": {
         "name": "Monitored stations"
       },
-      "fuel_price_self": {
+      "fuel_price_petrol_self": {
         "name": "{fuel} Self"
       },
-      "fuel_price_served": {
+      "fuel_price_petrol_served": {
+        "name": "{fuel} Served"
+      },
+      "fuel_price_diesel_self": {
+        "name": "{fuel} Self"
+      },
+      "fuel_price_diesel_served": {
+        "name": "{fuel} Served"
+      },
+      "fuel_price_lpg_self": {
+        "name": "{fuel} Self"
+      },
+      "fuel_price_lpg_served": {
+        "name": "{fuel} Served"
+      },
+      "fuel_price_methane_self": {
+        "name": "{fuel} Self"
+      },
+      "fuel_price_methane_served": {
+        "name": "{fuel} Served"
+      },
+      "fuel_price_other_self": {
+        "name": "{fuel} Self"
+      },
+      "fuel_price_other_served": {
         "name": "{fuel} Served"
       },
       "location": {

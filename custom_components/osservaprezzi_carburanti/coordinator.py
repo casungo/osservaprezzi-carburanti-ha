@@ -56,6 +56,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         """Initialize the coordinator."""
         self.station_not_found = False
         self.last_refresh_from_cache = False
+        self._in_outage_fallback: bool = False
         self._fast_fail_next_refresh = False
         self.subentry = subentry
         self.station_id = str(subentry.data[CONF_STATION_ID])
@@ -184,6 +185,9 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                         )
                 processed_data = self._process_station_data(data)
                 self.last_refresh_from_cache = False
+                if self._in_outage_fallback:
+                    _LOGGER.info("Recovered live price updates for station %s", station_id)
+                    self._in_outage_fallback = False
                 return processed_data
             except aiohttp.ClientResponseError as err:
                 if err.status == 404:
@@ -206,11 +210,13 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                 await asyncio.sleep(delay)
 
         if self.data and self._is_transient_error(last_err):
-            _LOGGER.warning(
+            log_fallback = _LOGGER.debug if self._in_outage_fallback else _LOGGER.warning
+            log_fallback(
                 "Keeping last known data for station %s after transient update failure: %s",
                 station_id,
                 last_err,
             )
+            self._in_outage_fallback = True
             self.last_refresh_from_cache = True
             return self.data
 

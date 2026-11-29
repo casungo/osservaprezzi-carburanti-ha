@@ -16,7 +16,7 @@ from .const import (
 )
 
 
-def _finite_price(value: Any) -> float | None:
+def _finite_price(value: object) -> float | None:
     """Return a finite numeric price as float, if representable."""
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         return None
@@ -45,9 +45,9 @@ def price_stale_at(last_update: object, stale_hours: int) -> datetime | None:
 
 def price_metadata(
     *,
-    price: Any,
-    previous_price: Any,
-    last_update: Any,
+    price: object,
+    previous_price: object,
+    last_update: object,
     stale_hours: int,
 ) -> dict[str, Any]:
     """Return derived, presentation-safe price metadata."""
@@ -88,7 +88,7 @@ def price_metadata(
 
 def price_history_metadata(
     price: float | None,
-    history: list[dict[str, Any]] | None,
+    history: object,
 ) -> dict[str, Any]:
     """Return finite statistics for recorded prices."""
     prices = [

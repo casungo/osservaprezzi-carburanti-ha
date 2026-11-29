@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import SupportsFloat, SupportsIndex, cast
 
 from .const import ServiceMode
 
@@ -16,7 +16,7 @@ def fuel_unit(fuel_name: str) -> str:
     return "€/kg" if _WEIGHT_BASED_FUEL.search(fuel_name.replace("_", " ")) else "€/L"
 
 
-def as_coordinate(value: Any, minimum: float, maximum: float) -> float | None:
+def as_coordinate(value: object, minimum: float, maximum: float) -> float | None:
     """Validate a numeric coordinate without accepting booleans or nonfinite values."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -25,18 +25,20 @@ def as_coordinate(value: Any, minimum: float, maximum: float) -> float | None:
     return float(value)
 
 
-def parse_coordinate(value: Any, minimum: float, maximum: float) -> float | None:
+def parse_coordinate(value: object, minimum: float, maximum: float) -> float | None:
     """Convert a CSV coordinate, then apply the shared numeric validation."""
     if isinstance(value, bool):
         return None
     try:
-        coordinate = float(value.replace(",", ".") if isinstance(value, str) else value)
+        # Let float validate the external value and reject unsupported types.
+        numeric = value.replace(",", ".") if isinstance(value, str) else value
+        coordinate = float(cast(str | bytes | bytearray | SupportsFloat | SupportsIndex, numeric))
     except TypeError, ValueError, OverflowError:
         return None
     return as_coordinate(coordinate, minimum, maximum)
 
 
-def station_display_name(station: Mapping[str, Any], fallback: str = "") -> str:
+def station_display_name(station: Mapping[str, object], fallback: str = "") -> str:
     """Choose a public station name with a caller-supplied fallback."""
     for key in ("nomeImpianto", "name"):
         value = station.get(key)

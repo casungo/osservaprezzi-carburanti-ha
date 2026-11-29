@@ -2538,3 +2538,23 @@ def test_hub_setup_uses_cron_for_fresh_restored_station(monkeypatch, age, starts
     assert start_initial_refresh.call_count == int(starts_initial_refresh)
     if not starts_initial_refresh:
         assert station.initial_refresh_task is None
+
+
+@pytest.mark.parametrize(
+    ("identifier", "allowed"),
+    [("hub", False), ("123", False), ("456", False), ("789", True)],
+)
+def test_remove_config_entry_device(identifier, allowed):
+    entry = SimpleNamespace(
+        subentries={
+            "one": SimpleNamespace(subentry_type="station", data={"station_id": 123}),
+            "two": SimpleNamespace(subentry_type="station", data={"station_id": "456"}),
+            "other": SimpleNamespace(subentry_type="other", data={"station_id": "789"}),
+        }
+    )
+    device = SimpleNamespace(identifiers={(init_module.DOMAIN, identifier), ("other", "123")})
+
+    assert (
+        asyncio.run(init_module.async_remove_config_entry_device(MagicMock(), entry, device))
+        is allowed
+    )

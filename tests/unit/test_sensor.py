@@ -35,7 +35,7 @@ from custom_components.osservaprezzi_carburanti.sensor import (
     StationInfoSensor,
     StationLocationSensor,
     StationNextChangeSensor,
-    _get_fuel_icon,
+    _fuel_icon_category,
     _price_metadata,
     async_setup_entry,
 )
@@ -313,7 +313,7 @@ class TestEntitySetupRegression:
 
     @pytest.mark.parametrize(
         ("fuel_suffix", "translation_key"),
-        [("self", "fuel_price_self"), ("servito", "fuel_price_served")],
+        [("self", "fuel_price_lpg_self"), ("servito", "fuel_price_lpg_served")],
     )
     def test_price_sensor_preserves_fuel_acronyms_in_translation(
         self, fuel_suffix, translation_key
@@ -669,24 +669,25 @@ class TestHasValidOpeningHours:
         )
 
 
-class TestGetFuelIcon:
-    def test_benzina(self):
-        assert _get_fuel_icon("Benzina") == "mdi:gas-station"
-
-    def test_gasolio(self):
-        assert _get_fuel_icon("Gasolio") == "mdi:fuel"
-
-    def test_diesel(self):
-        assert _get_fuel_icon("Diesel") == "mdi:fuel"
-
-    def test_gpl(self):
-        assert _get_fuel_icon("GPL") == "mdi:gas-cylinder"
-
-    def test_metano(self):
-        assert _get_fuel_icon("Metano") == "mdi:molecule-co2"
-
-    def test_other(self):
-        assert _get_fuel_icon("Unknown Fuel") == "mdi:currency-eur"
+@pytest.mark.parametrize(
+    ("fuel", "category"),
+    [
+        ("Benzina", "petrol"),
+        ("Gasolio", "diesel"),
+        ("Diesel", "diesel"),
+        ("HVO", "diesel"),
+        ("GPL", "lpg"),
+        ("Metano", "methane"),
+        ("Biometano", "methane"),
+        ("GNL", "methane"),
+        ("LNG", "methane"),
+        ("CNG", "methane"),
+        ("L-GNC", "methane"),
+        ("Unknown Fuel", "other"),
+    ],
+)
+def test_fuel_icon_category(fuel, category):
+    assert _fuel_icon_category(fuel) == category
 
 
 class TestPriceMetadata:

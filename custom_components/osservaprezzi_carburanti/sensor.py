@@ -96,18 +96,18 @@ INFO_SENSOR_DESCRIPTORS: tuple[SensorEntityDescription, ...] = (
 )
 
 
-def _get_fuel_icon(fuel_name: str) -> str:
-    """Return the icon for the fuel type."""
-    fuel_name_lower = fuel_name.lower()
-    if "benzina" in fuel_name_lower:
-        return "mdi:gas-station"
-    if "gasolio" in fuel_name_lower or "diesel" in fuel_name_lower:
-        return "mdi:fuel"
-    if "gpl" in fuel_name_lower:
-        return "mdi:gas-cylinder"
-    if "metano" in fuel_name_lower:
-        return "mdi:molecule-co2"
-    return "mdi:currency-eur"
+def _fuel_icon_category(fuel_name: str) -> str:
+    """Return the icon category for the fuel type."""
+    fuel_name = fuel_name.lower()
+    if "benzina" in fuel_name:
+        return "petrol"
+    if any(name in fuel_name for name in ("gasolio", "diesel", "hvo")):
+        return "diesel"
+    if "gpl" in fuel_name:
+        return "lpg"
+    if any(name in fuel_name for name in ("metano", "gnl", "lng", "cng", "l-gnc")):
+        return "methane"
+    return "other"
 
 
 @dataclass(frozen=True)
@@ -117,7 +117,7 @@ class MarketPrice:
     price: float
     station: Mapping[str, Any]
     mode: str
-    updated: Any
+    updated: str | None
 
 
 @dataclass(frozen=True)
@@ -509,12 +509,11 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         self._fuel_display_name = fuel_display_name(self._fuel_name)
         self._attr_native_unit_of_measurement = fuel_unit(self._fuel_name)
         self._is_self_service = self._service_type == ServiceMode.SELF
-        self._attr_translation_key = (
-            "fuel_price_self" if self._is_self_service else "fuel_price_served"
-        )
+        category = _fuel_icon_category(self._fuel_name)
+        mode = "self" if self._is_self_service else "served"
+        self._attr_translation_key = f"fuel_price_{category}_{mode}"
         self._attr_translation_placeholders = {"fuel": self._fuel_display_name}
         self._attr_unique_id = f"{self._station_id}_{fuel_key}"
-        self._attr_icon = _get_fuel_icon(self._fuel_name)
         self._attr_suggested_display_precision = 3
 
     def _stale_hours(self) -> int:

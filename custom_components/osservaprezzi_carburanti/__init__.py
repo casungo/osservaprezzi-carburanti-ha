@@ -639,6 +639,19 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
     return True
 
 
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, config_entry: OsservaprezziConfigEntry, device_entry: dr.DeviceEntry
+) -> bool:
+    """Allow removal of devices that no longer represent configured stations."""
+    protected_identifiers = {
+        (DOMAIN, str(subentry.data[CONF_STATION_ID]))
+        for subentry in config_entry.subentries.values()
+        if subentry.subentry_type == SUBENTRY_TYPE_STATION
+    }
+    protected_identifiers.add((DOMAIN, HUB_UNIQUE_ID))
+    return device_entry.identifiers.isdisjoint(protected_identifiers)
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry) -> bool:
     """Unload the hub and its station resources."""
     if entry.data.get(CONF_MIGRATED_TO_HUB):

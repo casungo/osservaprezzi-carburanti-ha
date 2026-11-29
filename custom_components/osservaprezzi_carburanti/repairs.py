@@ -60,7 +60,7 @@ class StationNotFoundRepairFlow(
                     return entry, subentry
         return None
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> Any:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         """Choose how to repair the station."""
         found = self._find_station()
         if found is None:
@@ -116,7 +116,9 @@ class StationNotFoundRepairFlow(
         issue_registry.async_delete_issue(self.hass, DOMAIN, self.issue_id)
         return self.async_create_entry(data={})
 
-    async def async_step_remove_station(self, user_input: dict[str, Any] | None = None) -> Any:
+    async def async_step_remove_station(
+        self, user_input: dict[str, Any] | None = None
+    ) -> RepairsFlowResult:
         """Confirm removal of the station."""
         found = self._find_station()
         if found is not None:

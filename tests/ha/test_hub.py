@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from homeassistant.components.config import device_registry as device_registry_commands
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -723,3 +724,43 @@ async def test_hub_startup_restores_csv_timestamp_with_fresh_station_cache(hass,
     )
     assert dt_util.parse_datetime(hass.states.get(timestamp_id).state) == registry_updated_at
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_device_removal_protects_hub_and_configured_station(
+    hass, hass_ws_client, monkeypatch
+):
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(return_value=_station_payload("123")),
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    entry = hub("123")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.supports_remove_device
+
+    registry = dr.async_get(hass)
+    hub_device = registry.async_get_device_by_identifier((DOMAIN, HUB_UNIQUE_ID), entry.entry_id)
+    station_device = registry.async_get_device_by_identifier((DOMAIN, "123"), entry.entry_id)
+    assert hub_device is not None
+    assert station_device is not None
+    stale_device = registry.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, "456")}
+    )
+
+    client = await hass_ws_client(hass)
+    assert device_registry_commands.async_setup(hass)
+    for device in (hub_device, station_device, stale_device):
+        await client.send_json_auto_id(
+            {"type": "config/device_registry/remove", "device_id": device.id}
+        )
+        response = await client.receive_json()
+        if device == stale_device:
+            assert response["success"]
+            assert registry.async_get(device.id) is None
+        else:
+            assert not response["success"]
+            assert "rejected by integration" in response["error"]["message"]
+            assert registry.async_get(device.id) is not None

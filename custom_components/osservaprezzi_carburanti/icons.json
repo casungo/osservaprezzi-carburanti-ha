@@ -14,6 +14,36 @@
       }
     },
     "sensor": {
+      "fuel_price_petrol_self": {
+        "default": "mdi:gas-station"
+      },
+      "fuel_price_petrol_served": {
+        "default": "mdi:gas-station"
+      },
+      "fuel_price_diesel_self": {
+        "default": "mdi:fuel"
+      },
+      "fuel_price_diesel_served": {
+        "default": "mdi:fuel"
+      },
+      "fuel_price_lpg_self": {
+        "default": "mdi:gas-cylinder"
+      },
+      "fuel_price_lpg_served": {
+        "default": "mdi:gas-cylinder"
+      },
+      "fuel_price_methane_self": {
+        "default": "mdi:molecule-co2"
+      },
+      "fuel_price_methane_served": {
+        "default": "mdi:molecule-co2"
+      },
+      "fuel_price_other_self": {
+        "default": "mdi:currency-eur"
+      },
+      "fuel_price_other_served": {
+        "default": "mdi:currency-eur"
+      },
       "csv_registry_last_update": {
         "default": "mdi:calendar-clock"
       },

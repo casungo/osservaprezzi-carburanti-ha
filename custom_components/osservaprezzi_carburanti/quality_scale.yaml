@@ -23,8 +23,11 @@ rules:
   runtime-data: done
   test-before-configure: done
   test-before-setup:
-    status: todo
-    comment: The initial station API refresh runs in the background after setup.
+    status: exempt
+    comment: >-
+      The Hub monitors independent stations, restores cached data immediately, and
+      refreshes stations in the background so one slow or unreachable station
+      cannot block Hub setup or other stations.
   unique-config-entry: done
 
   # Silver
@@ -34,9 +37,7 @@ rules:
   docs-installation-parameters: done
   entity-unavailable: done
   integration-owner: done
-  log-when-unavailable:
-    status: todo
-    comment: Verify outage and recovery logging for all refresh paths, including cached data.
+  log-when-unavailable: done
   parallel-updates: done
   reauthentication-flow:
     status: exempt
@@ -69,18 +70,16 @@ rules:
   entity-disabled-by-default: done
   entity-translations: done
   exception-translations: done
-  icon-translations:
-    status: todo
-    comment: Dynamic fuel-price icons are selected in Python. Static station and service icons use icons.json.
+  icon-translations: done
   reconfiguration-flow:
-    status: todo
-    comment: Station subentries support reconfiguration. The hub config flow has no reconfigure step.
+    status: exempt
+    comment: >-
+      The Hub config entry holds no connection data (data={}). Hub settings are
+      managed through OptionsFlow, and station subentries have reconfigure flows.
   repair-issues: done
   stale-devices: done
 
   # Platinum
   async-dependency: done
   inject-websession: done
-  strict-typing:
-    status: todo
-    comment: Extend strict typing to remaining Any annotations at API and configuration boundaries.
+  strict-typing: done

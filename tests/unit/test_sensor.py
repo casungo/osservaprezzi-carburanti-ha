@@ -95,7 +95,8 @@ class TestEntitySetupRegression:
             data={CONF_STATION_ID: "12345"},
             async_on_unload=lambda unsubscribe: None,
         )
-        coordinator.config_entry = entry
+        coordinator.subentry = entry
+        coordinator.station_id = entry.data[CONF_STATION_ID]
         entry.runtime_data = OsservaprezziRuntimeData(
             stations={"subentry": SimpleNamespace(coordinator=coordinator)}
         )
@@ -138,7 +139,8 @@ class TestEntitySetupRegression:
             data={CONF_STATION_ID: "12345"},
             async_on_unload=unload_callbacks.append,
         )
-        coordinator.config_entry = entry
+        coordinator.subentry = entry
+        coordinator.station_id = entry.data[CONF_STATION_ID]
         entry.runtime_data = OsservaprezziRuntimeData(
             stations={"subentry": SimpleNamespace(coordinator=coordinator)}
         )
@@ -187,7 +189,8 @@ class TestEntitySetupRegression:
             data={CONF_STATION_ID: "12345"},
             async_on_unload=lambda unsubscribe: None,
         )
-        coordinator.config_entry = entry
+        coordinator.subentry = entry
+        coordinator.station_id = entry.data[CONF_STATION_ID]
         entry.runtime_data = OsservaprezziRuntimeData(
             stations={"subentry": SimpleNamespace(coordinator=coordinator)}
         )
@@ -217,7 +220,8 @@ class TestEntitySetupRegression:
             data={CONF_STATION_ID: "12345"},
             async_on_unload=lambda unsubscribe: None,
         )
-        coordinator.config_entry = entry
+        coordinator.subentry = entry
+        coordinator.station_id = entry.data[CONF_STATION_ID]
         entry.runtime_data = OsservaprezziRuntimeData(
             stations={"subentry": SimpleNamespace(coordinator=coordinator)}
         )
@@ -1118,7 +1122,7 @@ def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch
     coordinator = SimpleNamespace(
         data=_sample_station_data(), hass="hass", last_update_success=True
     )
-    entry = SimpleNamespace(data={CONF_STATION_ID: "12345"}, options={"price_stale_hours": 24})
+    entry = SimpleNamespace(data={CONF_STATION_ID: "12345", "price_stale_hours": 24})
     sensor = OsservaprezziStationSensor(coordinator, entry, "gasolio_self")
     sensor.async_write_ha_state = lambda: writes.append("written")
 
@@ -1173,11 +1177,11 @@ def test_setup_filters_fuel_sensors(options, expected):
     )
     entry = SimpleNamespace(
         entry_id="entry_1",
-        data={CONF_STATION_ID: "12345"},
-        options=options,
+        data={CONF_STATION_ID: "12345", **options},
         async_on_unload=lambda unsubscribe: None,
     )
-    coordinator.config_entry = entry
+    coordinator.subentry = entry
+    coordinator.station_id = entry.data[CONF_STATION_ID]
     entry.runtime_data = OsservaprezziRuntimeData(
         stations={"subentry": SimpleNamespace(coordinator=coordinator)}
     )

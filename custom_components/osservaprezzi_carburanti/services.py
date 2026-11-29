@@ -20,7 +20,6 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_PRICE_STALE_HOURS,
-    CONF_STATION_ID,
     DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     SERVICE_CLEAR_CACHE,
@@ -251,11 +250,8 @@ def async_register_services(hass: HomeAssistant) -> None:
                 continue
             station_info = coordinator.data.get("station_info", {})
             station_name = station_display_name(station_info, entry_id)
-            stale_hours = getattr(coordinator, "config_entry", None)
-            configured_stale_hours = (
-                stale_hours.options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS)
-                if stale_hours is not None
-                else DEFAULT_PRICE_STALE_HOURS
+            configured_stale_hours = coordinator.subentry.data.get(
+                CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS
             )
             fuels: dict[str, Any] = {}
             for fuel_key, fuel_info in coordinator.data.get("fuels", {}).items():
@@ -380,7 +376,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             coordinators = [
                 (entry_id, coordinator)
                 for entry_id, coordinator in coordinators
-                if str(coordinator.config_entry.data.get(CONF_STATION_ID)) in requested_station_ids
+                if coordinator.station_id in requested_station_ids
                 or entry_id in requested_subentry_ids
             ]
         if not coordinators:
@@ -391,10 +387,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             )
 
         await _async_refresh_coordinators(coordinators, "Price refresh")
-        refreshed_station_ids = [
-            str(coordinator.config_entry.data.get(CONF_STATION_ID))
-            for _, coordinator in coordinators
-        ]
+        refreshed_station_ids = [coordinator.station_id for _, coordinator in coordinators]
         return cast(
             ServiceResponse,
             {
@@ -437,10 +430,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 limit=int(call.data.get("limit", 20)),
             )
         candidates = await hass.async_add_executor_job(search)
-        configured_station_ids = {
-            str(coordinator.config_entry.data.get(CONF_STATION_ID))
-            for _, coordinator in _iter_coordinators()
-        }
+        configured_station_ids = {coordinator.station_id for _, coordinator in _iter_coordinators()}
         return {
             "results": [
                 {

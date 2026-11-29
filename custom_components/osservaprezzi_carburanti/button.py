@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -24,7 +24,7 @@ async def async_setup_entry(
     for subentry_id, station in entry.runtime_data.stations.items():
         coordinator = station.coordinator
         async_add_entities(
-            [StationRefreshButton(coordinator, coordinator.config_entry)],
+            [StationRefreshButton(coordinator, coordinator.subentry)],
             config_subentry_id=subentry_id,
         )
 
@@ -36,9 +36,11 @@ class StationRefreshButton(OsservaprezziBaseEntity, ButtonEntity):
     _attr_translation_key = "refresh_prices"
     _attr_entity_category = EntityCategory.CONFIG
 
-    def __init__(self, coordinator: CarburantiDataUpdateCoordinator, entry: ConfigEntry) -> None:
+    def __init__(
+        self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
+    ) -> None:
         """Initialize the station refresh action."""
-        super().__init__(coordinator, entry)
+        super().__init__(coordinator, subentry)
         self._attr_unique_id = f"{self._station_id}_refresh_prices"
 
     @property

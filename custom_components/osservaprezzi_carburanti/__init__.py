@@ -4,18 +4,19 @@ import asyncio
 import contextlib
 import logging
 from datetime import datetime, timedelta
-from types import MappingProxyType, SimpleNamespace
+from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 
 import homeassistant.helpers.config_validation as cv
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_platform, issue_registry
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_time_interval
-from homeassistant.helpers.storage import Store
+from homeassistant.helpers.storage import STORAGE_DIR, Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -37,7 +38,7 @@ from .csv_manager import (
     CSV_MANAGER_DATA_KEY,
     get_shared_csv_manager,
 )
-from .runtime import OsservaprezziRuntimeData, StationRuntimeData
+from .runtime import OsservaprezziConfigEntry, OsservaprezziRuntimeData, StationRuntimeData
 from .services import async_register_services as _async_register_services
 from .services import async_unregister_services
 
@@ -47,9 +48,6 @@ CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
 _CSV_MANAGER = CSV_MANAGER_DATA_KEY
 _CSV_UPDATE_LISTENER = "csv_update_listener"
-_INITIAL_REFRESH_TASK = "initial_refresh_task"
-_INITIAL_REFRESH_STOP_EVENT = "initial_refresh_stop_event"
-_REFRESH_RESULT_LISTENER = "refresh_result_listener"
 INITIAL_REFRESH_RETRY_INTERVAL = timedelta(minutes=30)
 STATION_NOT_FOUND_ISSUE = "station_not_found"
 
@@ -108,10 +106,12 @@ def _station_not_found_issue_id(subentry_id: str) -> str:
 
 
 def _async_create_station_not_found_issue(
-    hass: HomeAssistant, entry: ConfigEntry, station: StationRuntimeData
+    hass: HomeAssistant, entry: OsservaprezziConfigEntry, station: StationRuntimeData
 ) -> None:
     """Create a repair issue identifying the hub and station subentry."""
-    subentry = entry.subentries[station.subentry_id]
+    subentry = entry.subentries.get(station.subentry_id)
+    if subentry is None:
+        return
     issue_registry.async_create_issue(
         hass,
         DOMAIN,
@@ -132,7 +132,7 @@ def _async_delete_station_not_found_issue(hass: HomeAssistant, subentry_id: str)
 
 def _async_create_entry_task(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: OsservaprezziConfigEntry,
     coroutine: Any,
     name: str,
 ) -> asyncio.Task[None]:
@@ -146,7 +146,7 @@ def _async_create_entry_task(
 def _async_start_initial_refresh(
     hass: HomeAssistant,
     station: StationRuntimeData,
-    entry: ConfigEntry,
+    entry: OsservaprezziConfigEntry,
     stop_event: asyncio.Event,
 ) -> asyncio.Task[None]:
     """Start the initial refresh loop for a config entry."""
@@ -161,7 +161,7 @@ def _async_start_initial_refresh(
 async def _async_initial_refresh(
     hass: HomeAssistant,
     station: StationRuntimeData,
-    entry: ConfigEntry,
+    entry: OsservaprezziConfigEntry,
     stop_event: asyncio.Event,
 ) -> None:
     """Load the first station payload without blocking Home Assistant startup."""
@@ -228,7 +228,7 @@ async def _async_release_stations(stations: dict[str, StationRuntimeData]) -> No
         await station.coordinator.async_shutdown()
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry) -> bool:
     """Set up a hub and its station coordinators."""
     if entry.data.get(CONF_MIGRATED_TO_HUB):
         return True
@@ -261,24 +261,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
     stations: dict[str, StationRuntimeData] = {}
     entry.runtime_data = OsservaprezziRuntimeData(stations=stations)
-    domain_data[entry.entry_id] = {"stations": stations}
 
     async def _setup_station(subentry: ConfigSubentry) -> None:
-        station_id = str(subentry.data[CONF_STATION_ID])
-        # The coordinator still consumes the former entry interface. Each station
-        # needs an independent storage key until it accepts subentries directly.
-        station_entry = cast(
-            ConfigEntry,
-            SimpleNamespace(
-                entry_id=subentry.subentry_id,
-                unique_id=station_id,
-                title=subentry.title,
-                data=subentry.data,
-                options=subentry.data,
-            ),
-        )
-        coordinator = CarburantiDataUpdateCoordinator(hass, station_entry, csv_manager)
-        station = StationRuntimeData(subentry.subentry_id, station_id, coordinator)
+        coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, csv_manager)
+        station = StationRuntimeData(subentry.subentry_id, coordinator.station_id, coordinator)
         stations[subentry.subentry_id] = station
         await coordinator.async_restore()
         cron = subentry.data.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
@@ -315,10 +301,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     platforms_loaded: list[Platform] = []
     try:
+        await _async_cleanup_orphaned_stations(hass)
         for subentry in entry.subentries.values():
             if subentry.subentry_type == SUBENTRY_TYPE_STATION:
                 await _setup_station(subentry)
-        _async_cleanup_legacy_entity_registry(hass, entry)
+        _async_cleanup_stale_registry(hass, entry)
         existing = {id(platform) for platform in entity_platform.async_get_platforms(hass, DOMAIN)}
         setup_task = hass.async_create_task(
             hass.config_entries.async_forward_entry_setups(entry, PLATFORMS),
@@ -346,7 +333,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         "Failed to unload platforms after setup failure for %s", entry.title
                     )
             finally:
-                domain_data.pop(entry.entry_id, None)
                 await _async_release_stations(stations)
                 del entry.runtime_data
                 _async_remove_csv_owner_if_unused(hass)
@@ -361,52 +347,63 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-def _async_cleanup_legacy_entity_registry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Clean stale entity registry data left by previous releases."""
+async def _async_cleanup_orphaned_stations(hass: HomeAssistant) -> None:
+    """Remove station storage and repairs whose subentries no longer exist."""
+    storage_dir = Path(hass.config.path(STORAGE_DIR))
+    prefix = f"{DOMAIN}."
+    suffix = ".data"
+    paths = await hass.async_add_executor_job(lambda: list(storage_dir.glob(f"{prefix}*{suffix}")))
+    entries = hass.config_entries.async_entries(DOMAIN)
+    active_subentry_ids = {subentry_id for entry in entries for subentry_id in entry.subentries}
+    # Legacy entries still own their original storage until migration finishes.
+    owned_store_ids = active_subentry_ids | {entry.entry_id for entry in entries}
+    for path in paths:
+        if path.name[len(prefix) : -len(suffix)] not in owned_store_ids:
+            await Store(hass, 1, path.name).async_remove()
+
+    issue_prefix = f"{STATION_NOT_FOUND_ISSUE}_"
+    for domain, issue_id in list(issue_registry.async_get(hass).issues):
+        if domain == DOMAIN and issue_id.startswith(issue_prefix):
+            subentry_id = issue_id.removeprefix(issue_prefix)
+            if subentry_id not in active_subentry_ids:
+                _async_delete_station_not_found_issue(hass, subentry_id)
+
+
+def _async_cleanup_legacy_entity_registry(
+    hass: HomeAssistant, entry: OsservaprezziConfigEntry, station_id: str
+) -> None:
+    """Remove retired sensors and reset old default names during migration."""
+    entity_registry = er.async_get(hass)
+    prefix = f"{station_id}_"
+    for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
+        if not entity.unique_id.startswith(prefix):
+            continue
+        suffix = entity.unique_id.removeprefix(prefix)
+        if suffix in _LEGACY_REMOVED_ENTITY_UNIQUE_ID_SUFFIXES or (
+            entity.domain == "sensor" and suffix.startswith("service_")
+        ):
+            entity_registry.async_remove(entity.entity_id)
+        elif entity.name in _LEGACY_DEFAULT_ENTITY_NAMES:
+            entity_registry.async_update_entity(entity.entity_id, name=None)
+
+
+def _async_cleanup_stale_registry(hass: HomeAssistant, entry: OsservaprezziConfigEntry) -> None:
+    """Remove registry records for obsolete station associations."""
     station_ids = {
-        str(subentry.data[CONF_STATION_ID])
-        for subentry in entry.subentries.values()
-        if subentry.subentry_type == SUBENTRY_TYPE_STATION and CONF_STATION_ID in subentry.data
+        subentry_id: str(subentry.data[CONF_STATION_ID])
+        for subentry_id, subentry in entry.subentries.items()
+        if subentry.subentry_type == SUBENTRY_TYPE_STATION
     }
     entity_registry = er.async_get(hass)
-    removed_unique_ids = {
-        f"{station_id}_{suffix}"
-        for station_id in station_ids
-        for suffix in _LEGACY_REMOVED_ENTITY_UNIQUE_ID_SUFFIXES
-    }
-
-    for entity_entry in list(entity_registry.entities.values()):
-        if getattr(entity_entry, "platform", None) != DOMAIN:
+    for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
+        if entity.config_subentry_id is None:
             continue
-        if getattr(entity_entry, "config_entry_id", None) != entry.entry_id:
-            continue
-
-        unique_id = getattr(entity_entry, "unique_id", None)
-        entity_id = getattr(entity_entry, "entity_id", None)
-        if not isinstance(unique_id, str) or not isinstance(entity_id, str):
-            continue
-        if unique_id.startswith(("market_cheapest_", "market_average_")):
-            continue
-        if not any(unique_id.startswith(f"{station_id}_") for station_id in station_ids):
-            entity_registry.async_remove(entity_id)
-            continue
-
-        if entity_id.startswith("sensor.") and any(
-            unique_id.startswith(f"{station_id}_service_") for station_id in station_ids
-        ):
-            entity_registry.async_remove(entity_id)
-            continue
-
-        if unique_id in removed_unique_ids:
-            entity_registry.async_remove(entity_id)
-            continue
-
-        registry_name = getattr(entity_entry, "name", None)
-        if isinstance(registry_name, str) and registry_name in _LEGACY_DEFAULT_ENTITY_NAMES:
-            entity_registry.async_update_entity(entity_id, name=None)
+        station_id = station_ids.get(entity.config_subentry_id)
+        if station_id is None or not entity.unique_id.startswith(f"{station_id}_"):
+            entity_registry.async_remove(entity.entity_id)
 
     device_registry = dr.async_get(hass)
-    expected_identifiers = {(DOMAIN, station_id) for station_id in station_ids}
+    expected_identifiers = {(DOMAIN, station_id) for station_id in station_ids.values()}
     for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
         identifiers: set[tuple[str, str]] = getattr(device, "identifiers", set())
         if identifiers & expected_identifiers or (DOMAIN, "market_summary") in identifiers:
@@ -415,16 +412,24 @@ def _async_cleanup_legacy_entity_registry(hass: HomeAssistant, entry: ConfigEntr
             isinstance(item, tuple)
             and len(item) == 2
             and item[0] == DOMAIN
-            and item[1] not in station_ids
+            and item[1] not in station_ids.values()
             for item in identifiers
         ):
-            device_registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+            if hasattr(device, "config_entry_id"):
+                device_registry.async_remove_device(device.id)
+            else:
+                device_registry.async_update_device(
+                    device.id, remove_config_entry_id=entry.entry_id
+                )
 
 
 def _async_remove_csv_owner_if_unused(hass: HomeAssistant) -> bool:
     """Remove registry-wide resources when no config entries remain."""
     domain_data = hass.data.get(DOMAIN, {})
-    if any(isinstance(value, dict) and "stations" in value for value in domain_data.values()):
+    if any(
+        getattr(entry, "runtime_data", None) is not None
+        for entry in hass.config_entries.async_entries(DOMAIN)
+    ):
         return False
 
     listener = domain_data.pop(_CSV_UPDATE_LISTENER, None)
@@ -434,7 +439,7 @@ def _async_remove_csv_owner_if_unused(hass: HomeAssistant) -> bool:
     return True
 
 
-async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
+async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziConfigEntry) -> bool:
     """Migrate older config entries to the current schema."""
     _LOGGER.debug("Migrating config entry from version %s", config_entry.version)
 
@@ -447,6 +452,7 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
 
     if config_entry.version == 2:
         station_id = str(config_entry.data[CONF_STATION_ID])
+        _async_cleanup_legacy_entity_registry(hass, config_entry, station_id)
         station_title = config_entry.title
         station_data = {CONF_STATION_ID: station_id}
         for key in (
@@ -568,14 +574,13 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry) -> bool:
     """Unload the hub and its station resources."""
     if entry.data.get(CONF_MIGRATED_TO_HUB):
         return True
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     stations = entry.runtime_data.stations
-    hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     await _async_release_stations(stations)
     del entry.runtime_data
     if _async_remove_csv_owner_if_unused(hass):
@@ -583,7 +588,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_remove_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry) -> None:
     """Remove repair issues and persisted storage owned by a deleted config entry."""
     for subentry in entry.subentries.values():
         _async_delete_station_not_found_issue(hass, subentry.subentry_id)
@@ -591,7 +596,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.data").async_remove()
 
 
-async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_reload_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry) -> None:
     """Reload a config entry when options change."""
     _LOGGER.info("Reloading entry %s to apply new cron schedule", entry.title)
     await hass.config_entries.async_reload(entry.entry_id)

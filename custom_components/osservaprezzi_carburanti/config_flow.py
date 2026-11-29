@@ -44,6 +44,7 @@ from .cron_helper import validate_cron_expression
 from .csv_manager import RegistrySnapshot, RegistryUnavailableError, get_shared_csv_manager
 from .data_helpers import as_coordinate, parse_coordinate
 from .discovery import StationCandidate, find_nearby_stations, find_stations_by_area
+from .runtime import OsservaprezziConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -121,7 +122,7 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
     @callback
     def async_get_supported_subentry_types(
         cls,
-        config_entry: config_entries.ConfigEntry,
+        config_entry: OsservaprezziConfigEntry,
     ) -> dict[str, type[config_entries.ConfigSubentryFlow]]:
         """Return the supported station subentry flow."""
         return {SUBENTRY_TYPE_STATION: StationSubentryFlow}

@@ -73,8 +73,8 @@ class FakeCoordinator:
     ) -> None:
         """Initialize counters."""
         self.csv_manager = (
-            args[2]
-            if len(args) > 2
+            args[3]
+            if len(args) > 3
             else FakeCSVManager(load_result, initialize_result, clear_result)
         )
         self.force_update_calls = 0
@@ -94,6 +94,8 @@ class FakeCoordinator:
             if len(args) > 1
             else SimpleNamespace(data={init_module.CONF_STATION_ID: ""}, options={})
         )
+        self.subentry = args[2] if len(args) > 2 else self.config_entry
+        self.station_id = self.subentry.data[init_module.CONF_STATION_ID]
         self.raise_first_refresh = False
 
     async def async_restore(self) -> None:
@@ -173,18 +175,28 @@ def _build_hass_with_services() -> tuple[MagicMock, dict[str, object]]:
         coroutine, name=name
     )
 
+    hass.config.path.return_value = ".storage"
+    hass.async_add_executor_job = AsyncMock(return_value=[])
+    hass.configured_entries = []
+
     def entries(domain):
         stations = {
             key: SimpleNamespace(coordinator=value["coordinator"])
             for key, value in hass.data.get(domain, {}).items()
             if isinstance(value, dict) and value.get("coordinator") is not None
         }
-        return [
-            SimpleNamespace(
-                state=services_module.ConfigEntryState.LOADED,
-                runtime_data=SimpleNamespace(stations=stations),
-            )
-        ]
+        return hass.configured_entries + (
+            [
+                SimpleNamespace(
+                    entry_id="service_fixture",
+                    subentries={},
+                    state=services_module.ConfigEntryState.LOADED,
+                    runtime_data=SimpleNamespace(stations=stations),
+                )
+            ]
+            if stations
+            else []
+        )
 
     hass.config_entries.async_entries.side_effect = entries
 
@@ -623,9 +635,11 @@ def test_refresh_prices_service_supports_all_and_station_subset(monkeypatch) -> 
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator()
-    first.config_entry = SimpleNamespace(data={init_module.CONF_STATION_ID: "123"})
+    first.station_id = "123"
+    first.subentry = SimpleNamespace(data={init_module.CONF_STATION_ID: "123"})
     second = FakeCoordinator()
-    second.config_entry = SimpleNamespace(data={init_module.CONF_STATION_ID: "456"})
+    second.station_id = "456"
+    second.subentry = SimpleNamespace(data={init_module.CONF_STATION_ID: "456"})
     hass.data = {
         init_module.DOMAIN: {
             "entry_1": {"coordinator": first},
@@ -660,7 +674,8 @@ def test_refresh_prices_service_rejects_unknown_station(monkeypatch) -> None:
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     hass, registered_services = _build_hass_with_services()
     coordinator = FakeCoordinator()
-    coordinator.config_entry = SimpleNamespace(data={init_module.CONF_STATION_ID: "123"})
+    coordinator.station_id = "123"
+    coordinator.subentry = SimpleNamespace(data={init_module.CONF_STATION_ID: "123"})
     hass.data = {
         init_module.DOMAIN: {
             "entry_1": {"coordinator": coordinator},
@@ -682,7 +697,8 @@ def test_search_registry_service_returns_public_matches(monkeypatch) -> None:
     hass, registered_services = _build_hass_with_services()
     hass.async_add_executor_job = AsyncMock(side_effect=lambda function, *args: function(*args))
     coordinator = FakeCoordinator()
-    coordinator.config_entry = SimpleNamespace(data={init_module.CONF_STATION_ID: "123"})
+    coordinator.station_id = "123"
+    coordinator.subentry = SimpleNamespace(data={init_module.CONF_STATION_ID: "123"})
     hass.data = {
         init_module.DOMAIN: {
             "entry_1": {"coordinator": coordinator},
@@ -835,18 +851,17 @@ def test_two_entries_share_one_manager_and_registry_timer(monkeypatch) -> None:
 
     first = make_entry("entry_1")
     second = make_entry("entry_2")
-    assert asyncio.run(init_module.async_setup_entry(hass, _as_hub(first))) is True
-    assert asyncio.run(init_module.async_setup_entry(hass, _as_hub(second))) is True
+    hass.configured_entries = [_as_hub(first), _as_hub(second)]
+    assert asyncio.run(init_module.async_setup_entry(hass, first)) is True
+    assert asyncio.run(init_module.async_setup_entry(hass, second)) is True
 
     domain_data = hass.data[init_module.DOMAIN]
     shared_manager = domain_data[init_module._CSV_MANAGER]
     assert (
-        next(iter(domain_data["entry_1"]["stations"].values())).coordinator.csv_manager
-        is shared_manager
+        next(iter(first.runtime_data.stations.values())).coordinator.csv_manager is shared_manager
     )
     assert (
-        next(iter(domain_data["entry_2"]["stations"].values())).coordinator.csv_manager
-        is shared_manager
+        next(iter(second.runtime_data.stations.values())).coordinator.csv_manager is shared_manager
     )
     track_registry.assert_called_once()
     shared_manager.async_periodic_update = AsyncMock(return_value=False)
@@ -963,6 +978,7 @@ def test_setup_entry_rolls_back_when_platform_forwarding_fails(
 
     if other_entry_loaded:
         first_entry = make_entry("entry_1")
+        hass.configured_entries.append(first_entry)
         assert asyncio.run(init_module.async_setup_entry(hass, _as_hub(first_entry))) is True
         first_coordinator = next(iter(first_entry.runtime_data.stations.values())).coordinator
         first_cron_listener = cron_listeners[0]
@@ -1001,7 +1017,7 @@ def test_setup_entry_rolls_back_when_platform_forwarding_fails(
         assert "Failed to unload platforms after setup failure" in caplog.text
     if other_entry_loaded:
         assert (
-            next(iter(domain_data["entry_1"]["stations"].values())).coordinator is first_coordinator
+            next(iter(first_entry.runtime_data.stations.values())).coordinator is first_coordinator
         )
         assert domain_data[init_module._CSV_MANAGER] is shared_manager
         assert domain_data[init_module._CSV_UPDATE_LISTENER] is registry_listeners[0]
@@ -1014,12 +1030,10 @@ def test_setup_entry_rolls_back_when_platform_forwarding_fails(
         registry_listeners[0].assert_called_once()
 
     hass.config_entries.async_forward_entry_setups.side_effect = None
+    retry_entry = _as_hub(make_entry(failed_entry_id))
+    assert asyncio.run(init_module.async_setup_entry(hass, retry_entry)) is True
     assert (
-        asyncio.run(init_module.async_setup_entry(hass, _as_hub(make_entry(failed_entry_id))))
-        is True
-    )
-    assert (
-        next(iter(hass.data[init_module.DOMAIN][failed_entry_id]["stations"].values())).coordinator
+        next(iter(retry_entry.runtime_data.stations.values())).coordinator
         is created_coordinators[-1]
     )
     assert len(cron_listeners) == failed_listener_index + 2
@@ -1118,6 +1132,7 @@ def test_cancelled_restore_preserves_shared_resources_for_another_restoring_entr
             )
 
         pending = entry("pending")
+        hass.configured_entries = [pending]
         task = asyncio.create_task(init_module.async_setup_entry(hass, _as_hub(pending)))
         await restore_started.wait()
         manager = hass.data[init_module.DOMAIN][init_module._CSV_MANAGER]
@@ -1177,6 +1192,7 @@ def test_cleanup_legacy_entity_registry_clears_old_default_name(monkeypatch) -> 
     registry = FakeEntityRegistry(
         {
             "sensor.station_location": SimpleNamespace(
+                domain="sensor",
                 entity_id="sensor.station_location",
                 platform=init_module.DOMAIN,
                 config_entry_id="entry_1",
@@ -1189,7 +1205,7 @@ def test_cleanup_legacy_entity_registry_clears_old_default_name(monkeypatch) -> 
     entry = SimpleNamespace(entry_id="entry_1", data={"station_id": "123"})
 
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry)
+    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry, entry.data["station_id"])
 
     assert registry.updated == [("sensor.station_location", {"name": None})]
     assert registry.removed == []
@@ -1199,6 +1215,7 @@ def test_cleanup_legacy_entity_registry_keeps_custom_name(monkeypatch) -> None:
     registry = FakeEntityRegistry(
         {
             "sensor.station_location": SimpleNamespace(
+                domain="sensor",
                 entity_id="sensor.station_location",
                 platform=init_module.DOMAIN,
                 config_entry_id="entry_1",
@@ -1211,55 +1228,95 @@ def test_cleanup_legacy_entity_registry_keeps_custom_name(monkeypatch) -> None:
     entry = SimpleNamespace(entry_id="entry_1", data={"station_id": "123"})
 
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry)
+    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry, entry.data["station_id"])
 
     assert registry.updated == []
     assert registry.removed == []
 
 
-def test_cleanup_registry_skips_unrelated_entries_and_removes_previous_station(
-    monkeypatch,
+def test_orphan_cleanup_preserves_unloaded_entries_and_legacy_storage(
+    monkeypatch, tmp_path
 ) -> None:
+    domain = init_module.DOMAIN
+    for name in ("active", "legacy", "orphan"):
+        (tmp_path / f"{domain}.{name}.data").touch()
+    (tmp_path / "other.orphan.data").touch()
+    hass = MagicMock()
+    hass.config.path.return_value = str(tmp_path)
+
+    async def run_executor(job):
+        return job()
+
+    hass.async_add_executor_job = run_executor
+    hass.config_entries.async_entries.return_value = [
+        SimpleNamespace(entry_id="hub", subentries={"active": object()}),
+        SimpleNamespace(entry_id="legacy", subentries={}),
+    ]
+    store = MagicMock(async_remove=AsyncMock())
+    store_class = MagicMock(return_value=store)
+    monkeypatch.setattr(init_module, "Store", store_class)
+    delete_issue = MagicMock()
+    monkeypatch.setattr(init_module.issue_registry, "async_delete_issue", delete_issue)
+    monkeypatch.setattr(
+        init_module.issue_registry,
+        "async_get",
+        lambda hass: SimpleNamespace(
+            issues={
+                (domain, "station_not_found_active"): None,
+                (domain, "station_not_found_orphan"): None,
+                (domain, "csv_registry_stale"): None,
+                ("other", "station_not_found_orphan"): None,
+            }
+        ),
+    )
+
+    asyncio.run(init_module._async_cleanup_orphaned_stations(hass))
+
+    store_class.assert_called_once_with(hass, 1, f"{domain}.orphan.data")
+    store.async_remove.assert_awaited_once()
+    delete_issue.assert_called_once_with(hass, domain, "station_not_found_orphan")
+
+
+def test_refresh_cannot_recreate_repair_for_removed_subentry(monkeypatch) -> None:
+    create_issue = MagicMock()
+    monkeypatch.setattr(init_module.issue_registry, "async_create_issue", create_issue)
+    init_module._async_create_station_not_found_issue(
+        MagicMock(), SimpleNamespace(subentries={}), SimpleNamespace(subentry_id="removed")
+    )
+    create_issue.assert_not_called()
+
+
+def test_stale_cleanup_matches_each_entity_to_its_own_subentry(monkeypatch) -> None:
+    entry = SimpleNamespace(
+        entry_id="hub",
+        subentries={
+            key: SimpleNamespace(subentry_type="station", data={"station_id": station_id})
+            for key, station_id in (("first", "123"), ("second", "456"))
+        },
+    )
     registry = FakeEntityRegistry(
         {
-            "sensor.other_platform": SimpleNamespace(
-                entity_id="sensor.other_platform",
-                platform="other",
-                config_entry_id="entry_1",
-                unique_id="123_brand",
-                name="Brand",
-            ),
-            "sensor.other_entry": SimpleNamespace(
-                entity_id="sensor.other_entry",
-                platform=init_module.DOMAIN,
-                config_entry_id="entry_2",
-                unique_id="123_brand",
-                name="Brand",
-            ),
-            "sensor.invalid_ids": SimpleNamespace(
-                entity_id=None,
-                platform=init_module.DOMAIN,
-                config_entry_id="entry_1",
-                unique_id=None,
-                name="Brand",
-            ),
-            "sensor.other_station": SimpleNamespace(
-                entity_id="sensor.other_station",
-                platform=init_module.DOMAIN,
-                config_entry_id="entry_1",
-                unique_id="456_brand",
-                name="Brand",
-            ),
+            entity_id: SimpleNamespace(
+                entity_id=entity_id,
+                unique_id=unique_id,
+                config_entry_id=entry_id,
+                config_subentry_id=subentry_id,
+            )
+            for entity_id, unique_id, entry_id, subentry_id in (
+                ("sensor.hub", "new_hub_entity", "hub", None),
+                ("sensor.station", "123_location", "hub", "first"),
+                ("sensor.replaced", "456_location", "hub", "first"),
+                ("sensor.removed", "789_location", "hub", "deleted"),
+                ("sensor.other_entry", "789_location", "other", "deleted"),
+            )
         }
     )
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: registry)
-    entry = SimpleNamespace(entry_id="entry_1", data={"station_id": "123"})
 
-    entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry)
+    init_module._async_cleanup_stale_registry(MagicMock(), entry)
 
+    assert registry.removed == ["sensor.replaced", "sensor.removed"]
     assert registry.updated == []
-    assert registry.removed == ["sensor.other_station"]
 
 
 @pytest.mark.parametrize("suffix", ["address", "nomeImpianto", "id", "brand"])
@@ -1267,6 +1324,7 @@ def test_cleanup_legacy_entity_registry_removes_stale_sensors(monkeypatch, suffi
     registry = FakeEntityRegistry(
         {
             "sensor.station_address": SimpleNamespace(
+                domain="sensor",
                 entity_id="sensor.station_address",
                 platform=init_module.DOMAIN,
                 config_entry_id="entry_1",
@@ -1279,7 +1337,7 @@ def test_cleanup_legacy_entity_registry_removes_stale_sensors(monkeypatch, suffi
     entry = SimpleNamespace(entry_id="entry_1", data={"station_id": "123"})
 
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry)
+    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry, entry.data["station_id"])
 
     assert registry.updated == []
     assert registry.removed == ["sensor.station_address"]
@@ -1289,6 +1347,7 @@ def test_cleanup_legacy_entity_registry_removes_legacy_service_sensors(monkeypat
     registry = FakeEntityRegistry(
         {
             "sensor.station_service": SimpleNamespace(
+                domain="sensor",
                 entity_id="sensor.station_service",
                 platform=init_module.DOMAIN,
                 config_entry_id="entry_1",
@@ -1296,6 +1355,7 @@ def test_cleanup_legacy_entity_registry_removes_legacy_service_sensors(monkeypat
                 name="Food & Beverage",
             ),
             "binary_sensor.station_service": SimpleNamespace(
+                domain="binary_sensor",
                 entity_id="binary_sensor.station_service",
                 platform=init_module.DOMAIN,
                 config_entry_id="entry_1",
@@ -1308,46 +1368,10 @@ def test_cleanup_legacy_entity_registry_removes_legacy_service_sensors(monkeypat
     entry = SimpleNamespace(entry_id="entry_1", data={"station_id": "123"})
 
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry)
+    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry, entry.data["station_id"])
 
     assert registry.updated == []
     assert registry.removed == ["sensor.station_service"]
-
-
-def test_cleanup_registry_removes_previous_station_service_entities(monkeypatch) -> None:
-    registry = FakeEntityRegistry(
-        {
-            "sensor.other_station_service": SimpleNamespace(
-                entity_id="sensor.other_station_service",
-                platform=init_module.DOMAIN,
-                config_entry_id="entry_1",
-                unique_id="456_service_1",
-                name="Food & Beverage",
-            ),
-            "sensor.other_entry_service": SimpleNamespace(
-                entity_id="sensor.other_entry_service",
-                platform=init_module.DOMAIN,
-                config_entry_id="entry_2",
-                unique_id="123_service_1",
-                name="Food & Beverage",
-            ),
-            "binary_sensor.station_service": SimpleNamespace(
-                entity_id="binary_sensor.station_service",
-                platform=init_module.DOMAIN,
-                config_entry_id="entry_1",
-                unique_id="123_service_1",
-                name=None,
-            ),
-        }
-    )
-    monkeypatch.setattr(init_module.er, "async_get", lambda hass: registry)
-    entry = SimpleNamespace(entry_id="entry_1", data={"station_id": "123"})
-
-    entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry)
-
-    assert registry.updated == []
-    assert registry.removed == ["sensor.other_station_service"]
 
 
 def test_platforms_include_sensor_and_binary_sensor() -> None:
@@ -1927,7 +1951,6 @@ def test_unload_entry_removes_listener_coordinator_and_services() -> None:
         init_module.DOMAIN: {
             init_module._CSV_MANAGER: coordinator.csv_manager,
             init_module._CSV_UPDATE_LISTENER: MagicMock(),
-            "entry_1": {"listener": listener, "coordinator": coordinator},
         },
         services_module._SERVICES_REGISTERED: (
             services_module.SERVICE_FORCE_CSV_UPDATE,
@@ -1999,16 +2022,8 @@ def test_unload_entry_returns_false_without_cleanup() -> None:
 
 def test_unload_entry_handles_absent_optional_listeners() -> None:
     hass, _ = _build_hass_with_services()
+    hass.data = {}
     coordinator = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {
-                "coordinator": coordinator,
-                "listener": None,
-                init_module._REFRESH_RESULT_LISTENER: None,
-            }
-        }
-    }
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
     entry = SimpleNamespace(
         entry_id="entry_1",
@@ -2023,7 +2038,7 @@ def test_unload_entry_handles_absent_optional_listeners() -> None:
     )
 
     assert asyncio.run(init_module.async_unload_entry(hass, entry)) is True
-    assert "entry_1" not in hass.data[init_module.DOMAIN]
+    assert not hasattr(entry, "runtime_data")
     assert coordinator.shutdown_calls == 1
 
 
@@ -2103,7 +2118,8 @@ def test_refresh_service_reports_coordinator_failure_without_exception(monkeypat
     assert successful.refresh_calls == 1
 
 
-def test_cleanup_legacy_entity_registry_removes_orphaned_devices(monkeypatch) -> None:
+@pytest.mark.parametrize("modern", [False, True])
+def test_stale_cleanup_removes_orphaned_devices(monkeypatch, modern) -> None:
     hass = MagicMock()
     entry = SimpleNamespace(entry_id="entry_1", data={init_module.CONF_STATION_ID: "200"})
     entity_registry = SimpleNamespace(
@@ -2111,8 +2127,14 @@ def test_cleanup_legacy_entity_registry_removes_orphaned_devices(monkeypatch) ->
         async_remove=MagicMock(),
         async_update_entity=MagicMock(),
     )
-    device_registry = SimpleNamespace(async_update_device=MagicMock())
-    orphaned = SimpleNamespace(id="dev_old", identifiers={(init_module.DOMAIN, "100")})
+    device_registry = SimpleNamespace(
+        async_update_device=MagicMock(), async_remove_device=MagicMock()
+    )
+    orphaned = SimpleNamespace(
+        id="dev_old",
+        identifiers={(init_module.DOMAIN, "100")},
+        **({"config_entry_id": entry.entry_id} if modern else {}),
+    )
     current = SimpleNamespace(id="dev_new", identifiers={(init_module.DOMAIN, "200")})
     other = SimpleNamespace(id="dev_other", identifiers={("other_domain", "100")})
 
@@ -2125,11 +2147,16 @@ def test_cleanup_legacy_entity_registry_removes_orphaned_devices(monkeypatch) ->
     )
 
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_legacy_entity_registry(hass, entry)
+    init_module._async_cleanup_stale_registry(hass, entry)
 
-    device_registry.async_update_device.assert_called_once_with(
-        "dev_old", remove_config_entry_id="entry_1"
-    )
+    if modern:
+        device_registry.async_remove_device.assert_called_once_with("dev_old")
+        device_registry.async_update_device.assert_not_called()
+    else:
+        device_registry.async_update_device.assert_called_once_with(
+            "dev_old", remove_config_entry_id="entry_1"
+        )
+        device_registry.async_remove_device.assert_not_called()
 
 
 def test_initial_refresh_continues_when_last_refresh_from_cache(monkeypatch) -> None:
@@ -2169,6 +2196,8 @@ def test_cleanup_preserves_market_summary(monkeypatch) -> None:
             platform=init_module.DOMAIN,
             config_entry_id="entry",
             unique_id=key,
+            domain="sensor",
+            config_subentry_id=None,
             entity_id="sensor." + key,
         )
         for key in ("market_cheapest_benzina", "market_average_benzina")
@@ -2187,7 +2216,7 @@ def test_cleanup_preserves_market_summary(monkeypatch) -> None:
         ],
     )
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
-    init_module._async_cleanup_legacy_entity_registry(MagicMock(), entry)
+    init_module._async_cleanup_stale_registry(MagicMock(), entry)
     registry.async_remove.assert_not_called()
     devices.async_update_device.assert_not_called()
 
@@ -2258,7 +2287,9 @@ def test_migration_consolidates_station_entry(
         store.async_load.side_effect = [{"cached": True}, None]
     monkeypatch.setattr(init_module, "Store", MagicMock(return_value=store))
     registry = MagicMock()
-    entity = SimpleNamespace(unique_id="123_Benzina_self", entity_id="sensor.test")
+    entity = SimpleNamespace(
+        unique_id="123_Benzina_self", entity_id="sensor.test", domain="sensor", name=None
+    )
     summary = SimpleNamespace(unique_id="market_cheapest_benzina", entity_id="sensor.summary")
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: registry, raising=False)
     monkeypatch.setattr(

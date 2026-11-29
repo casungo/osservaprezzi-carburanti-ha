@@ -5,12 +5,14 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.components.repairs import RepairsFlow
-from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry
+from homeassistant.helpers.storage import Store
 
 from .config_flow import CannotConnect, InvalidStation, RateLimited, _validate_station
 from .const import CONF_STATION_ID, DOMAIN, SUBENTRY_TYPE_STATION
+from .runtime import OsservaprezziConfigEntry
 
 
 async def async_create_fix_flow(
@@ -41,7 +43,7 @@ class StationNotFoundRepairFlow(RepairsFlow):
         self.station_id = station_id
         self.issue_id = issue_id
 
-    def _find_station(self) -> tuple[ConfigEntry, ConfigSubentry] | None:
+    def _find_station(self) -> tuple[OsservaprezziConfigEntry, ConfigSubentry] | None:
         """Resolve the hub and station from the issue metadata."""
         entries = self.hass.config_entries.async_entries(DOMAIN)
         for entry in entries:
@@ -112,6 +114,7 @@ class StationNotFoundRepairFlow(RepairsFlow):
             if found is not None:
                 entry, subentry = found
                 self.hass.config_entries.async_remove_subentry(entry, subentry.subentry_id)
+                await Store(self.hass, 1, f"{DOMAIN}.{subentry.subentry_id}.data").async_remove()
             issue_registry.async_delete_issue(self.hass, DOMAIN, self.issue_id)
             return self.async_create_entry(data={})
         return self.async_show_form(step_id="remove_station")

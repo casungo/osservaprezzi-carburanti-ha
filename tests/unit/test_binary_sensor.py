@@ -51,7 +51,8 @@ class TestBinarySensorSetup:
             data={CONF_STATION_ID: "12345"},
             async_on_unload=lambda unsubscribe: None,
         )
-        coordinator.config_entry = entry
+        coordinator.subentry = entry
+        coordinator.station_id = entry.data[CONF_STATION_ID]
         entry.runtime_data = SimpleNamespace(
             stations={"subentry": SimpleNamespace(coordinator=coordinator)}
         )
@@ -89,7 +90,8 @@ class TestBinarySensorSetup:
             data={CONF_STATION_ID: "12345"},
             async_on_unload=unload_callbacks.append,
         )
-        coordinator.config_entry = entry
+        coordinator.subentry = entry
+        coordinator.station_id = entry.data[CONF_STATION_ID]
         entry.runtime_data = SimpleNamespace(
             stations={"subentry": SimpleNamespace(coordinator=coordinator)}
         )

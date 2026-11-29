@@ -37,7 +37,13 @@ def test_repair_flow(monkeypatch):
     monkeypatch.setattr(repairs, "_validate_station", AsyncMock(return_value={"name": "new"}))
     assert asyncio.run(flow.async_step_replace_station({"station_id": "3"})) == "done"
     assert asyncio.run(flow.async_step_remove_station()) == "form"
+    store = MagicMock(async_remove=AsyncMock())
+    store_class = MagicMock(return_value=store)
+    monkeypatch.setattr(repairs, "Store", store_class)
     assert asyncio.run(flow.async_step_remove_station({})) == "done"
+    entries.async_remove_subentry.assert_called_once_with(entry, station.subentry_id)
+    store_class.assert_called_once_with(hass, 1, f"{repairs.DOMAIN}.{station.subentry_id}.data")
+    store.async_remove.assert_awaited_once()
     entries.async_entries.return_value = []
     assert asyncio.run(flow.async_step_init()) == "done"
     assert asyncio.run(flow.async_step_replace_station()) == "done"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
@@ -17,6 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_platform, issue_registry
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
 
 from custom_components.osservaprezzi_carburanti import async_setup
 from custom_components.osservaprezzi_carburanti.const import (
@@ -31,6 +33,7 @@ from custom_components.osservaprezzi_carburanti.const import (
 from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
 
 STATION_ID = "54233"
+_REAL_STORE_REMOVE = Store.async_remove
 
 
 async def test_station_not_found_repair_issue_is_removed_after_refresh(
@@ -225,7 +228,7 @@ async def test_cancelled_restore_keeps_resources_owned_by_concurrent_setup(
     original_restore = CarburantiDataUpdateCoordinator.async_restore
 
     async def blocked_restore(self: CarburantiDataUpdateCoordinator) -> None:
-        started[self.config_entry.data[CONF_STATION_ID]].set()
+        started[self.station_id].set()
         await release_restore.wait()
         await original_restore(self)
 
@@ -458,10 +461,7 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
         if entity.config_entry_id == entry.entry_id
     }
     assert entity_ids_after_reload == entity_ids_before_reload
-    assert (
-        sum(isinstance(value, dict) and "stations" in value for value in hass.data[DOMAIN].values())
-        == 1
-    )
+    assert entry.entry_id not in hass.data[DOMAIN]
     assert (
         next(iter(entry.runtime_data.stations.values())).coordinator
         is not coordinator_before_reload
@@ -491,6 +491,44 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     assert market_id is not None
     assert hass.states.get(market_id).state == "1.798"
     assert registry.async_get(market_id).config_entry_id == entry.entry_id
+    first_subentry_id = next(iter(entry.subentries))
+    first_store = Store(hass, 1, f"{DOMAIN}.{first_subentry_id}.data")
+    second_store = Store(hass, 1, f"{DOMAIN}.{second.subentry_id}.data")
+    assert await first_store.async_load() is not None
+    # The HA fixture intercepts writes, so create actual files for the disk sweep.
+    first_path, second_path = Path(first_store.path), Path(second_store.path)
+
+    def create_store_files() -> None:
+        first_path.parent.mkdir(exist_ok=True)
+        first_path.touch()
+        second_path.touch()
+
+    await hass.async_add_executor_job(create_store_files)
+    issue_id = f"station_not_found_{second.subentry_id}"
+    issue_registry.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=True,
+        is_persistent=True,
+        severity=issue_registry.IssueSeverity.ERROR,
+        translation_key="station_not_found",
+    )
+    hub_entity = registry.async_get_or_create(
+        "sensor", DOMAIN, "future_hub_entity", config_entry=entry
+    )
+
+    with monkeypatch.context() as storage_patch:
+        storage_patch.setattr(Store, "async_remove", _REAL_STORE_REMOVE)
+        assert hass.config_entries.async_remove_subentry(entry, second.subentry_id)
+        await hass.async_block_till_done()
+    assert set(entry.runtime_data.stations) == {first_subentry_id}
+    assert await first_store.async_load() is not None
+    assert await hass.async_add_executor_job(first_path.is_file)
+    assert not await hass.async_add_executor_job(second_path.exists)
+    assert issue_registry.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    assert registry.async_get(hub_entity.entity_id) is not None
+
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert "csv_manager" not in hass.data[DOMAIN]

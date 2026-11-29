@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import aiohttp
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -25,6 +25,7 @@ from .csv_manager import CSVStationManager
 from .data_helpers import parse_coordinate
 from .models import ProcessedFuel, ProcessedPayload, ProcessedStationInfo, StationPayload
 from .price_metadata import _finite_price
+from .runtime import OsservaprezziConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,34 +37,37 @@ _UNSET = object()
 class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
     """Coordinate API and CSV enrichment updates for a single station."""
 
-    config_entry: ConfigEntry
+    config_entry: OsservaprezziConfigEntry
 
     _fast_fail_next_refresh: bool = False
 
     def __init__(
         self,
         hass: HomeAssistant,
-        entry: ConfigEntry,
+        entry: OsservaprezziConfigEntry,
+        subentry: ConfigSubentry,
         csv_manager: CSVStationManager,
     ) -> None:
         """Initialize the coordinator."""
         self.station_not_found = False
         self.last_refresh_from_cache = False
         self._fast_fail_next_refresh = False
+        self.subentry = subentry
+        self.station_id = str(subentry.data[CONF_STATION_ID])
         self._store: Store[ProcessedPayload] = Store(
             hass,
             1,
-            f"{DOMAIN}.{entry.entry_id}.data",
+            f"{DOMAIN}.{subentry.subentry_id}.data",
             atomic_writes=True,
         )
 
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_{entry.unique_id or entry.entry_id}",
+            name=f"{DOMAIN}_{self.station_id}",
+            config_entry=entry,
             update_interval=None,
         )
-        self.config_entry = entry
         self.csv_manager = csv_manager
 
     async def async_restore(self) -> None:
@@ -74,7 +78,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         except Exception as err:
             _LOGGER.warning(
                 "Could not restore station %s data: %s",
-                self.config_entry.data[CONF_STATION_ID],
+                self.station_id,
                 err,
             )
             return
@@ -82,7 +86,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             self.data = cast(ProcessedPayload, data)
             _LOGGER.info(
                 "Restored cached station payload for %s",
-                self.config_entry.data[CONF_STATION_ID],
+                self.station_id,
             )
 
     def _is_valid_cached_data(self, data: object) -> bool:
@@ -90,7 +94,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         if not isinstance(data, dict):
             return False
         station_info = data.get("station_info")
-        configured_id = self.config_entry.data.get(CONF_STATION_ID)
+        configured_id = self.subentry.data[CONF_STATION_ID]
         if not isinstance(station_info, dict):
             return False
         response_id = station_info.get("id")
@@ -158,14 +162,14 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             except Exception as err:
                 _LOGGER.warning(
                     "Could not persist station %s data: %s",
-                    self.config_entry.data[CONF_STATION_ID],
+                    self.station_id,
                     err,
                 )
         return data
 
     async def _async_fetch_station_data(self) -> ProcessedPayload:
         """Fetch station data with retry handling."""
-        station_id = self.config_entry.data[CONF_STATION_ID]
+        station_id = self.station_id
         last_err: Exception | None = None
         self.station_not_found = False
         self.last_refresh_from_cache = False

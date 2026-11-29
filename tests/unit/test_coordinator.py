@@ -16,6 +16,8 @@ import pytest
 
 sys.path.insert(0, ".")
 
+from homeassistant.config_entries import ConfigSubentry
+
 from custom_components.osservaprezzi_carburanti import coordinator as coordinator_module
 from custom_components.osservaprezzi_carburanti.api import InvalidStationPayloadError
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID
@@ -28,7 +30,8 @@ def _make_coordinator() -> CarburantiDataUpdateCoordinator:
     """Create a coordinator instance without invoking Home Assistant base classes."""
     coordinator = object.__new__(CarburantiDataUpdateCoordinator)
     coordinator.hass = MagicMock()
-    coordinator.config_entry = MagicMock(data={CONF_STATION_ID: "123"})
+    coordinator.subentry = MagicMock(data={CONF_STATION_ID: "123"})
+    coordinator.station_id = "123"
     coordinator.csv_manager = MagicMock()
     coordinator.data = None
     coordinator.last_refresh_from_cache = False
@@ -353,7 +356,11 @@ class TestCoordinatorUpdates:
         hass = MagicMock()
         entry = MagicMock(unique_id=None, entry_id="entry_1")
 
-        coordinator = CarburantiDataUpdateCoordinator(hass, entry, csv_manager)
+        subentry = ConfigSubentry(
+            data={CONF_STATION_ID: "123"}, title="Station", unique_id="123", subentry_type="station"
+        )
+        coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, csv_manager)
+        assert coordinator.subentry is subentry
 
         assert coordinator.config_entry is entry
         assert coordinator.csv_manager is csv_manager
@@ -741,7 +748,9 @@ def test_update_data_skips_store_save_when_payload_is_unchanged(monkeypatch) -> 
         "station_type": "Stradale",
     }
     entry = MagicMock(entry_id="entry_1", unique_id="12345", data={"station_id": "12345"})
-    coordinator = CarburantiDataUpdateCoordinator(MagicMock(), entry, csv_manager)
+    coordinator = CarburantiDataUpdateCoordinator(
+        MagicMock(), entry, MagicMock(data=entry.data), csv_manager
+    )
     coordinator._store = MagicMock(async_save=AsyncMock())
 
     raw_payload = {
@@ -777,7 +786,9 @@ def test_manual_refresh_fast_fails_without_retry_backoff(monkeypatch) -> None:
     csv_manager = MagicMock()
     csv_manager.is_data_available.return_value = True
     entry = MagicMock(entry_id="entry_1", unique_id="12345", data={"station_id": "12345"})
-    coordinator = CarburantiDataUpdateCoordinator(MagicMock(), entry, csv_manager)
+    coordinator = CarburantiDataUpdateCoordinator(
+        MagicMock(), entry, MagicMock(data=entry.data), csv_manager
+    )
     fetch_mock = AsyncMock(side_effect=TimeoutError("timeout"))
     sleep_mock = AsyncMock()
     monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch_mock)

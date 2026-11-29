@@ -45,6 +45,7 @@ class _MockCoordinatorEntity(_MockEntity):
 
     def __init__(self, coordinator=None, *args, **kwargs):
         """Store coordinator and hass like Home Assistant's CoordinatorEntity."""
+        self.config_entry = kwargs.get("config_entry")
         self.coordinator = coordinator
         self.hass = coordinator if args or kwargs else getattr(coordinator, "hass", None)
         self.data = None
@@ -232,6 +233,12 @@ def _mock_ha_modules():
     store_cls = MagicMock()
     store_cls.return_value.async_remove = AsyncMock()
     sys.modules["homeassistant.helpers.storage"].Store = store_cls
+    sys.modules["homeassistant.helpers.storage"].STORAGE_DIR = ".storage"
+    sys.modules["homeassistant.helpers.issue_registry"].async_create_issue = MagicMock()
+    sys.modules["homeassistant.helpers.issue_registry"].async_delete_issue = MagicMock()
+    sys.modules["homeassistant.helpers.issue_registry"].async_get = MagicMock(
+        return_value=MagicMock(issues={})
+    )
     sys.modules["homeassistant.helpers.device_registry"].DeviceInfo = dict
     sys.modules["homeassistant.helpers.entity"].DeviceInfo = dict
     entity_category = MagicMock(DIAGNOSTIC="diagnostic", CONFIG="config")
@@ -279,6 +286,11 @@ def _mock_ha_modules():
         return_value=[]
     )
     sys.modules["homeassistant.helpers.entity_registry"].async_get = MagicMock()
+    sys.modules["homeassistant.helpers.entity_registry"].async_entries_for_config_entry = (
+        lambda registry, entry_id: [
+            entity for entity in registry.entities.values() if entity.config_entry_id == entry_id
+        ]
+    )
     sys.modules["homeassistant.helpers.entity_platform"].async_get_platforms = MagicMock()
     sys.modules[
         "homeassistant.helpers.entity_platform"

@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.event import async_track_point_in_utc_time
@@ -168,11 +168,13 @@ def _schedule_intervals_for_date(
 class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]):
     """Shared entity helpers for this integration."""
 
-    def __init__(self, coordinator: CarburantiDataUpdateCoordinator, entry: ConfigEntry) -> None:
+    def __init__(
+        self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
+    ) -> None:
         """Initialize the shared entity base."""
         super().__init__(coordinator)
-        self._entry = entry
-        self._station_id = entry.data[CONF_STATION_ID]
+        self._subentry = subentry
+        self._station_id = str(subentry.data[CONF_STATION_ID])
 
     @property
     def station_info(self) -> Mapping[str, Any]:
@@ -198,9 +200,11 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
 class ScheduleAwareEntity(OsservaprezziBaseEntity):
     """Entity mixin for time-sensitive opening-hours sensors."""
 
-    def __init__(self, coordinator: CarburantiDataUpdateCoordinator, entry: ConfigEntry) -> None:
+    def __init__(
+        self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
+    ) -> None:
         """Initialize the schedule-aware entity."""
-        super().__init__(coordinator, entry)
+        super().__init__(coordinator, subentry)
         self._time_listener: Callable[[], None] | None = None
 
     async def async_added_to_hass(self) -> None:

@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -34,7 +34,6 @@ from .const import (
     ATTR_STATION_NAME,
     ATTR_VALIDITY_DATE,
     CONF_PRICE_STALE_HOURS,
-    CONF_STATION_ID,
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
     DEFAULT_PRICE_STALE_HOURS,
@@ -49,6 +48,7 @@ from .entity import (
 )
 from .price_metadata import price_history_metadata
 from .price_metadata import price_metadata as _price_metadata
+from .runtime import OsservaprezziConfigEntry
 
 PARALLEL_UPDATES = 0
 
@@ -229,18 +229,18 @@ class OsservaprezziAverageFuelSensor(MarketSummarySensor):
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: OsservaprezziConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up station sensors and hub-wide market summaries."""
 
     def setup_station(subentry_id: str, coordinator: CarburantiDataUpdateCoordinator) -> None:
-        station_entry = coordinator.config_entry
-        station_id = station_entry.data[CONF_STATION_ID]
+        subentry = coordinator.subentry
+        station_id = coordinator.station_id
         known_unique_ids: set[str] = set()
-        tracked_fuels = {fuel.lower() for fuel in station_entry.options.get(CONF_TRACKED_FUELS, [])}
+        tracked_fuels = {fuel.lower() for fuel in subentry.data.get(CONF_TRACKED_FUELS, [])}
         tracked_service_modes = {
-            mode.lower() for mode in station_entry.options.get(CONF_TRACKED_SERVICE_MODES, [])
+            mode.lower() for mode in subentry.data.get(CONF_TRACKED_SERVICE_MODES, [])
         }
 
         @callback
@@ -263,9 +263,7 @@ async def async_setup_entry(
                         continue
                     if tracked_service_modes and service_mode.lower() not in tracked_service_modes:
                         continue
-                    entities.append(
-                        OsservaprezziStationSensor(coordinator, station_entry, fuel_key)
-                    )
+                    entities.append(OsservaprezziStationSensor(coordinator, subentry, fuel_key))
             station_info = data.get("station_info", {})
             if isinstance(station_info, dict):
                 for description in INFO_SENSOR_DESCRIPTORS:
@@ -274,14 +272,14 @@ async def async_setup_entry(
                         station_info.get(info_key)
                         and f"{station_id}_{info_key}" not in known_unique_ids
                     ):
-                        entities.append(StationInfoSensor(coordinator, station_entry, description))
+                        entities.append(StationInfoSensor(coordinator, subentry, description))
             if f"{station_id}_location" not in known_unique_ids:
-                entities.append(StationLocationSensor(coordinator, station_entry))
+                entities.append(StationLocationSensor(coordinator, subentry))
             if (
                 _has_valid_opening_hours(data)
                 and f"{station_id}_next_change" not in known_unique_ids
             ):
-                entities.append(StationNextChangeSensor(coordinator, station_entry))
+                entities.append(StationNextChangeSensor(coordinator, subentry))
             if not entities:
                 return
             known_unique_ids.update(
@@ -332,11 +330,11 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
     def __init__(
         self,
         coordinator: CarburantiDataUpdateCoordinator,
-        entry: ConfigEntry,
+        subentry: ConfigSubentry,
         fuel_key: str,
     ) -> None:
         """Initialize the station fuel sensor."""
-        super().__init__(coordinator, entry)
+        super().__init__(coordinator, subentry)
         self._stale_listener: Callable[[], None] | None = None
         self._fuel_key = fuel_key
 
@@ -355,11 +353,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         parsed = dt_util.parse_datetime(value) if isinstance(value, str) else None
         if not isinstance(parsed, datetime) or parsed.tzinfo is None:
             return None
-        hours = int(
-            getattr(self._entry, "options", {}).get(
-                CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS
-            )
-        )
+        hours = int(self._subentry.data.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
         return parsed + timedelta(hours=hours)
 
     @callback
@@ -428,7 +422,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
                 previous_price=fuel_info.get("previous_price"),
                 last_update=fuel_info.get("last_update"),
                 stale_hours=int(
-                    getattr(self._entry, "options", {}).get(
+                    self._subentry.data.get(
                         CONF_PRICE_STALE_HOURS,
                         DEFAULT_PRICE_STALE_HOURS,
                     )
@@ -461,11 +455,11 @@ class StationInfoSensor(OsservaprezziBaseEntity, SensorEntity):
     def __init__(
         self,
         coordinator: CarburantiDataUpdateCoordinator,
-        entry: ConfigEntry,
+        subentry: ConfigSubentry,
         description: SensorEntityDescription,
     ) -> None:
         """Initialize the info sensor."""
-        super().__init__(coordinator, entry)
+        super().__init__(coordinator, subentry)
         self.entity_description = description
         self._info_key = description.key
         self._attr_unique_id = f"{self._station_id}_{description.key}"
@@ -482,9 +476,11 @@ class StationLocationSensor(OsservaprezziBaseEntity, SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator: CarburantiDataUpdateCoordinator, entry: ConfigEntry) -> None:
+    def __init__(
+        self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
+    ) -> None:
         """Initialize location sensor."""
-        super().__init__(coordinator, entry)
+        super().__init__(coordinator, subentry)
         self._attr_translation_key = "location"
         self._attr_unique_id = f"{self._station_id}_location"
 
@@ -528,9 +524,11 @@ class StationNextChangeSensor(ScheduleAwareEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _unrecorded_attributes = frozenset({"minutes_until_change"})
 
-    def __init__(self, coordinator: CarburantiDataUpdateCoordinator, entry: ConfigEntry) -> None:
+    def __init__(
+        self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
+    ) -> None:
         """Initialize the next-change sensor."""
-        super().__init__(coordinator, entry)
+        super().__init__(coordinator, subentry)
         self._attr_translation_key = "next_change"
         self._attr_unique_id = f"{self._station_id}_next_change"
         self._next_change: tuple[str, datetime | None] = ("no_schedule", None)

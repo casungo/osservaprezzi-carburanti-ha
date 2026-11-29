@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from unittest.mock import AsyncMock, MagicMock
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
@@ -33,10 +35,20 @@ async def test_restore_accepts_numeric_station_id_and_rejects_mismatch(
         domain=DOMAIN,
         title="Station",
         unique_id="station_123",
-        data={CONF_STATION_ID: "123"},
+        data={},
     )
     entry.add_to_hass(hass)
-    coordinator = CarburantiDataUpdateCoordinator(hass, entry, MagicMock())
+    subentry = ConfigSubentry(
+        data=MappingProxyType({CONF_STATION_ID: "123"}),
+        subentry_type="station",
+        title="Station",
+        unique_id="123",
+    )
+    hass.config_entries.async_add_subentry(entry, subentry)
+    coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, MagicMock())
+    assert coordinator.config_entry is entry
+    assert coordinator.subentry is subentry
+    assert coordinator._store.key == f"{DOMAIN}.{subentry.subentry_id}.data"
     coordinator._store.async_load = AsyncMock(return_value=_cached_payload(123))
 
     await coordinator.async_restore()

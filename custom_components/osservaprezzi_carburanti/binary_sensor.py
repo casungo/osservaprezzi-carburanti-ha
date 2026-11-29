@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -12,7 +12,6 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ADDITIONAL_SERVICES,
-    CONF_STATION_ID,
     SERVICE_ID_TO_TRANSLATION_KEY,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
@@ -37,8 +36,8 @@ async def async_setup_entry(
     """Set up binary sensors for each station."""
 
     def setup_station(subentry_id: str, coordinator: CarburantiDataUpdateCoordinator) -> None:
-        station_entry = coordinator.config_entry
-        station_id = station_entry.data[CONF_STATION_ID]
+        subentry = coordinator.subentry
+        station_id = coordinator.station_id
         known_unique_ids: set[str] = set()
 
         @callback
@@ -49,7 +48,7 @@ async def async_setup_entry(
                 _has_valid_opening_hours(data)
                 and f"{station_id}_open_closed" not in known_unique_ids
             ):
-                entities.append(StationOpenClosedBinarySensor(coordinator, station_entry))
+                entities.append(StationOpenClosedBinarySensor(coordinator, subentry))
             available_service_ids = _get_available_service_ids(data.get("services", []))
             for service_id, service_info in ADDITIONAL_SERVICES.items():
                 if (
@@ -57,9 +56,7 @@ async def async_setup_entry(
                     and f"{station_id}_service_{service_id}" not in known_unique_ids
                 ):
                     entities.append(
-                        StationServiceBinarySensor(
-                            coordinator, station_entry, service_id, service_info
-                        )
+                        StationServiceBinarySensor(coordinator, subentry, service_id, service_info)
                     )
             if not entities:
                 return
@@ -81,9 +78,11 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
     _attr_has_entity_name = True
     _open: bool | None = None
 
-    def __init__(self, coordinator: CarburantiDataUpdateCoordinator, entry: ConfigEntry) -> None:
+    def __init__(
+        self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
+    ) -> None:
         """Initialize the open/closed binary sensor."""
-        super().__init__(coordinator, entry)
+        super().__init__(coordinator, subentry)
         self._attr_translation_key = "station_open_closed"
         self._attr_unique_id = f"{self._station_id}_open_closed"
         self._open = self._is_currently_open()
@@ -176,12 +175,12 @@ class StationServiceBinarySensor(OsservaprezziBaseEntity, BinarySensorEntity):
     def __init__(
         self,
         coordinator: CarburantiDataUpdateCoordinator,
-        entry: ConfigEntry,
+        subentry: ConfigSubentry,
         service_id: str,
         service_info: dict[str, str],
     ) -> None:
         """Initialize the service binary sensor."""
-        super().__init__(coordinator, entry)
+        super().__init__(coordinator, subentry)
         self._service_id = service_id
         self._service_info = service_info
         self._attr_unique_id = f"{self._station_id}_service_{service_id}"

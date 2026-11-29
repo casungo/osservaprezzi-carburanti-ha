@@ -13,6 +13,7 @@ from custom_components.osservaprezzi_carburanti.const import DOMAIN, SERVICE_COM
 class _Coordinator:
     """Small accepted coordinator shape for service handler tests."""
 
+    subentry = SimpleNamespace(data={})
     data = {  # noqa: RUF012
         "station_info": {"id": "123", "name": "Valid station"},
         "fuels": {},
@@ -35,7 +36,7 @@ def _add_hub(hass):
         for key, value in hass.data.get(DOMAIN, {}).items()
         if isinstance(value, dict)
         and "coordinator" in value
-        and (hasattr(value["coordinator"], "data") or hasattr(value["coordinator"], "config_entry"))
+        and (hasattr(value["coordinator"], "data") or hasattr(value["coordinator"], "station_id"))
     }
     entry = SimpleNamespace(
         state=services_module.ConfigEntryState.LOADED,
@@ -79,15 +80,7 @@ def test_refresh_prices_with_blank_station_ids_raises_error() -> None:
 
     service_registry = _ServiceRegistry()
     hass = SimpleNamespace(
-        data={
-            DOMAIN: {
-                "entry_1": {
-                    "coordinator": SimpleNamespace(
-                        config_entry=SimpleNamespace(data={"station_id": "123"})
-                    )
-                }
-            }
-        },
+        data={DOMAIN: {"entry_1": {"coordinator": SimpleNamespace(station_id="123")}}},
         services=service_registry,
     )
     _add_hub(hass)
@@ -149,7 +142,7 @@ def test_compare_stations_ranking_filters_open_distance_and_liters(monkeypatch) 
     class _FakeCoord:
         def __init__(self, data):
             self.data = data
-            self.config_entry = SimpleNamespace(options={"price_stale_hours": 24})
+            self.subentry = SimpleNamespace(data={"price_stale_hours": 24})
 
     coord_open = _FakeCoord(
         {
@@ -284,7 +277,7 @@ def test_refresh_prices_supports_device_and_entity_targets(monkeypatch) -> None:
 
     class _RefreshCoord:
         def __init__(self, station_id: str) -> None:
-            self.config_entry = SimpleNamespace(data={"station_id": station_id})
+            self.station_id = station_id
             self.last_update_success = True
             self.last_refresh_from_cache = False
             self.async_request_manual_refresh = AsyncMock()

@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import (
@@ -18,11 +17,12 @@ from .const import (
 )
 from .cron_helper import get_next_run_time
 from .price_metadata import price_metadata
+from .runtime import OsservaprezziConfigEntry
 
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: OsservaprezziConfigEntry,
 ) -> dict[str, Any]:
     """Return hub and station diagnostics without station identity or location."""
     result: dict[str, Any] = {

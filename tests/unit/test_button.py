@@ -21,7 +21,8 @@ def test_button_setup_and_press_refreshes_only_its_coordinator() -> None:
     coordinator = MagicMock(data=None, last_update_success=True, last_refresh_from_cache=False)
     coordinator.async_request_manual_refresh = AsyncMock()
     entry = MagicMock(entry_id="entry", data={"station_id": "123"})
-    coordinator.config_entry = entry
+    coordinator.subentry = entry
+    coordinator.station_id = entry.data["station_id"]
     entry.runtime_data.stations = {"subentry": MagicMock(coordinator=coordinator)}
     hass = MagicMock(data={DOMAIN: {"entry": {"coordinator": coordinator}}})
     add_entities = MagicMock()

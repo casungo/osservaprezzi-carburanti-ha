@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
     LocationSelector,
@@ -29,14 +30,22 @@ from homeassistant.util import dt as dt_util
 from .api import fetch_station_data
 from .const import (
     CONF_CRON_EXPRESSION,
+    CONF_MARKET_SUMMARY_ENABLED,
+    CONF_MARKET_SUMMARY_EXCLUDE_STALE,
+    CONF_MARKET_SUMMARY_FUELS,
+    CONF_MARKET_SUMMARY_SERVICE_MODE,
     CONF_PRICE_STALE_HOURS,
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
     DEFAULT_CRON_EXPRESSION,
+    DEFAULT_MARKET_SUMMARY_ENABLED,
+    DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
+    DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
     DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     HUB_UNIQUE_ID,
+    MARKET_SUMMARY_FUELS,
     PRICE_STALE_HOUR_OPTIONS,
     SUBENTRY_TYPE_STATION,
 )
@@ -117,6 +126,14 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
         self._result_limit = DEFAULT_RESULT_LIMIT
         self._failed_station = ""
         self._failed_station_id = ""
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> OsservaprezziOptionsFlow:
+        """Return the hub options flow."""
+        return OsservaprezziOptionsFlow()
 
     @classmethod
     @callback
@@ -699,6 +716,85 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
             location = shorten(location, budget - len(name) - 3)
             return prefix + name + " · " + location + suffix
         return prefix + shorten(candidate.name, budget) + suffix
+
+
+class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
+    """Configure station defaults and the Market Summary on the hub."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Show or save the hub options."""
+        current = self.config_entry.options
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            cron = user_input[CONF_CRON_EXPRESSION].strip()
+            if validate_cron_expression(cron):
+                return self.async_create_entry(
+                    title="",
+                    data={
+                        **current,
+                        **user_input,
+                        CONF_CRON_EXPRESSION: cron,
+                        CONF_PRICE_STALE_HOURS: int(user_input[CONF_PRICE_STALE_HOURS]),
+                    },
+                )
+            errors[CONF_CRON_EXPRESSION] = "invalid_cron_expression"
+
+        def field(key: str, default: Any) -> vol.Required:
+            return vol.Required(key, default=current.get(key, default))
+
+        schema = vol.Schema(
+            {
+                field(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION): str,
+                vol.Required(
+                    CONF_PRICE_STALE_HOURS,
+                    default=str(current.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS)),
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[str(hours) for hours in PRICE_STALE_HOUR_OPTIONS],
+                        translation_key="price_stale_hours",
+                    )
+                ),
+                field(CONF_TRACKED_FUELS, []): SelectSelector(
+                    SelectSelectorConfig(
+                        options=list(MARKET_SUMMARY_FUELS.values()),
+                        multiple=True,
+                        custom_value=True,
+                    )
+                ),
+                field(CONF_TRACKED_SERVICE_MODES, []): SelectSelector(
+                    SelectSelectorConfig(
+                        options=["self", "served"],
+                        multiple=True,
+                        translation_key="service_mode",
+                    )
+                ),
+                field(
+                    CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED
+                ): BooleanSelector(),
+                field(CONF_MARKET_SUMMARY_FUELS, []): SelectSelector(
+                    SelectSelectorConfig(
+                        options=list(MARKET_SUMMARY_FUELS.values()),
+                        multiple=True,
+                    )
+                ),
+                field(
+                    CONF_MARKET_SUMMARY_SERVICE_MODE, DEFAULT_MARKET_SUMMARY_SERVICE_MODE
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=["any", "self", "served"],
+                        translation_key="service_mode",
+                    )
+                ),
+                field(
+                    CONF_MARKET_SUMMARY_EXCLUDE_STALE, DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE
+                ): BooleanSelector(),
+            }
+        )
+        return self.async_show_form(
+            step_id="init",
+            errors=errors,
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+        )
 
 
 class StationSubentryFlow(config_entries.ConfigSubentryFlow):

@@ -1263,3 +1263,38 @@ def test_station_reconfigure_reports_validation_errors(monkeypatch, exception, e
         )
     )
     assert result["errors"] == {CONF_STATION_ID: error}
+
+
+def test_hub_options_reject_invalid_cron_and_store_valid_values(monkeypatch):
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.config_flow.validate_cron_expression",
+        lambda value: value == "0 6 * * 1-5",
+    )
+    flow = OsservaprezziCarburantiConfigFlow.async_get_options_flow(None)
+    flow.config_entry = MagicMock(options={"legacy": "preserved"})
+
+    form = asyncio.run(flow.async_step_init())
+    assert form["step_id"] == "init"
+    defaults = {
+        "cron_expression": "30 8 * * *",
+        "price_stale_hours": "24",
+        "tracked_fuels": [],
+        "tracked_service_modes": [],
+        "market_summary_enabled": True,
+        "market_summary_fuels": [],
+        "market_summary_service_mode": "any",
+        "market_summary_exclude_stale": True,
+    }
+    invalid = asyncio.run(flow.async_step_init({**defaults, CONF_CRON_EXPRESSION: "noon"}))
+    assert invalid["errors"] == {CONF_CRON_EXPRESSION: "invalid_cron_expression"}
+    valid = asyncio.run(
+        flow.async_step_init(
+            {**defaults, CONF_CRON_EXPRESSION: " 0 6 * * 1-5 ", CONF_PRICE_STALE_HOURS: "48"}
+        )
+    )
+    assert valid["data"] == {
+        **defaults,
+        "legacy": "preserved",
+        CONF_CRON_EXPRESSION: "0 6 * * 1-5",
+        CONF_PRICE_STALE_HOURS: 48,
+    }

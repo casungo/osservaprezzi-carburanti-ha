@@ -120,3 +120,17 @@ SERVICE_SEARCH_REGISTRY = "search_registry"
 
 CONF_TRACKED_FUELS = "tracked_fuels"
 CONF_TRACKED_SERVICE_MODES = "tracked_service_modes"
+
+CONF_MARKET_SUMMARY_ENABLED = "market_summary_enabled"
+CONF_MARKET_SUMMARY_FUELS = "market_summary_fuels"
+CONF_MARKET_SUMMARY_SERVICE_MODE = "market_summary_service_mode"
+CONF_MARKET_SUMMARY_EXCLUDE_STALE = "market_summary_exclude_stale"
+DEFAULT_MARKET_SUMMARY_ENABLED = True
+DEFAULT_MARKET_SUMMARY_SERVICE_MODE = "any"
+DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE = True
+MARKET_SUMMARY_FUELS = {
+    "benzina": "Benzina",
+    "gasolio": "Gasolio",
+    "gpl": "GPL",
+    "metano": "Metano",
+}

@@ -497,7 +497,7 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     assert hass.data[DOMAIN]["csv_update_listener"] is not None
     market_id = registry.async_get_entity_id("sensor", DOMAIN, "market_cheapest_benzina")
     assert market_id is not None
-    assert hass.states.get(market_id).state == "1.798"
+    assert hass.states.get(market_id).state == "unavailable"
     assert registry.async_get(market_id).config_entry_id == entry.entry_id
     descriptions = (await service.async_get_all_descriptions(hass))[DOMAIN]
     for action in (SERVICE_COMPARE_STATIONS, SERVICE_REFRESH_PRICES):

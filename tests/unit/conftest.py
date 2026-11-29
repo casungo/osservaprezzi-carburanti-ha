@@ -103,6 +103,12 @@ class _MockOptionsFlow(_MockConfigFlow):
         self.config_entry = config_entry
         self.options = getattr(config_entry, "options", {}) if config_entry else {}
 
+    def async_show_form(self, **kwargs):
+        return {"type": "form", **kwargs}
+
+    def async_create_entry(self, **kwargs):
+        return {"type": "create_entry", **kwargs}
+
 
 @dataclass
 class _MockConfigSubentry:
@@ -273,7 +279,7 @@ def _mock_ha_modules():
     sys.modules["homeassistant.config_entries"].SOURCE_IMPORT = "import"
     sys.modules["homeassistant.core"].callback = lambda f: f
     sys.modules["homeassistant.helpers.selector"].SelectOptionDict = dict
-    for name in ("LocationSelector", "EntitySelector"):
+    for name in ("LocationSelector", "EntitySelector", "BooleanSelector"):
         setattr(sys.modules["homeassistant.helpers.selector"], name, MagicMock)
     for name in ("LocationSelectorConfig", "EntitySelectorConfig"):
         setattr(sys.modules["homeassistant.helpers.selector"], name, dict)

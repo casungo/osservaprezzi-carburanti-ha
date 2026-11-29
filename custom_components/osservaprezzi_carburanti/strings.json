@@ -381,6 +381,13 @@
         "price": "Price",
         "distance": "Distance"
       }
+    },
+    "service_mode": {
+      "options": {
+        "any": "All",
+        "self": "Self",
+        "served": "Served"
+      }
     }
   },
   "exceptions": {
@@ -522,6 +529,33 @@
         "invalid_station": "Invalid station ID or station not found.",
         "reconfigure_successful": "The monitored station was changed successfully."
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Hub settings",
+        "description": "Station defaults apply wherever a station has no setting of its own.",
+        "data": {
+          "cron_expression": "Cron expression",
+          "price_stale_hours": "Mark prices stale after",
+          "tracked_fuels": "Tracked fuels",
+          "tracked_service_modes": "Tracked service modes",
+          "market_summary_enabled": "Enable Market Summary",
+          "market_summary_fuels": "Market Summary fuels",
+          "market_summary_service_mode": "Market Summary service mode",
+          "market_summary_exclude_stale": "Exclude stale prices from Market Summary"
+        },
+        "data_description": {
+          "cron_expression": "Default refresh schedule for stations. Example: 30 8 * * * (daily at 08:30).",
+          "tracked_fuels": "Leave empty to track all fuels.",
+          "tracked_service_modes": "Leave empty to track both service modes.",
+          "market_summary_fuels": "Leave empty to automatically add standard fuels found at configured stations."
+        }
+      }
+    },
+    "error": {
+      "invalid_cron_expression": "The cron expression is invalid. Example: 30 7 * * * (daily at 07:30)."
     }
   }
 }

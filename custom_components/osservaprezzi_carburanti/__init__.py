@@ -263,11 +263,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
     entry.runtime_data = OsservaprezziRuntimeData(stations=stations)
 
     async def _setup_station(subentry: ConfigSubentry) -> None:
+        station_options = {**entry.options, **subentry.data}
         coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, csv_manager)
         station = StationRuntimeData(subentry.subentry_id, coordinator.station_id, coordinator)
         stations[subentry.subentry_id] = station
         await coordinator.async_restore()
-        cron = subentry.data.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
+        cron = station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
         stop_event = asyncio.Event()
 
         def schedule() -> None:
@@ -617,5 +618,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntr
 
 async def async_reload_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry) -> None:
     """Reload a config entry when options change."""
-    _LOGGER.info("Reloading entry %s to apply new cron schedule", entry.title)
+    _LOGGER.info("Reloading entry %s to apply updated settings", entry.title)
     await hass.config_entries.async_reload(entry.entry_id)

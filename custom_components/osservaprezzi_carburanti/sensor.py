@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from math import isfinite
 from statistics import mean
 from typing import Any, cast
 
@@ -30,24 +30,38 @@ from .const import (
     ATTR_PRICE_CHANGED_AT,
     ATTR_PRICE_DELTA,
     ATTR_PRICE_DIRECTION,
+    ATTR_PRICE_IS_STALE,
     ATTR_STATION_ADDRESS,
     ATTR_STATION_BRAND,
     ATTR_STATION_NAME,
     ATTR_VALIDITY_DATE,
+    CONF_MARKET_SUMMARY_ENABLED,
+    CONF_MARKET_SUMMARY_EXCLUDE_STALE,
+    CONF_MARKET_SUMMARY_FUELS,
+    CONF_MARKET_SUMMARY_SERVICE_MODE,
     CONF_PRICE_STALE_HOURS,
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
+    DEFAULT_MARKET_SUMMARY_ENABLED,
+    DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
+    DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
     DEFAULT_PRICE_STALE_HOURS,
+    MARKET_SUMMARY_FUELS,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
-from .data_helpers import fuel_display_name, fuel_unit, station_display_name
+from .data_helpers import (
+    fuel_display_name,
+    fuel_unit,
+    normalize_service_mode,
+    station_display_name,
+)
 from .entity import (
     OsservaprezziBaseEntity,
     ScheduleAwareEntity,
     _has_valid_opening_hours,
     hub_device_info,
 )
-from .price_metadata import price_history_metadata
+from .price_metadata import _finite_price, price_history_metadata
 from .price_metadata import price_metadata as _price_metadata
 from .runtime import OsservaprezziConfigEntry
 
@@ -95,27 +109,158 @@ def _get_fuel_icon(fuel_name: str) -> str:
     return "mdi:currency-eur"
 
 
-MARKET_SUMMARY_FUELS = (
-    ("Benzina", "benzina"),
-    ("Gasolio", "gasolio"),
-    ("GPL", "gpl"),
-    ("Metano", "metano"),
-)
+@dataclass(frozen=True)
+class MarketPrice:
+    """One station price eligible for the summary."""
+
+    price: float
+    station: Mapping[str, Any]
+    mode: str
+    updated: Any
+
+
+@dataclass(frozen=True)
+class MarketFuelSummary:
+    """Aggregated prices for one fuel across eligible stations."""
+
+    cheapest: MarketPrice
+    average: float
+    maximum: float
+    station_count: int
 
 
 class MarketSummaryState:
-    """Keep summary entities and their station coordinators."""
+    """Aggregate station prices and discover Market Summary sensors."""
 
-    def __init__(self, coordinators: list[CarburantiDataUpdateCoordinator]) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        coordinators: list[CarburantiDataUpdateCoordinator],
+        entry: OsservaprezziConfigEntry,
+        async_add_entities: AddConfigEntryEntitiesCallback,
+    ) -> None:
+        self.hass = hass
         self.coordinators = coordinators
-        self.entities: list[MarketSummarySensor] = []
+        self.async_add_entities = async_add_entities
+        self.selected_fuels = {
+            fuel.lower() for fuel in entry.options.get(CONF_MARKET_SUMMARY_FUELS, [])
+        }
+        self.service_mode = entry.options.get(
+            CONF_MARKET_SUMMARY_SERVICE_MODE, DEFAULT_MARKET_SUMMARY_SERVICE_MODE
+        )
+        self.exclude_stale = entry.options.get(
+            CONF_MARKET_SUMMARY_EXCLUDE_STALE, DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE
+        )
+        self.summaries: dict[str, MarketFuelSummary] = {}
+        self.entities: dict[str, tuple[MarketSummarySensor, MarketSummarySensor]] = {}
+        self._expiry_listener: Callable[[], None] | None = None
+
+    @callback
+    def cancel_expiry(self) -> None:
+        """Cancel the pending price expiry refresh."""
+        if self._expiry_listener is not None:
+            self._expiry_listener()
+            self._expiry_listener = None
+
+    @callback
+    def _refresh_at_expiry(self, now: datetime) -> None:
+        self._expiry_listener = None
+        self.refresh()
 
     @callback
     def refresh(self) -> None:
-        """Refresh attached summary entities."""
-        for entity in self.entities:
-            if entity.hass is not None:
-                entity.async_write_ha_state()
+        """Scan the coordinator payloads once and publish the resulting snapshot."""
+        self.cancel_expiry()
+        next_expiry = None
+        discovered = set()
+        prices: dict[str, list[MarketPrice]] = {}
+        for coordinator in self.coordinators:
+            data = coordinator.data or {}
+            fuels = data.get("fuels", {})
+            if not isinstance(fuels, dict):
+                continue
+            station_info = data.get("station_info")
+            station = station_info if isinstance(station_info, dict) else {}
+            station_options = {
+                **getattr(getattr(coordinator, "config_entry", None), "options", {}),
+                **getattr(getattr(coordinator, "subentry", None), "data", {}),
+            }
+            stale_hours = int(
+                station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS)
+            )
+            station_prices: dict[str, MarketPrice] = {}
+            for key, info in fuels.items():
+                if not isinstance(key, str) or "_" not in key or not isinstance(info, dict):
+                    continue
+                name, mode = key.rsplit("_", 1)
+                fuel = name.lower()
+                if fuel not in MARKET_SUMMARY_FUELS:
+                    continue
+                discovered.add(fuel)
+                if self.selected_fuels and fuel not in self.selected_fuels:
+                    continue
+                mode = normalize_service_mode(mode)
+                if mode not in ("self", "served"):
+                    continue
+                if self.service_mode != "any" and mode != self.service_mode:
+                    continue
+                price = _finite_price(info.get("price"))
+                if price is None or price <= 0:
+                    continue
+                updated = info.get("last_update")
+                if self.exclude_stale:
+                    metadata = _price_metadata(
+                        price=price,
+                        previous_price=None,
+                        last_update=updated,
+                        stale_hours=stale_hours,
+                    )
+                    if metadata[ATTR_PRICE_IS_STALE]:
+                        continue
+                    if metadata[ATTR_PRICE_IS_STALE] is False:
+                        # Price metadata marks a price stale after the first full
+                        # minute beyond the configured threshold.
+                        expiry = cast(
+                            datetime, dt_util.parse_datetime(cast(str, updated))
+                        ) + timedelta(hours=stale_hours, minutes=1)
+                        if next_expiry is None or expiry < next_expiry:
+                            next_expiry = expiry
+                current = station_prices.get(fuel)
+                if current is None or price < current.price:
+                    station_prices[fuel] = MarketPrice(price, station, mode, updated)
+            for fuel, candidate in station_prices.items():
+                prices.setdefault(fuel, []).append(candidate)
+
+        self.summaries = {
+            fuel: MarketFuelSummary(
+                min(candidates, key=lambda item: item.price),
+                round(mean(item.price for item in candidates), 3),
+                max(item.price for item in candidates),
+                len(candidates),
+            )
+            for fuel, candidates in prices.items()
+        }
+        for pair in self.entities.values():
+            for entity in pair:
+                if entity.hass is not None:
+                    entity.async_write_ha_state()
+
+        new_entities: list[MarketSummarySensor] = []
+        selected = self.selected_fuels or discovered
+        for fuel in MARKET_SUMMARY_FUELS:
+            if fuel in selected and fuel not in self.entities:
+                pair = (
+                    OsservaprezziCheapestFuelSensor(self, fuel),
+                    OsservaprezziAverageFuelSensor(self, fuel),
+                )
+                self.entities[fuel] = pair
+                new_entities.extend(pair)
+        if new_entities:
+            self.async_add_entities(new_entities)
+        if next_expiry is not None:
+            self._expiry_listener = async_track_point_in_utc_time(
+                self.hass, self._refresh_at_expiry, dt_util.as_utc(next_expiry)
+            )
 
 
 class MarketSummarySensor(SensorEntity):
@@ -127,42 +272,21 @@ class MarketSummarySensor(SensorEntity):
     _attr_suggested_display_precision = 3
     _attr_device_info = hub_device_info()
 
-    def __init__(
-        self, hass: HomeAssistant, state: MarketSummaryState, fuel: str, slug: str
-    ) -> None:
-        self._market_hass = hass
+    def __init__(self, state: MarketSummaryState, fuel: str) -> None:
         self._market_state = state
         self._fuel = fuel.lower()
         self._attr_native_unit_of_measurement = fuel_unit(fuel)
-        self._attr_unique_id = f"market_{self._kind}_{slug}"
+        self._attr_unique_id = f"market_{self._kind}_{self._fuel}"
         self._attr_translation_key = self._attr_unique_id
 
-    def _prices(self) -> list[tuple[float, dict[str, Any], str, Any]]:
-        prices = []
-        for coordinator in self._market_state.coordinators:
-            data = getattr(coordinator, "data", None) or {}
-            fuels = data.get("fuels", {})
-            if not isinstance(fuels, dict):
-                continue
-            station = data.get("station_info", {}) or {}
-            candidates = []
-            for key, info in fuels.items():
-                if not isinstance(key, str) or "_" not in key or not isinstance(info, dict):
-                    continue
-                name, mode = key.rsplit("_", 1)
-                value = info.get("price")
-                if (
-                    name.lower() != self._fuel
-                    or isinstance(value, bool)
-                    or not isinstance(value, (int, float))
-                    or not isfinite(value)
-                    or value <= 0
-                ):
-                    continue
-                candidates.append((float(value), station, mode, info.get("last_update")))
-            if candidates:
-                prices.append(min(candidates, key=lambda item: item[0]))
-        return prices
+    @property
+    def _summary(self) -> MarketFuelSummary | None:
+        return self._market_state.summaries.get(self._fuel)
+
+    @property
+    def available(self) -> bool:
+        """Return whether at least one station has an eligible price."""
+        return self._summary is not None
 
 
 class OsservaprezziCheapestFuelSensor(MarketSummarySensor):
@@ -173,23 +297,23 @@ class OsservaprezziCheapestFuelSensor(MarketSummarySensor):
     @property
     def native_value(self) -> StateType:
         """Return the lowest price."""
-        prices = self._prices()
-        return round(min(item[0] for item in prices), 3) if prices else None
+        summary = self._summary
+        return round(summary.cheapest.price, 3) if summary else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return information about the cheapest station."""
-        prices = self._prices()
-        if not prices:
+        summary = self._summary
+        if summary is None:
             return {"stations_compared": 0}
-        _, station, mode, updated = min(prices, key=lambda item: item[0])
+        cheapest = summary.cheapest
         return {
-            "station_id": station.get("id"),
-            "station_name": station_display_name(station),
-            "brand": station.get("brand"),
-            "service_mode": mode,
-            "stations_compared": len(prices),
-            "last_update": updated,
+            "station_id": cheapest.station.get("id"),
+            "station_name": station_display_name(cheapest.station),
+            "brand": cheapest.station.get("brand"),
+            "service_mode": cheapest.mode,
+            "stations_compared": summary.station_count,
+            "last_update": cheapest.updated,
         }
 
 
@@ -201,19 +325,19 @@ class OsservaprezziAverageFuelSensor(MarketSummarySensor):
     @property
     def native_value(self) -> StateType:
         """Return the average price."""
-        prices = self._prices()
-        return round(mean(item[0] for item in prices), 3) if prices else None
+        summary = self._summary
+        return summary.average if summary else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the range and number of stations."""
-        prices = self._prices()
-        if not prices:
+        summary = self._summary
+        if summary is None:
             return {"stations_compared": 0}
         return {
-            "stations_compared": len(prices),
-            "min_price": min(item[0] for item in prices),
-            "max_price": max(item[0] for item in prices),
+            "stations_compared": summary.station_count,
+            "min_price": summary.cheapest.price,
+            "max_price": summary.maximum,
         }
 
 
@@ -228,9 +352,11 @@ async def async_setup_entry(
         subentry = coordinator.subentry
         station_id = coordinator.station_id
         known_unique_ids: set[str] = set()
-        tracked_fuels = {fuel.lower() for fuel in subentry.data.get(CONF_TRACKED_FUELS, [])}
+        station_options = {**entry.options, **subentry.data}
+        tracked_fuels = {fuel.lower() for fuel in station_options.get(CONF_TRACKED_FUELS, [])}
         tracked_service_modes = {
-            mode.lower() for mode in subentry.data.get(CONF_TRACKED_SERVICE_MODES, [])
+            normalize_service_mode(mode)
+            for mode in station_options.get(CONF_TRACKED_SERVICE_MODES, [])
         }
 
         @callback
@@ -251,7 +377,10 @@ async def async_setup_entry(
                         and fuel_display_name(fuel_name).lower() not in tracked_fuels
                     ):
                         continue
-                    if tracked_service_modes and service_mode.lower() not in tracked_service_modes:
+                    if (
+                        tracked_service_modes
+                        and normalize_service_mode(service_mode) not in tracked_service_modes
+                    ):
                         continue
                     entities.append(OsservaprezziStationSensor(coordinator, subentry, fuel_key))
             station_info = data.get("station_info", {})
@@ -284,15 +413,12 @@ async def async_setup_entry(
     for subentry_id, station in entry.runtime_data.stations.items():
         coordinators.append(station.coordinator)
         setup_station(subentry_id, station.coordinator)
-    market = MarketSummaryState(coordinators)
-    market.entities = [
-        sensor(hass, market, fuel, slug)
-        for fuel, slug in MARKET_SUMMARY_FUELS
-        for sensor in (OsservaprezziCheapestFuelSensor, OsservaprezziAverageFuelSensor)
-    ]
-    async_add_entities(market.entities)
-    for coordinator in coordinators:
-        entry.async_on_unload(coordinator.async_add_listener(market.refresh))
+    if entry.options.get(CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED):
+        market = MarketSummaryState(hass, coordinators, entry, async_add_entities)
+        entry.async_on_unload(market.cancel_expiry)
+        for coordinator in coordinators:
+            entry.async_on_unload(coordinator.async_add_listener(market.refresh))
+        market.refresh()
 
 
 class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
@@ -340,6 +466,13 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         self._attr_icon = _get_fuel_icon(self._fuel_name)
         self._attr_suggested_display_precision = 3
 
+    def _stale_hours(self) -> int:
+        """Return the effective staleness threshold for this station."""
+        if CONF_PRICE_STALE_HOURS in self._subentry.data:
+            return int(self._subentry.data[CONF_PRICE_STALE_HOURS])
+        hub_options = getattr(getattr(self.coordinator, "config_entry", None), "options", {})
+        return int(hub_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
+
     def _stale_at(self) -> datetime | None:
         """Return the staleness deadline for the current price."""
         fuel: Any = (self.coordinator.data or {}).get("fuels", {}).get(self._fuel_key, {})
@@ -347,8 +480,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         parsed = dt_util.parse_datetime(value) if isinstance(value, str) else None
         if not isinstance(parsed, datetime) or parsed.tzinfo is None:
             return None
-        hours = int(self._subentry.data.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
-        return parsed + timedelta(hours=hours)
+        return parsed + timedelta(hours=self._stale_hours())
 
     @callback
     def _schedule_stale(self) -> None:
@@ -415,12 +547,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
                 price=fuel_info.get("price"),
                 previous_price=fuel_info.get("previous_price"),
                 last_update=fuel_info.get("last_update"),
-                stale_hours=int(
-                    self._subentry.data.get(
-                        CONF_PRICE_STALE_HOURS,
-                        DEFAULT_PRICE_STALE_HOURS,
-                    )
-                ),
+                stale_hours=self._stale_hours(),
             )
         )
         attributes.update(

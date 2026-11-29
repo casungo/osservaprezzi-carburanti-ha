@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import AsyncMock
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.osservaprezzi_carburanti import async_migrate_entry, config_flow, sensor
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID
@@ -139,9 +142,14 @@ async def test_subentry_add_and_reconfigure(hass, monkeypatch):
 
 
 async def test_market_summary_tracks_station_updates(hass, monkeypatch):
+    def fresh_payload(hass, station_id):
+        payload = _station_payload(station_id)
+        payload["fuels"][0]["insertDate"] = dt_util.utcnow().isoformat()
+        return payload
+
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
-        AsyncMock(side_effect=lambda hass, station_id: _station_payload(station_id)),
+        AsyncMock(side_effect=fresh_payload),
     )
     monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
@@ -182,15 +190,118 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
     assert registry.async_get(average).name == "My average"
     assert registry.async_get(average).device_id == hub_device.id
     assert registry.async_get(cheapest).device_id == hub_device.id
+    assert registry.async_get_entity_id("sensor", DOMAIN, "market_cheapest_gpl") is None
     first, second = entry.runtime_data.stations.values()
     data = dict(second.coordinator.data)
-    data["fuels"] = {"Benzina_self": {"price": 1.2}}
+    data["fuels"] = {"Benzina_self": {"price": 1.2}, "GPL_servito": {"price": 0.8}}
     second.coordinator.async_set_updated_data(data)
     await hass.async_block_till_done()
     assert float(hass.states.get(cheapest).state) == 1.2
     assert float(hass.states.get(average).state) == 1.499
     assert registry.async_get(cheapest).config_subentry_id is None
     assert first.coordinator is not second.coordinator
+    gpl = registry.async_get_entity_id("sensor", DOMAIN, "market_cheapest_gpl")
+    assert gpl
+    assert float(hass.states.get(gpl).state) == 0.8
+    second.coordinator.async_set_updated_data({**data, "fuels": {}})
+    await hass.async_block_till_done()
+    assert hass.states.get(gpl).state == STATE_UNAVAILABLE
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypatch):
+    def served_payload(hass, station_id):
+        payload = _station_payload(station_id)
+        payload["fuels"][0]["insertDate"] = (dt_util.utcnow() - timedelta(hours=12)).isoformat()
+        payload["fuels"].append({**payload["fuels"][0], "isSelf": False, "price": 1.9})
+        return payload
+
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(side_effect=served_payload),
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    override = station("456")
+    override["data"].update(
+        {
+            "cron_expression": "0 7 * * *",
+            "price_stale_hours": 6,
+            "tracked_service_modes": [],
+            "tracked_fuels": [],
+        }
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=3,
+        unique_id="hub",
+        data={},
+        subentries_data=[station("123"), override],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    previous_runtime = entry.runtime_data
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "cron_expression": "invalid",
+        },
+    )
+    assert result["errors"] == {"cron_expression": "invalid_cron_expression"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "cron_expression": "0 6 * * *",
+            "price_stale_hours": "48",
+            "tracked_service_modes": ["served"],
+            "tracked_fuels": ["Benzina"],
+            "market_summary_fuels": ["Benzina", "Metano"],
+            "market_summary_service_mode": "served",
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.runtime_data is not previous_runtime
+    inherited, overridden = entry.runtime_data.stations.values()
+    assert inherited.coordinator.config_entry.options["cron_expression"] == "0 6 * * *"
+    assert overridden.coordinator.config_entry.options["cron_expression"] == "0 7 * * *"
+    registry = er.async_get(hass)
+
+    def state(unique_id):
+        return hass.states.get(registry.async_get_entity_id("sensor", DOMAIN, unique_id))
+
+    assert state("123_Benzina_self").state == STATE_UNAVAILABLE
+    assert state("123_Benzina_servito").attributes["price_is_stale"] is False
+    assert state("456_Benzina_self").attributes["price_is_stale"] is True
+    assert state("market_cheapest_metano").state == STATE_UNAVAILABLE
+    assert float(state("market_average_benzina").state) == 1.9
+    assert state("market_average_benzina").attributes["stations_compared"] == 1
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "market_summary_exclude_stale": False,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert state("market_average_benzina").attributes["stations_compared"] == 2
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "market_summary_enabled": False,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert state("market_average_benzina").state == STATE_UNAVAILABLE
+    assert state("123_Benzina_servito") is not None
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

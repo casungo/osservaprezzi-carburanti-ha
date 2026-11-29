@@ -381,6 +381,13 @@
         "price": "Prezzo",
         "distance": "Distanza"
       }
+    },
+    "service_mode": {
+      "options": {
+        "any": "Tutte",
+        "self": "Self",
+        "served": "Servito"
+      }
     }
   },
   "exceptions": {
@@ -522,6 +529,33 @@
         "invalid_station": "ID stazione non valido o stazione non trovata.",
         "reconfigure_successful": "La stazione monitorata è stata cambiata."
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Impostazioni dell’hub",
+        "description": "Le impostazioni predefinite si applicano alle stazioni che non hanno valori propri.",
+        "data": {
+          "cron_expression": "Espressione cron",
+          "price_stale_hours": "Considera obsoleti i prezzi dopo",
+          "tracked_fuels": "Carburanti monitorati",
+          "tracked_service_modes": "Modalità di servizio monitorate",
+          "market_summary_enabled": "Attiva il riepilogo di mercato",
+          "market_summary_fuels": "Carburanti nel riepilogo di mercato",
+          "market_summary_service_mode": "Modalità di servizio nel riepilogo di mercato",
+          "market_summary_exclude_stale": "Escludi i prezzi obsoleti dal riepilogo di mercato"
+        },
+        "data_description": {
+          "cron_expression": "Orari di aggiornamento predefiniti per le stazioni. Esempio: 30 8 * * * (ogni giorno alle 08:30).",
+          "tracked_fuels": "Lascia vuoto per monitorare tutti i carburanti.",
+          "tracked_service_modes": "Lascia vuoto per monitorare entrambe le modalità di servizio.",
+          "market_summary_fuels": "Lascia vuoto per aggiungere automaticamente i carburanti standard presenti nelle stazioni configurate."
+        }
+      }
+    },
+    "error": {
+      "invalid_cron_expression": "L'espressione cron non è valida. Esempio: 30 7 * * * (ogni giorno alle 07:30)."
     }
   }
 }

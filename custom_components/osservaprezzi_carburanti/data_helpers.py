@@ -50,3 +50,9 @@ def fuel_display_name(name: str) -> str:
         word.upper() if word.upper() in acronyms else word.title()
         for word in name.replace("_", " ").split()
     )
+
+
+def normalize_service_mode(mode: str) -> str:
+    """Match the API and legacy Italian spelling to the options value."""
+    mode = mode.lower()
+    return "served" if mode == "servito" else mode

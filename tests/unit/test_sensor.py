@@ -1168,6 +1168,8 @@ def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch
         ({}, {"gasolio_self", "benzina_servito", "GPL_E5_self"}),
         ({"tracked_fuels": ["GASOLIO", "gpl e5"]}, {"gasolio_self", "GPL_E5_self"}),
         ({"tracked_service_modes": ["SERVITO"]}, {"benzina_servito"}),
+        ({"tracked_service_modes": ["served"]}, {"benzina_servito"}),
+        ({"market_summary_enabled": False}, {"gasolio_self", "benzina_servito", "GPL_E5_self"}),
         ({"tracked_fuels": ["benzina"], "tracked_service_modes": ["self"]}, set()),
         ({"tracked_fuels": ["benzina"], "tracked_service_modes": ["servito"]}, {"benzina_servito"}),
     ],
@@ -1191,12 +1193,24 @@ def test_setup_filters_fuel_sensors(options, expected):
     hass = SimpleNamespace(data={DOMAIN: {"entry_1": {"coordinator": coordinator}}})
     entities = []
     asyncio.run(async_setup_entry(hass, entry, lambda added, **kwargs: entities.extend(added)))
+    assert any(isinstance(entity, sensor_module.MarketSummarySensor) for entity in entities) == (
+        options.get("market_summary_enabled", True)
+    )
     assert {
         entity._fuel_key for entity in entities if isinstance(entity, OsservaprezziStationSensor)
     } == expected
 
 
-def test_market_summary_prices_across_stations():
+def _market_state(coordinators, **options):
+    for coordinator in coordinators:
+        coordinator.config_entry = SimpleNamespace(options={})
+    return sensor_module.MarketSummaryState(
+        SimpleNamespace(), coordinators, SimpleNamespace(options=options), lambda entities: None
+    )
+
+
+def test_market_summary_prices_across_stations(monkeypatch):
+    monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: None)
     hass = SimpleNamespace(data={DOMAIN: {}})
     coordinators = [
         SimpleNamespace(
@@ -1207,10 +1221,13 @@ def test_market_summary_prices_across_stations():
         )
         for name, price in (("one", 1.8), ("two", 1.6))
     ]
-    state = sensor_module.MarketSummaryState(coordinators)
-    cheapest = sensor_module.OsservaprezziCheapestFuelSensor(hass, state, "Benzina", "benzina")
-    average = sensor_module.OsservaprezziAverageFuelSensor(hass, state, "Benzina", "benzina")
-    state.entities = [cheapest, average]
+    state = _market_state(coordinators)
+    state.refresh()
+    cheapest = sensor_module.OsservaprezziCheapestFuelSensor(state, "benzina")
+    average = sensor_module.OsservaprezziAverageFuelSensor(state, "benzina")
+    state.entities["benzina"] = (cheapest, average)
+    assert cheapest.available
+    assert average.available
     assert cheapest.native_value == 1.6
     assert cheapest.extra_state_attributes == {
         "station_id": "two",
@@ -1231,11 +1248,12 @@ def test_market_summary_prices_across_stations():
     cheapest.async_write_ha_state = lambda: writes.append(True)
     state.refresh()
     assert writes
-    methane = sensor_module.OsservaprezziAverageFuelSensor(hass, state, "Metano", "metano")
+    methane = sensor_module.OsservaprezziAverageFuelSensor(state, "metano")
     assert methane._attr_native_unit_of_measurement == "€/kg"
+    assert not methane.available
     assert methane.native_value is None
     assert methane.extra_state_attributes == {"stations_compared": 0}
-    missing = sensor_module.OsservaprezziCheapestFuelSensor(hass, state, "Metano", "metano")
+    missing = sensor_module.OsservaprezziCheapestFuelSensor(state, "metano")
     assert missing.native_value is None
     assert missing.extra_state_attributes == {"stations_compared": 0}
 
@@ -1249,26 +1267,88 @@ def test_market_summary_ignores_invalid_prices():
                 "benzina_self": {"price": None},
                 "benzina_servito": {"price": float("nan")},
                 "benzina_x": {"price": True},
-                "benzina_y": {"price": -1},
+                "benzina_SERVED": {"price": -1},
                 "gasolio_self": {"price": 1},
                 "benzina_z": "bad",
                 1: {},
             }
         }
     )
-    state = sensor_module.MarketSummaryState([valid, invalid])
-    sensor = sensor_module.OsservaprezziCheapestFuelSensor(
-        SimpleNamespace(), state, "Benzina", "benzina"
-    )
+    state = _market_state([valid, invalid], market_summary_fuels=["Benzina"])
+    state.refresh()
+    sensor, _ = state.entities["benzina"]
+    assert set(state.entities) == {"benzina"}
     assert sensor.native_value == 1.5
     valid.data = {"fuels": []}
+    assert sensor.native_value == 1.5  # Read the published snapshot until refresh.
+    state.refresh()
     assert sensor.native_value is None
     valid.data = None
+    state.refresh()
     assert sensor.native_value is None
 
 
 @pytest.mark.parametrize("fuel", ["Metano", "GNL", "LNG", "CNG", "L-GNC", "Biometano"])
 def test_market_summary_price_unit_uses_fuel_name(fuel):
-    state = sensor_module.MarketSummaryState([])
-    sensor = sensor_module.OsservaprezziAverageFuelSensor(SimpleNamespace(), state, fuel, "summary")
+    state = _market_state([])
+    sensor = sensor_module.OsservaprezziAverageFuelSensor(state, fuel)
     assert sensor._attr_native_unit_of_measurement == "€/kg"
+
+
+def test_market_summary_service_modes_and_expiry(monkeypatch):
+    now = datetime(2026, 11, 1, 12, tzinfo=UTC)
+    schedules = []
+    cancelled = []
+
+    def track(hass, refresh, deadline):
+        schedules.append((refresh, deadline))
+        return lambda: cancelled.append(deadline)
+
+    monkeypatch.setattr(sensor_module, "async_track_point_in_utc_time", track)
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: now)
+    monkeypatch.setattr(sensor_module.dt_util, "as_utc", lambda value: value)
+    monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    old = (now - timedelta(hours=7)).isoformat()
+    fresh = (now - timedelta(hours=1)).isoformat()
+    first = SimpleNamespace(
+        data={
+            "fuels": {
+                "Benzina_servito": {"price": 1.2, "last_update": old},
+                "Benzina_served": {"price": 1.8, "last_update": fresh},
+                "Benzina_self": {"price": 1.1, "last_update": fresh},
+                "GPL_served": {"price": 0.8, "last_update": fresh},
+            }
+        }
+    )
+    second = SimpleNamespace(
+        data={
+            "fuels": {
+                "Benzina_servito": {"price": 1.6, "last_update": old},
+            }
+        }
+    )
+    market = _market_state([first, second], market_summary_service_mode="served")
+    first.config_entry.options["price_stale_hours"] = 6
+    market.refresh()
+    cheapest, average = market.entities["benzina"]
+    assert cheapest.native_value == 1.6
+    assert cheapest.extra_state_attributes["service_mode"] == "served"
+    assert average.native_value == 1.7
+    assert average.extra_state_attributes["stations_compared"] == 2
+    assert set(market.entities) == {"benzina", "gpl"}
+    deadline = now + timedelta(hours=5, minutes=1)
+    assert schedules[-1][1] == deadline
+    market.refresh()
+    assert cancelled == [deadline]
+    refresh, now = schedules[-1]
+    refresh(now)
+    assert cheapest.native_value == 1.6
+    assert average.native_value == 1.6
+    assert not market.entities["gpl"][0].available
+    market.cancel_expiry()
+    assert cancelled[-1] == schedules[-1][1]
+
+    unfiltered = _market_state([first, second], market_summary_exclude_stale=False)
+    unfiltered.refresh()
+    assert unfiltered.entities["benzina"][0].native_value == 1.1
+    assert unfiltered.entities["benzina"][1].native_value == 1.35

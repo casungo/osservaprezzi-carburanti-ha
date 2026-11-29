@@ -130,6 +130,12 @@
   },
   "entity": {
     "sensor": {
+      "csv_registry_last_update": {
+        "name": "Ultimo aggiornamento anagrafica impianti"
+      },
+      "monitored_stations": {
+        "name": "Impianti monitorati"
+      },
       "location": {
         "name": "Posizione"
       },
@@ -228,6 +234,12 @@
       }
     },
     "button": {
+      "refresh_all_prices": {
+        "name": "Aggiorna tutti i prezzi"
+      },
+      "update_station_registry": {
+        "name": "Aggiorna anagrafica impianti"
+      },
       "refresh_prices": {
         "name": "Aggiorna prezzi"
       }

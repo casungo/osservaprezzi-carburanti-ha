@@ -114,6 +114,38 @@ def _resolve_origin_coordinates(
     return None
 
 
+async def async_refresh_coordinators(
+    coordinators: list[tuple[str, CarburantiDataUpdateCoordinator]],
+    action: str,
+) -> None:
+    """Refresh each coordinator and report the aggregate failures."""
+    failed_entry_ids: list[str] = []
+    for entry_id, coordinator in coordinators:
+        try:
+            await coordinator.async_request_manual_refresh()
+        except Exception:
+            failed_entry_ids.append(entry_id)
+            _LOGGER.exception("Station refresh failed for entry %s after %s", entry_id, action)
+        else:
+            if not coordinator.last_update_success or coordinator.last_refresh_from_cache:
+                failed_entry_ids.append(entry_id)
+                _LOGGER.warning(
+                    "Station refresh did not retrieve prices for entry %s after %s",
+                    entry_id,
+                    action,
+                )
+            else:
+                _LOGGER.info("%s completed for entry %s", action, entry_id)
+
+    if failed_entry_ids:
+        raise HomeAssistantError(
+            f"{len(failed_entry_ids)} station refresh(es) failed after {action}",
+            translation_domain=DOMAIN,
+            translation_key="station_refresh_failed",
+            translation_placeholders={"count": str(len(failed_entry_ids))},
+        )
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     """Register integration services once per Home Assistant instance."""
     if hass.data.get(_SERVICES_REGISTERED):
@@ -167,36 +199,6 @@ def async_register_services(hass: HomeAssistant) -> None:
             if subentry_id in subentry_ids or coordinator.station_id in station_ids
         ]
 
-    async def _async_refresh_coordinators(
-        coordinators: list[tuple[str, CarburantiDataUpdateCoordinator]],
-        action: str,
-    ) -> None:
-        failed_entry_ids: list[str] = []
-        for entry_id, coordinator in coordinators:
-            try:
-                await coordinator.async_request_manual_refresh()
-            except Exception:
-                failed_entry_ids.append(entry_id)
-                _LOGGER.exception("Station refresh failed for entry %s after %s", entry_id, action)
-            else:
-                if not coordinator.last_update_success or coordinator.last_refresh_from_cache:
-                    failed_entry_ids.append(entry_id)
-                    _LOGGER.warning(
-                        "Station refresh did not retrieve prices for entry %s after %s",
-                        entry_id,
-                        action,
-                    )
-                else:
-                    _LOGGER.info("%s completed for entry %s", action, entry_id)
-
-        if failed_entry_ids:
-            raise HomeAssistantError(
-                f"{len(failed_entry_ids)} station refresh(es) failed after {action}",
-                translation_domain=DOMAIN,
-                translation_key="station_refresh_failed",
-                translation_placeholders={"count": str(len(failed_entry_ids))},
-            )
-
     async def _handle_force_csv_update(call: ServiceCall) -> None:
         _LOGGER.info("Service force_csv_update triggered")
         coordinators = _iter_coordinators()
@@ -222,7 +224,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 translation_key="cache_update_failed",
             )
 
-        await _async_refresh_coordinators(coordinators, "CSV update")
+        await async_refresh_coordinators(coordinators, "CSV update")
 
     async def _handle_clear_cache(call: ServiceCall) -> None:
         _LOGGER.info("Service clear_cache triggered")
@@ -255,7 +257,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 translation_key="cache_reset_failed",
             )
 
-        await _async_refresh_coordinators(coordinators, "Cache reset")
+        await async_refresh_coordinators(coordinators, "Cache reset")
 
     async def _handle_compare_stations(call: ServiceCall) -> ServiceResponse:
         _LOGGER.info("Service compare_stations triggered")
@@ -392,7 +394,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 translation_key="no_matching_entries",
             )
 
-        await _async_refresh_coordinators(coordinators, "Price refresh")
+        await async_refresh_coordinators(coordinators, "Price refresh")
         refreshed_station_ids = [coordinator.station_id for _, coordinator in coordinators]
         return cast(
             ServiceResponse,

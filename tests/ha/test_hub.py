@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock
 
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -19,8 +22,16 @@ from custom_components.osservaprezzi_carburanti import (
     diagnostics,
     sensor,
 )
-from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID
-from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
+from custom_components.osservaprezzi_carburanti.const import (
+    CONF_STATION_ID,
+    CSV_URL,
+    DOMAIN,
+    HUB_UNIQUE_ID,
+)
+from custom_components.osservaprezzi_carburanti.csv_manager import (
+    CSVStationManager,
+    get_shared_csv_manager,
+)
 from tests.ha.test_init import _station_payload
 
 
@@ -224,6 +235,23 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
     assert float(hass.states.get(average).state) == 1.499
     assert registry.async_get(cheapest).config_subentry_id is None
     assert first.coordinator is not second.coordinator
+    count_id = registry.async_get_entity_id("sensor", DOMAIN, f"{HUB_UNIQUE_ID}_monitored_stations")
+    assert hass.states.get(count_id).state == "2"
+    refresh_id = registry.async_get_entity_id(
+        "button", DOMAIN, f"{HUB_UNIQUE_ID}_refresh_all_prices"
+    )
+    refreshes = [AsyncMock(), AsyncMock()]
+    for station_runtime, refresh in zip((first, second), refreshes, strict=True):
+        monkeypatch.setattr(station_runtime.coordinator, "async_request_manual_refresh", refresh)
+    await hass.services.async_call("button", "press", {"entity_id": refresh_id}, blocking=True)
+    for refresh in refreshes:
+        refresh.assert_awaited_once()
+    first.coordinator.last_refresh_from_cache = True
+    with pytest.raises(HomeAssistantError) as raised:
+        await hass.services.async_call("button", "press", {"entity_id": refresh_id}, blocking=True)
+    assert raised.value.translation_key == "station_refresh_failed"
+    assert raised.value.translation_placeholders == {"count": "1"}
+    assert all(refresh.await_count == 2 for refresh in refreshes)
     gpl = registry.async_get_entity_id("sensor", DOMAIN, "market_cheapest_gpl")
     assert gpl
     assert float(hass.states.get(gpl).state) == 0.8
@@ -333,7 +361,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_empty_hub_registers_device(hass, monkeypatch):
+async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, aioclient_mock):
     monkeypatch.setattr(sensor, "MARKET_SUMMARY_FUELS", ())
     monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     entry = hub()
@@ -343,8 +371,83 @@ async def test_empty_hub_registers_device(hass, monkeypatch):
     await hass.async_block_till_done()
 
     devices = dr.async_get(hass)
-    assert (
-        devices.async_get_device_by_identifier((DOMAIN, HUB_UNIQUE_ID), entry.entry_id) is not None
+    hub_device = devices.async_get_device_by_identifier((DOMAIN, HUB_UNIQUE_ID), entry.entry_id)
+    assert hub_device is not None
+    registry = er.async_get(hass)
+    entities = er.async_entries_for_config_entry(registry, entry.entry_id)
+    expected = {
+        "csv_registry_last_update": (
+            "sensor",
+            EntityCategory.DIAGNOSTIC,
+            "Station registry last update",
+        ),
+        "monitored_stations": ("sensor", EntityCategory.DIAGNOSTIC, "Monitored stations"),
+        "refresh_all_prices": ("button", EntityCategory.CONFIG, "Refresh all prices"),
+        "update_station_registry": ("button", EntityCategory.CONFIG, "Update station registry"),
+    }
+    assert len(entities) == len(expected)
+    ids = {}
+    for key, (platform, category, name) in expected.items():
+        entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{HUB_UNIQUE_ID}_{key}")
+        assert entity_id is not None
+        entity = registry.async_get(entity_id)
+        assert entity.device_id == hub_device.id
+        assert entity.config_subentry_id is None
+        assert entity.entity_category == category
+        assert hass.states.get(entity_id).attributes["friendly_name"].endswith(name)
+        ids[key] = entity_id
+
+    timestamp_id = ids["csv_registry_last_update"]
+    assert hass.states.get(timestamp_id).state == STATE_UNKNOWN
+    count = hass.states.get(ids["monitored_stations"])
+    assert count.state == "0"
+    assert count.attributes["state_class"] == "measurement"
+    await hass.services.async_call(
+        "button", "press", {"entity_id": ids["refresh_all_prices"]}, blocking=True
     )
-    assert not er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+
+    manager = get_shared_csv_manager(hass)
+    assert len(manager._listeners) == 1
+    csv_path = Path(__file__).parents[1] / "unit" / "fixtures" / "mimit_anagrafica_sample.csv"
+    aioclient_mock.get(CSV_URL, text=csv_path.read_text())
+
+    async def press_csv_update():
+        await hass.services.async_call(
+            "button", "press", {"entity_id": ids["update_station_registry"]}, blocking=True
+        )
+
+    def timestamp_state():
+        return hass.states.get(timestamp_id).state
+
+    now = dt_util.now().replace(microsecond=0)
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    await press_csv_update()
+    first_timestamp = timestamp_state()
+    assert dt_util.parse_datetime(first_timestamp) == manager.last_update
+    assert dt_util.parse_datetime(first_timestamp).utcoffset() == timedelta(0)
+    assert hass.states.get(timestamp_id).attributes["device_class"] == "timestamp"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(CSV_URL, status=304)
+    now += timedelta(seconds=1)
+    await press_csv_update()
+    assert timestamp_state() != first_timestamp
+    assert dt_util.parse_datetime(timestamp_state()) == manager.last_update
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(CSV_URL, status=503)
+    with pytest.raises(HomeAssistantError) as raised:
+        await press_csv_update()
+    assert raised.value.translation_key == "cache_update_failed"
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert manager._listeners == []
+    reloaded_manager = get_shared_csv_manager(hass)
+    assert len(reloaded_manager._listeners) == 1
+    assert await reloaded_manager.async_load_cached_data()
+    assert dt_util.parse_datetime(timestamp_state()) == reloaded_manager.last_update
+    assert await reloaded_manager.async_clear_cache()
+    assert timestamp_state() == STATE_UNKNOWN
     assert await hass.config_entries.async_unload(entry.entry_id)
+    assert reloaded_manager._listeners == []

@@ -1,6 +1,12 @@
 {
   "entity": {
     "sensor": {
+      "csv_registry_last_update": {
+        "default": "mdi:calendar-clock"
+      },
+      "monitored_stations": {
+        "default": "mdi:gas-station"
+      },
       "station_company": {
         "default": "mdi:office-building"
       },
@@ -87,6 +93,12 @@
       }
     },
     "button": {
+      "refresh_all_prices": {
+        "default": "mdi:refresh"
+      },
+      "update_station_registry": {
+        "default": "mdi:database-refresh"
+      },
       "refresh_prices": {
         "default": "mdi:refresh"
       }

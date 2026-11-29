@@ -10,6 +10,8 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.osservaprezzi_carburanti.button import (
+    HubRefreshAllButton,
+    HubUpdateCsvButton,
     StationRefreshButton,
     async_setup_entry,
 )
@@ -28,7 +30,14 @@ def test_button_setup_and_press_refreshes_only_its_coordinator() -> None:
     add_entities = MagicMock()
 
     asyncio.run(async_setup_entry(hass, entry, add_entities))
-    button = add_entities.call_args.args[0][0]
+    hub_entities, station_entities = add_entities.call_args_list
+    assert hub_entities.kwargs == {"config_subentry_id": None}
+    assert station_entities.kwargs == {"config_subentry_id": "subentry"}
+    assert [type(entity) for entity in hub_entities.args[0]] == [
+        HubRefreshAllButton,
+        HubUpdateCsvButton,
+    ]
+    button = station_entities.args[0][0]
     assert isinstance(button, StationRefreshButton)
     assert button._attr_unique_id == "123_refresh_prices"
     assert button._attr_translation_key == "refresh_prices"
@@ -70,3 +79,57 @@ def test_button_propagates_coordinator_exception() -> None:
     button = StationRefreshButton(coordinator, MagicMock(data={"station_id": "123"}))
     with pytest.raises(HomeAssistantError, match="failed"):
         asyncio.run(button.async_press())
+
+
+def test_hub_refresh_counts_failures_and_attempts_every_station() -> None:
+    coordinators = [
+        MagicMock(
+            async_request_manual_refresh=AsyncMock(side_effect=error),
+            last_update_success=success,
+            last_refresh_from_cache=cached,
+        )
+        for error, success, cached in [
+            (RuntimeError("upstream failure"), True, False),
+            (None, False, False),
+            (None, True, True),
+            (None, True, False),
+        ]
+    ]
+    entry = MagicMock()
+    entry.runtime_data.stations = {
+        str(index): MagicMock(coordinator=coordinator)
+        for index, coordinator in enumerate(coordinators)
+    }
+
+    with pytest.raises(HomeAssistantError) as raised:
+        asyncio.run(HubRefreshAllButton(entry).async_press())
+
+    assert raised.value.translation_domain == DOMAIN
+    assert raised.value.translation_key == "station_refresh_failed"
+    assert raised.value.translation_placeholders == {"count": "3"}
+    for coordinator in coordinators:
+        coordinator.async_request_manual_refresh.assert_awaited_once()
+
+
+@pytest.mark.parametrize("result", [True, False, RuntimeError("cache failure")])
+def test_hub_csv_update_forces_refresh_and_translates_failures(monkeypatch, result) -> None:
+    update = (
+        AsyncMock(side_effect=result)
+        if isinstance(result, Exception)
+        else AsyncMock(return_value=result)
+    )
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.button.get_shared_csv_manager",
+        lambda hass: MagicMock(async_update_csv_data=update),
+    )
+    button = HubUpdateCsvButton()
+    if result is True:
+        asyncio.run(button.async_press())
+    else:
+        with pytest.raises(HomeAssistantError) as raised:
+            asyncio.run(button.async_press())
+        assert raised.value.translation_domain == DOMAIN
+        assert raised.value.translation_key == "cache_update_failed"
+        if isinstance(result, Exception):
+            assert raised.value.__cause__ is result
+    update.assert_awaited_once_with(force_update=True)

@@ -46,11 +46,13 @@ from .const import (
     DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
     DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
     DEFAULT_PRICE_STALE_HOURS,
+    HUB_UNIQUE_ID,
     MARKET_SUMMARY_FUELS,
     ScheduleChangeType,
     ServiceMode,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
+from .csv_manager import get_shared_csv_manager
 from .data_helpers import (
     fuel_display_name,
     fuel_unit,
@@ -340,6 +342,51 @@ class OsservaprezziAverageFuelSensor(MarketSummarySensor):
         }
 
 
+class HubCsvLastUpdateSensor(SensorEntity):
+    """Report when the Hub's station registry was last updated."""
+
+    _attr_device_info = hub_device_info()
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_unique_id = f"{HUB_UNIQUE_ID}_csv_registry_last_update"
+    _attr_translation_key = "csv_registry_last_update"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_should_poll = False
+
+    async def async_added_to_hass(self) -> None:
+        """Track registry timestamp updates until the sensor is removed."""
+        await super().async_added_to_hass()
+        csv_manager = get_shared_csv_manager(self.hass)
+        self.async_on_remove(csv_manager.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the last registry update as a UTC timestamp."""
+        last_update = get_shared_csv_manager(self.hass).last_update
+        return dt_util.as_utc(last_update) if last_update is not None else None
+
+
+class HubMonitoredStationsSensor(SensorEntity):
+    """Report the number of monitored station subentries."""
+
+    _attr_device_info = hub_device_info()
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_unique_id = f"{HUB_UNIQUE_ID}_monitored_stations"
+    _attr_translation_key = "monitored_stations"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_should_poll = False
+
+    def __init__(self, entry: OsservaprezziConfigEntry) -> None:
+        """Initialize the sensor with the Hub config entry."""
+        self._entry = entry
+
+    @property
+    def native_value(self) -> int:
+        """Return the station count, refreshed when subentry changes reload the Hub."""
+        return len(self._entry.runtime_data.stations)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: OsservaprezziConfigEntry,
@@ -418,6 +465,11 @@ async def async_setup_entry(
         for coordinator in coordinators:
             entry.async_on_unload(coordinator.async_add_listener(market.refresh))
         market.refresh()
+
+    async_add_entities(
+        [HubCsvLastUpdateSensor(), HubMonitoredStationsSensor(entry)],
+        config_subentry_id=None,
+    )
 
 
 class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):

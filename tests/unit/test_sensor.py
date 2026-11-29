@@ -6,6 +6,7 @@ import asyncio
 import sys
 from datetime import UTC, date, datetime, time, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -1397,3 +1398,27 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
     unfiltered.refresh()
     assert unfiltered.entities["benzina"][0].native_value == 1.1
     assert unfiltered.entities["benzina"][1].native_value == 1.35
+
+
+def test_hub_diagnostic_sensors_read_registry_and_station_count(monkeypatch):
+    unsubscribe = Mock()
+    manager = SimpleNamespace(last_update=None, async_add_listener=Mock(return_value=unsubscribe))
+    monkeypatch.setattr(sensor_module, "get_shared_csv_manager", lambda hass: manager)
+    sensor = sensor_module.HubCsvLastUpdateSensor()
+    sensor.async_write_ha_state = Mock()
+    sensor.async_on_remove = Mock()
+    asyncio.run(sensor.async_added_to_hass())
+    manager.async_add_listener.assert_called_once_with(sensor.async_write_ha_state)
+    sensor.async_on_remove.assert_called_once_with(unsubscribe)
+    assert sensor.native_value is None
+    manager.last_update = datetime(2026, 6, 1, 8, 30)
+    converted = datetime(2026, 6, 1, 6, 30)
+    monkeypatch.setattr(sensor_module.dt_util, "as_utc", lambda value: converted)
+    assert sensor.native_value == converted
+
+    stations = {}
+    entry = SimpleNamespace(runtime_data=OsservaprezziRuntimeData(stations=stations))
+    count = sensor_module.HubMonitoredStationsSensor(entry)
+    assert count.native_value == 0
+    stations.update({"one": object(), "two": object()})
+    assert count.native_value == 2

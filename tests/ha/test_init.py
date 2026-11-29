@@ -32,6 +32,7 @@ from custom_components.osservaprezzi_carburanti import async_setup
 from custom_components.osservaprezzi_carburanti.const import (
     CONF_STATION_ID,
     DOMAIN,
+    HUB_UNIQUE_ID,
     SERVICE_CLEAR_CACHE,
     SERVICE_COMPARE_STATIONS,
     SERVICE_FORCE_CSV_UPDATE,
@@ -499,6 +500,8 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
 
     from homeassistant.config_entries import ConfigSubentry
 
+    count_id = registry.async_get_entity_id("sensor", DOMAIN, f"{HUB_UNIQUE_ID}_monitored_stations")
+    assert hass.states.get(count_id).state == "1"
     second = ConfigSubentry(
         data=MappingProxyType({CONF_STATION_ID: "54234"}),
         subentry_type="station",
@@ -508,6 +511,7 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     hass.config_entries.async_add_subentry(entry, second)
     await hass.async_block_till_done()
     assert len(entry.runtime_data.stations) == 2
+    assert hass.states.get(count_id).state == "2"
     assert all(
         station.coordinator.csv_manager is hass.data[DOMAIN]["csv_manager"]
         for station in entry.runtime_data.stations.values()

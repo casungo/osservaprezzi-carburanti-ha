@@ -1317,3 +1317,34 @@ def test_idle_eviction_resets_after_search_and_update(csv_manager, tmp_path, mon
         assert len(timers) == 4
 
     asyncio.run(run())
+
+
+def test_registry_timestamp_listener_tracks_updates_load_and_clear(tmp_path, monkeypatch):
+    now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
+    hass = MagicMock()
+    hass.config.path.side_effect = lambda *parts: str(tmp_path / parts[-1])
+    hass.async_add_executor_job.side_effect = _run_in_executor
+    manager = CSVStationManager(hass)
+    updates = []
+    unsubscribe = manager.async_add_listener(lambda: updates.append(manager.last_update))
+    monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
+    monkeypatch.setattr(csv_module.dt_util, "parse_datetime", datetime.fromisoformat)
+
+    async def run():
+        manager.session = FakeCSVSession(FakeCSVResponse(text="\n".join(PIPE_CSV_LINES)))
+        assert await manager.async_update_csv_data(force_update=True)
+        assert updates == [now]
+        now_304 = now + timedelta(hours=1)
+        monkeypatch.setattr(csv_module.dt_util, "now", lambda: now_304)
+        manager.session = FakeCSVSession(FakeCSVResponse(status=304))
+        assert await manager.async_update_csv_data(force_update=True)
+        assert updates == [now, now_304]
+        assert await manager.async_load_cached_data()
+        assert updates == [now, now_304, now_304]
+        assert await manager.async_clear_cache()
+        assert updates == [now, now_304, now_304, None]
+        unsubscribe()
+        assert await manager.async_clear_cache()
+        assert updates == [now, now_304, now_304, None]
+
+    asyncio.run(run())

@@ -130,6 +130,12 @@
   },
   "entity": {
     "sensor": {
+      "csv_registry_last_update": {
+        "name": "Station registry last update"
+      },
+      "monitored_stations": {
+        "name": "Monitored stations"
+      },
       "location": {
         "name": "Location"
       },
@@ -228,6 +234,12 @@
       }
     },
     "button": {
+      "refresh_all_prices": {
+        "name": "Refresh all prices"
+      },
+      "update_station_registry": {
+        "name": "Update station registry"
+      },
       "refresh_prices": {
         "name": "Refresh prices"
       }

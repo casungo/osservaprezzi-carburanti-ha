@@ -17,7 +17,7 @@ from typing import Any
 
 import aiohttp
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.json import json_bytes
@@ -107,6 +107,7 @@ class CSVStationManager:
         self._snapshot_cache: tuple[StationRecord, ...] | None = None
         self._snapshot_source: dict[str, StationRecord] | None = None
         self._last_update: datetime | None = None
+        self._listeners: list[Callable[[], None]] = []
         self._csv_etag: str | None = None
         self._csv_last_modified: str | None = None
         self._cache_path = hass.config.path(".storage", f"{DOMAIN}_cache.json")
@@ -171,6 +172,29 @@ class CSVStationManager:
             except OSError as err:
                 _LOGGER.warning("Failed to remove legacy raw station cache: %s", err)
 
+    @property
+    def last_update(self) -> datetime | None:
+        """Return the timestamp of the last successful registry update."""
+        return self._last_update
+
+    @callback
+    def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Subscribe to registry timestamp updates."""
+        self._listeners.append(listener)
+
+        @callback
+        def unsubscribe() -> None:
+            self._listeners.remove(listener)
+
+        return unsubscribe
+
+    @callback
+    def _async_set_last_update(self, value: datetime | None) -> None:
+        """Update the registry timestamp and notify subscribers."""
+        self._last_update = value
+        for listener in tuple(self._listeners):
+            listener()
+
     async def async_update_csv_data(self, force_update: bool = False) -> bool:
         """Update CSV data from the remote source."""
         async with self._operation_lock:
@@ -218,8 +242,8 @@ class CSVStationManager:
                     if not await self._async_save_metadata(metadata):
                         _LOGGER.error("Failed to persist CSV 304 refresh metadata")
                         return False
-                    self._last_update = now
                     self._last_failed_init_at = None
+                    self._async_set_last_update(now)
                     _LOGGER.debug("CSV not modified, keeping cached station data")
                     return True
 
@@ -260,9 +284,9 @@ class CSVStationManager:
             self._update_station_types()
             self._snapshot_cache = None
             self._snapshot_source = None
-            self._last_update = now
             self._last_failed_init_at = None
             self._initialized = True
+            self._async_set_last_update(now)
 
             _LOGGER.info("Successfully updated CSV station data")
             return True
@@ -462,10 +486,10 @@ class CSVStationManager:
             self._update_station_types()
             self._snapshot_cache = None
             self._snapshot_source = None
-            self._last_update = parsed_last_update
             self._detected_separator = separator
             self._csv_etag = csv_etag
             self._csv_last_modified = csv_last_modified
+            self._async_set_last_update(parsed_last_update)
             _LOGGER.info(
                 "Loaded %d stations from cache (version %s, separator: %s)",
                 len(self._stations_cache),
@@ -725,9 +749,9 @@ class CSVStationManager:
             self._station_types = ()
             self._snapshot_cache = None
             self._snapshot_source = None
-            self._last_update = None
             self._csv_etag = None
             self._csv_last_modified = None
+            self._async_set_last_update(None)
 
             success = True
             try:

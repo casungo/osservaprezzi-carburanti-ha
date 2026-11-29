@@ -2,22 +2,166 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 
 from .const import (
     ATTR_PRICE_IS_STALE,
     CONF_CRON_EXPRESSION,
+    CONF_MARKET_SUMMARY_ENABLED,
+    CONF_MARKET_SUMMARY_EXCLUDE_STALE,
+    CONF_MARKET_SUMMARY_FUELS,
+    CONF_MARKET_SUMMARY_SERVICE_MODE,
+    CONF_MIGRATED_TO_HUB,
     CONF_PRICE_STALE_HOURS,
     CONF_STATION_ID,
+    CONF_TRACKED_FUELS,
+    CONF_TRACKED_SERVICE_MODES,
     DEFAULT_CRON_EXPRESSION,
+    DEFAULT_MARKET_SUMMARY_ENABLED,
+    DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
+    DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
     DEFAULT_PRICE_STALE_HOURS,
+    DOMAIN,
+    HUB_UNIQUE_ID,
+    MARKET_SUMMARY_FUELS,
 )
 from .cron_helper import get_next_run_time
-from .price_metadata import price_metadata
-from .runtime import OsservaprezziConfigEntry
+from .csv_manager import get_shared_csv_manager
+from .data_helpers import normalize_service_mode
+from .price_metadata import _finite_price, price_metadata
+from .runtime import OsservaprezziConfigEntry, StationRuntimeData
+
+_DIAGNOSTIC_CONFIG_KEYS = {
+    CONF_CRON_EXPRESSION,
+    CONF_MARKET_SUMMARY_ENABLED,
+    CONF_MARKET_SUMMARY_EXCLUDE_STALE,
+    CONF_MARKET_SUMMARY_FUELS,
+    CONF_MARKET_SUMMARY_SERVICE_MODE,
+    CONF_MIGRATED_TO_HUB,
+    CONF_PRICE_STALE_HOURS,
+    CONF_STATION_ID,
+    CONF_TRACKED_FUELS,
+    CONF_TRACKED_SERVICE_MODES,
+}
+
+
+def _redact_config(data: Mapping[str, Any]) -> dict[str, Any]:
+    return async_redact_data(
+        {key: data[key] for key in _DIAGNOSTIC_CONFIG_KEYS if key in data},
+        {CONF_STATION_ID},
+    )
+
+
+def _standard_fuels_with_prices(station: StationRuntimeData) -> set[str]:
+    fuels = (station.coordinator.data or {}).get("fuels", {})
+    if not isinstance(fuels, dict):
+        return set()
+
+    available = set()
+    for key, info in fuels.items():
+        if not isinstance(key, str) or not isinstance(info, dict):
+            continue
+        fuel, _, mode = key.lower().rpartition("_")
+        if fuel not in MARKET_SUMMARY_FUELS or normalize_service_mode(mode) not in (
+            "self",
+            "served",
+        ):
+            continue
+        price = _finite_price(info.get("price"))
+        if price is not None and price > 0:
+            available.add(fuel)
+    return available
+
+
+def _hub_diagnostics(
+    hass: HomeAssistant,
+    entry: OsservaprezziConfigEntry,
+    stations: Mapping[str, StationRuntimeData],
+    *,
+    loaded: bool,
+) -> dict[str, Any]:
+    # Count availability before applying the Market Summary filters.
+    counts = dict.fromkeys(MARKET_SUMMARY_FUELS, 0)
+    for station in stations.values():
+        for fuel in _standard_fuels_with_prices(station):
+            counts[fuel] += 1
+
+    options = entry.options
+    return {
+        "entry": {"data": _redact_config(entry.data), "options": _redact_config(options)},
+        "loaded": loaded,
+        "station_count": len(stations),
+        "market_summary": {
+            "enabled": options.get(CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED),
+            "selected_fuels": options.get(CONF_MARKET_SUMMARY_FUELS, []),
+            "service_mode": options.get(
+                CONF_MARKET_SUMMARY_SERVICE_MODE, DEFAULT_MARKET_SUMMARY_SERVICE_MODE
+            ),
+            "exclude_stale": options.get(
+                CONF_MARKET_SUMMARY_EXCLUDE_STALE, DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE
+            ),
+            "valid_station_counts": counts,
+        },
+        "registry": get_shared_csv_manager(hass).registry_status(),
+    }
+
+
+def _station_diagnostics(
+    entry: OsservaprezziConfigEntry,
+    subentry_data: Mapping[str, Any],
+    station: StationRuntimeData | None,
+) -> dict[str, Any]:
+    if station is None:
+        return {"data": _redact_config(subentry_data), "coordinator": None}
+
+    coordinator = station.coordinator
+    data = coordinator.data or {}
+    fuels = data.get("fuels", {})
+    services = data.get("services", [])
+    opening_hours = data.get("opening_hours", [])
+    station_options = {**entry.options, **subentry_data}
+    try:
+        next_refresh = get_next_run_time(
+            station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
+        ).isoformat()
+    except ImportError, TypeError, ValueError:
+        next_refresh = None
+    stale_hours = int(station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
+    stale_count = (
+        sum(
+            price_metadata(
+                price=None,
+                previous_price=None,
+                last_update=fuel.get("last_update"),
+                stale_hours=stale_hours,
+            )[ATTR_PRICE_IS_STALE]
+            is True
+            for fuel in fuels.values()
+            if isinstance(fuel, dict)
+        )
+        if isinstance(fuels, dict)
+        else 0
+    )
+    return {
+        "data": _redact_config(subentry_data),
+        "coordinator": {
+            "last_update_success": coordinator.last_update_success,
+            "last_refresh_from_cache": coordinator.last_refresh_from_cache,
+            "station_not_found": coordinator.station_not_found,
+            "data_last_update": data.get("last_update"),
+            "stale_fuel_count": stale_count,
+            "next_scheduled_refresh": next_refresh,
+            "has_data": bool(coordinator.data),
+            "fuel_count": len(fuels) if isinstance(fuels, dict) else 0,
+            "service_count": len(services) if isinstance(services, list) else 0,
+            "opening_hours_count": len(opening_hours) if isinstance(opening_hours, list) else 0,
+        },
+    }
 
 
 async def async_get_config_entry_diagnostics(
@@ -25,62 +169,34 @@ async def async_get_config_entry_diagnostics(
     entry: OsservaprezziConfigEntry,
 ) -> dict[str, Any]:
     """Return hub and station diagnostics without station identity or location."""
-    result: dict[str, Any] = {
-        "entry": {
-            "data": async_redact_data(dict(entry.data), {CONF_STATION_ID}),
-            "options": dict(entry.options),
-        },
-        "loaded": False,
-        "stations": {},
-    }
     runtime = getattr(entry, "runtime_data", None)
-    if runtime is None:
-        return result
-    result["loaded"] = True
-    for subentry_id, station in runtime.stations.items():
-        subentry = entry.subentries[subentry_id]
-        coordinator = station.coordinator
-        data = coordinator.data or {}
-        fuels = data.get("fuels", {})
-        services = data.get("services", [])
-        opening_hours = data.get("opening_hours", [])
-        station_options = {**entry.options, **subentry.data}
-        try:
-            next_refresh = get_next_run_time(
-                station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
-            ).isoformat()
-        except ImportError, TypeError, ValueError:
-            next_refresh = None
-        stale_hours = int(station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
-        stale_count = (
-            sum(
-                price_metadata(
-                    price=None,
-                    previous_price=None,
-                    last_update=fuel.get("last_update"),
-                    stale_hours=stale_hours,
-                )[ATTR_PRICE_IS_STALE]
-                is True
-                for fuel in fuels.values()
-                if isinstance(fuel, dict)
-            )
-            if isinstance(fuels, dict)
-            else 0
-        )
-        result["stations"][subentry_id] = {
-            "data": async_redact_data(dict(subentry.data), {CONF_STATION_ID}),
-            "coordinator": {
-                "last_update_success": coordinator.last_update_success,
-                "last_refresh_from_cache": coordinator.last_refresh_from_cache,
-                "station_not_found": coordinator.station_not_found,
-                "data_last_update": data.get("last_update"),
-                "stale_fuel_count": stale_count,
-                "next_scheduled_refresh": next_refresh,
-                "has_data": bool(coordinator.data),
-                "fuel_count": len(fuels) if isinstance(fuels, dict) else 0,
-                "service_count": len(services) if isinstance(services, list) else 0,
-                "opening_hours_count": len(opening_hours) if isinstance(opening_hours, list) else 0,
-            },
-            "registry": coordinator.csv_manager.registry_status(),
-        }
-    return result
+    stations = runtime.stations if runtime is not None else {}
+    return {
+        **_hub_diagnostics(hass, entry, stations, loaded=runtime is not None),
+        "stations": {
+            subentry_id: _station_diagnostics(entry, entry.subentries[subentry_id].data, station)
+            for subentry_id, station in stations.items()
+        },
+    }
+
+
+async def async_get_device_diagnostics(
+    hass: HomeAssistant,
+    entry: OsservaprezziConfigEntry,
+    device: dr.DeviceEntry,
+) -> dict[str, Any]:
+    """Return privacy-safe diagnostics scoped to one device."""
+    runtime = getattr(entry, "runtime_data", None)
+    stations = runtime.stations if runtime is not None else {}
+    if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers:
+        return _hub_diagnostics(hass, entry, stations, loaded=runtime is not None)
+
+    for subentry_id, subentry in entry.subentries.items():
+        if (DOMAIN, str(subentry.data.get(CONF_STATION_ID, ""))) in device.identifiers:
+            station = stations.get(subentry_id)
+            return {
+                "loaded": station is not None,
+                "station": _station_diagnostics(entry, subentry.data, station),
+                "registry": get_shared_csv_manager(hass).registry_status(),
+            }
+    return {"loaded": False, "station": None}

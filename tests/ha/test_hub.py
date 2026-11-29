@@ -13,7 +13,12 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from custom_components.osservaprezzi_carburanti import async_migrate_entry, config_flow, sensor
+from custom_components.osservaprezzi_carburanti import (
+    async_migrate_entry,
+    config_flow,
+    diagnostics,
+    sensor,
+)
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID
 from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
 from tests.ha.test_init import _station_payload
@@ -179,12 +184,29 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
     assert hub_device.configuration_url == "https://carburanti.mise.gov.it/"
     assert hub_device.entry_type is dr.DeviceEntryType.SERVICE
     assert devices.async_get(legacy_market.id) is None
+    config_diagnostics = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+    hub_diagnostics = await diagnostics.async_get_device_diagnostics(hass, entry, hub_device)
+    assert hub_diagnostics == {
+        key: value for key, value in config_diagnostics.items() if key != "stations"
+    }
+    assert hub_diagnostics["station_count"] == 2
+    assert hub_diagnostics["market_summary"]["valid_station_counts"]["benzina"] == 2
     for station_id in ("123", "456"):
         station_device = devices.async_get_device_by_identifier(
             (DOMAIN, station_id), entry.entry_id
         )
         assert station_device.via_device_id == hub_device.id
         assert station_device.entry_type is dr.DeviceEntryType.SERVICE
+        subentry = next(item for item in entry.subentries.values() if item.unique_id == station_id)
+        station_diagnostics = await diagnostics.async_get_device_diagnostics(
+            hass, entry, station_device
+        )
+        assert station_diagnostics == {
+            "loaded": True,
+            "station": config_diagnostics["stations"][subentry.subentry_id],
+            "registry": hub_diagnostics["registry"],
+        }
+        assert station_diagnostics["station"]["data"][CONF_STATION_ID] == "**REDACTED**"
     cheapest = registry.async_get_entity_id("sensor", DOMAIN, "market_cheapest_benzina")
     average = registry.async_get_entity_id("sensor", DOMAIN, "market_average_benzina")
     assert cheapest

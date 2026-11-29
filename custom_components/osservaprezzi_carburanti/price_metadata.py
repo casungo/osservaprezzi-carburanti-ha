@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.util import dt as dt_util
@@ -24,6 +25,22 @@ def _finite_price(value: Any) -> float | None:
     except OverflowError:
         return None
     return number if math.isfinite(number) else None
+
+
+def _parse_price_update(last_update: object) -> datetime | None:
+    """Parse a timezone-aware price update timestamp."""
+    parsed = dt_util.parse_datetime(last_update) if isinstance(last_update, str) else None
+    if not isinstance(parsed, datetime) or parsed.tzinfo is None:
+        return None
+    return parsed
+
+
+def price_stale_at(last_update: object, stale_hours: int) -> datetime | None:
+    """Return the first full minute beyond the staleness threshold."""
+    parsed = _parse_price_update(last_update)
+    if parsed is None:
+        return None
+    return parsed + timedelta(hours=stale_hours, minutes=1)
 
 
 def price_metadata(
@@ -54,14 +71,13 @@ def price_metadata(
         price_direction = PriceDirection.NEW
 
     price_is_stale: bool | None = None
-    if isinstance(last_update, str):
-        parsed_update = dt_util.parse_datetime(last_update)
-        if parsed_update is not None and parsed_update.tzinfo is not None:
-            age_minutes = max(
-                0,
-                int((dt_util.now() - parsed_update).total_seconds() / 60),
-            )
-            price_is_stale = age_minutes > stale_hours * 60
+    parsed_update = _parse_price_update(last_update)
+    if parsed_update is not None:
+        age_minutes = max(
+            0,
+            int((dt_util.now() - parsed_update).total_seconds() / 60),
+        )
+        price_is_stale = age_minutes > stale_hours * 60
 
     return {
         ATTR_PRICE_DELTA: price_delta,

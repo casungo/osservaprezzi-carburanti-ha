@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from statistics import mean
 from typing import Any, cast
 
@@ -65,7 +65,7 @@ from .entity import (
     hub_device_info,
 )
 from .models import ProcessedFuel
-from .price_metadata import _finite_price, price_history_metadata
+from .price_metadata import _finite_price, price_history_metadata, price_stale_at
 from .price_metadata import price_metadata as _price_metadata
 from .runtime import OsservaprezziConfigEntry
 from .schedule import has_valid_opening_hours
@@ -218,14 +218,9 @@ class MarketSummaryState:
                     )
                     if metadata[ATTR_PRICE_IS_STALE]:
                         continue
-                    if metadata[ATTR_PRICE_IS_STALE] is False:
-                        # Price metadata marks a price stale after the first full
-                        # minute beyond the configured threshold.
-                        expiry = cast(
-                            datetime, dt_util.parse_datetime(cast(str, updated))
-                        ) + timedelta(hours=stale_hours, minutes=1)
-                        if next_expiry is None or expiry < next_expiry:
-                            next_expiry = expiry
+                    expiry = price_stale_at(updated, stale_hours)
+                    if expiry is not None and (next_expiry is None or expiry < next_expiry):
+                        next_expiry = expiry
                 current = station_prices.get(fuel)
                 if current is None or price < current.price:
                     station_prices[fuel] = MarketPrice(price, station, mode, updated)
@@ -532,11 +527,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
     def _stale_at(self) -> datetime | None:
         """Return the staleness deadline for the current price."""
         fuel: Any = (self.coordinator.data or {}).get("fuels", {}).get(self._fuel_key, {})
-        value = fuel.get("last_update")
-        parsed = dt_util.parse_datetime(value) if isinstance(value, str) else None
-        if not isinstance(parsed, datetime) or parsed.tzinfo is None:
-            return None
-        return parsed + timedelta(hours=self._stale_hours())
+        return price_stale_at(fuel.get("last_update"), self._stale_hours())
 
     @callback
     def _schedule_stale(self) -> None:

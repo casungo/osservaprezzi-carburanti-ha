@@ -1172,33 +1172,42 @@ def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch
     monkeypatch.setattr(sensor_module.dt_util, "as_utc", lambda dt: dt.astimezone(UTC))
     now_utc = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
     monkeypatch.setattr(sensor_module.dt_util, "utcnow", lambda: now_utc)
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: now_utc)
 
     coordinator = SimpleNamespace(
         data=_sample_station_data(), hass="hass", last_update_success=True
     )
     entry = SimpleNamespace(data={CONF_STATION_ID: "12345", "price_stale_hours": 24})
     sensor = OsservaprezziStationSensor(coordinator, entry, "gasolio_self")
-    sensor.async_write_ha_state = lambda: writes.append("written")
+    sensor.async_write_ha_state = lambda: writes.append(
+        sensor.extra_state_attributes["price_is_stale"]
+    )
 
     assert StationInfoSensor._attr_entity_registry_enabled_default is False
 
-    # Add arms a one-shot timer at last_update + 24h.
+    # Add arms a one-shot timer for the first stale minute.
     asyncio.run(sensor.async_added_to_hass())
     assert len(scheduled) == 1
-    assert scheduled[0][1] == datetime(2026, 6, 2, 6, 0, tzinfo=UTC)
 
     # Coordinator update cancels previous timer and schedules a fresh one.
     sensor._handle_coordinator_update()
     assert len(unsubs) == 1
     assert len(scheduled) == 2
 
-    # Firing the timer clears the listener and writes HA state.
-    sensor._stale_tick(scheduled[1][1])
+    # At the configured threshold, the price is still fresh.
+    now_utc = datetime(2026, 6, 2, 6, 0, tzinfo=UTC)
+    assert sensor.extra_state_attributes["price_is_stale"] is False
+
+    # Firing the scheduled callback publishes stale state without a refresh.
+    stale_tick, now_utc = scheduled[1]
+    stale_tick(now_utc)
     assert sensor._stale_listener is None
-    assert writes == ["written"]
+    assert writes == [True]
+    assert now_utc == datetime(2026, 6, 2, 6, 1, tzinfo=UTC)
 
     # Removing with no active listener is safe; removing with an active listener unsubscribes it.
     asyncio.run(sensor.async_will_remove_from_hass())
+    now_utc -= timedelta(minutes=1)
     sensor._schedule_stale()
     assert sensor._stale_listener is not None
     asyncio.run(sensor.async_will_remove_from_hass())

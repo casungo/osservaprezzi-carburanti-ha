@@ -17,17 +17,17 @@ sys.path.insert(0, ".")
 from custom_components.osservaprezzi_carburanti import entity as entity_module
 from custom_components.osservaprezzi_carburanti import sensor as sensor_module
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
-from custom_components.osservaprezzi_carburanti.entity import (
+from custom_components.osservaprezzi_carburanti.entity import _get_available_service_ids
+from custom_components.osservaprezzi_carburanti.runtime import OsservaprezziRuntimeData
+from custom_components.osservaprezzi_carburanti.schedule import (
     HOLIDAY_SCHEDULE_ID,
     _compute_easter,
-    _find_schedule_for_day,
-    _get_available_service_ids,
-    _has_valid_opening_hours,
     _is_italian_holiday,
     _parse_time,
-    _schedule_intervals_for_date,
+    find_schedule_for_day,
+    has_valid_opening_hours,
+    schedule_intervals_for_date,
 )
-from custom_components.osservaprezzi_carburanti.runtime import OsservaprezziRuntimeData
 from custom_components.osservaprezzi_carburanti.sensor import (
     INFO_SENSOR_DESCRIPTORS,
     OsservaprezziStationSensor,
@@ -481,7 +481,7 @@ class TestScheduleIntervals:
             "oraChiusuraOrarioContinuato": "02:00",
         }
 
-        assert _schedule_intervals_for_date(schedule, date(2025, 3, 29), timezone) == [
+        assert schedule_intervals_for_date(schedule, date(2025, 3, 29), timezone) == [
             (
                 datetime(2025, 3, 29, 22, 0, tzinfo=timezone),
                 datetime(2025, 3, 30, 2, 0, tzinfo=timezone),
@@ -490,7 +490,7 @@ class TestScheduleIntervals:
 
     def test_h24_respects_dst_local_midnights(self):
         timezone = ZoneInfo("Europe/Rome")
-        [(opens_at, closes_at)] = _schedule_intervals_for_date(
+        [(opens_at, closes_at)] = schedule_intervals_for_date(
             {"flagH24": True}, date(2025, 3, 30), timezone
         )
 
@@ -500,7 +500,7 @@ class TestScheduleIntervals:
 
     def test_incomplete_interval_is_ignored(self):
         assert (
-            _schedule_intervals_for_date(
+            schedule_intervals_for_date(
                 {
                     "flagOrarioContinuato": True,
                     "oraAperturaOrarioContinuato": "08:00",
@@ -518,7 +518,7 @@ class TestFindScheduleForDay:
             {"giornoSettimanaId": 1},
             {"giornoSettimanaId": 2},
         ]
-        result = _find_schedule_for_day(opening_hours, 1, date(2025, 3, 17))
+        result = find_schedule_for_day(opening_hours, 1, date(2025, 3, 17))
         assert result is not None
         assert result["giornoSettimanaId"] == 1
 
@@ -526,7 +526,7 @@ class TestFindScheduleForDay:
         opening_hours = [
             {"giornoSettimanaId": 1},
         ]
-        result = _find_schedule_for_day(opening_hours, 5, date(2025, 3, 17))
+        result = find_schedule_for_day(opening_hours, 5, date(2025, 3, 17))
         assert result is None
 
     def test_uses_holiday_schedule_on_holiday(self):
@@ -539,7 +539,7 @@ class TestFindScheduleForDay:
                 "oraChiusuraOrarioContinuato": "13:00",
             },
         ]
-        result = _find_schedule_for_day(opening_hours, 1, date(2025, 1, 1))
+        result = find_schedule_for_day(opening_hours, 1, date(2025, 1, 1))
         assert result is not None
         assert result["giornoSettimanaId"] == HOLIDAY_SCHEDULE_ID
 
@@ -553,28 +553,28 @@ class TestFindScheduleForDay:
             },
             {"giornoSettimanaId": HOLIDAY_SCHEDULE_ID, "flagChiusura": True},
         ]
-        result = _find_schedule_for_day(opening_hours, 1, date(2025, 3, 17))
+        result = find_schedule_for_day(opening_hours, 1, date(2025, 3, 17))
         assert result is not None
         assert result["giornoSettimanaId"] == 1
 
 
 class TestHasValidOpeningHours:
     def test_empty_data(self):
-        assert _has_valid_opening_hours({}) is False
-        assert _has_valid_opening_hours(None) is False
+        assert has_valid_opening_hours({}) is False
+        assert has_valid_opening_hours(None) is False
 
     def test_no_opening_hours_key(self):
-        assert _has_valid_opening_hours({"fuels": {}}) is False
+        assert has_valid_opening_hours({"fuels": {}}) is False
 
     def test_empty_opening_hours(self):
-        assert _has_valid_opening_hours({"opening_hours": []}) is False
+        assert has_valid_opening_hours({"opening_hours": []}) is False
 
     def test_h24(self):
-        assert _has_valid_opening_hours({"opening_hours": [{"flagH24": True}]}) is True
+        assert has_valid_opening_hours({"opening_hours": [{"flagH24": True}]}) is True
 
     def test_non_communicated_hours_are_not_valid(self):
         assert (
-            _has_valid_opening_hours(
+            has_valid_opening_hours(
                 {"opening_hours": [{"flagNonComunicato": True, "flagH24": True}]}
             )
             is False
@@ -582,7 +582,7 @@ class TestHasValidOpeningHours:
 
     def test_continuous_hours(self):
         assert (
-            _has_valid_opening_hours(
+            has_valid_opening_hours(
                 {
                     "opening_hours": [
                         {
@@ -598,7 +598,7 @@ class TestHasValidOpeningHours:
 
     def test_split_hours(self):
         assert (
-            _has_valid_opening_hours(
+            has_valid_opening_hours(
                 {
                     "opening_hours": [
                         {
@@ -614,14 +614,14 @@ class TestHasValidOpeningHours:
         )
 
     def test_all_closed(self):
-        assert _has_valid_opening_hours({"opening_hours": [{"flagChiusura": True}]}) is False
+        assert has_valid_opening_hours({"opening_hours": [{"flagChiusura": True}]}) is False
 
     def test_no_valid_times(self):
-        assert _has_valid_opening_hours({"opening_hours": [{}]}) is False
+        assert has_valid_opening_hours({"opening_hours": [{}]}) is False
 
     def test_continuous_hours_missing_close_is_not_valid(self):
         assert (
-            _has_valid_opening_hours(
+            has_valid_opening_hours(
                 {
                     "opening_hours": [
                         {
@@ -1101,6 +1101,49 @@ def test_fuel_sensor_availability_and_unrecorded_attributes():
     coordinator.data["fuels"]["gasolio_self"] = {"price": 1.85}
     coordinator.last_update_success = False
     assert sensor.available is False
+
+
+def test_fuel_sensor_caches_history_per_fuel_payload(monkeypatch):
+    data = _sample_station_data()
+    fuel = data["fuels"]["gasolio_self"]
+    fuel["price_history"] = [{"price": 1.701}, {"price": 1.799}]
+    coordinator = SimpleNamespace(data=data)
+    entry = SimpleNamespace(data={CONF_STATION_ID: "12345", "price_stale_hours": 24})
+    sensor = OsservaprezziStationSensor(coordinator, entry, "gasolio_self")
+
+    compute_history = sensor_module.price_history_metadata
+    history_calls = []
+
+    def track_history(price, history):
+        history_calls.append(price)
+        return compute_history(price, history)
+
+    monkeypatch.setattr(sensor_module, "price_history_metadata", track_history)
+    monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    now = datetime(2026, 6, 1, 10, tzinfo=UTC)
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: now)
+
+    first = sensor.extra_state_attributes
+    assert first["min_30d"] == 1.701
+    assert first["max_30d"] == 1.799
+    assert first["avg_30d"] == 1.75
+    assert first["vs_avg_30d_pct"] == -2.8
+    assert first["is_30d_low"] is True
+    assert first["price_is_stale"] is False
+
+    first["min_30d"] = 0
+    now += timedelta(days=2)
+    second = sensor.extra_state_attributes
+    assert second["min_30d"] == 1.701
+    assert second["price_is_stale"] is True
+    assert history_calls == [1.701]
+
+    coordinator.data = {
+        **data,
+        "fuels": {"gasolio_self": {**fuel, "price": 1.65, "price_history": [{"price": 1.65}]}},
+    }
+    assert sensor.extra_state_attributes["min_30d"] == 1.65
+    assert history_calls == [1.701, 1.65]
 
 
 def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch):

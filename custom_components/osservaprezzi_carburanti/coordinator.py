@@ -20,6 +20,8 @@ from .const import (
     CONF_STATION_ID,
     DOMAIN,
     EVENT_PRICE_CHANGED,
+    PriceDirection,
+    ServiceMode,
 )
 from .csv_manager import CSVStationManager
 from .data_helpers import fuel_unit, parse_coordinate
@@ -245,7 +247,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
     @staticmethod
     def _is_transient_error(err: Exception | None) -> bool:
         """Return True for recoverable request failures."""
-        if isinstance(err, asyncio.TimeoutError):
+        if isinstance(err, TimeoutError):
             return True
         if isinstance(err, aiohttp.ClientResponseError):
             return err.status != 404
@@ -360,7 +362,8 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
 
         for fuel in data.get("fuels", []):
             fuel_name = fuel.get("name", "Unknown")
-            service_type = "self" if fuel.get("isSelf") else "servito"
+            # Preserve the "servito" suffix in stored fuel keys and entity IDs.
+            service_type = ServiceMode.SELF if fuel.get("isSelf") else "servito"
             fuel_key = f"{fuel_name}_{service_type}"
             new_price = fuel.get("price")
             existing_fuel = (self.data or {}).get("fuels", {}).get(fuel_key)
@@ -384,7 +387,9 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                             "old_price": previous_price,
                             "new_price": new_price,
                             "delta": round(new_price - previous_price, 4),
-                            "direction": "up" if new_price > previous_price else "down",
+                            "direction": PriceDirection.UP
+                            if new_price > previous_price
+                            else PriceDirection.DOWN,
                         },
                     )
 

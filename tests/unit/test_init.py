@@ -208,6 +208,9 @@ def _build_hass_with_services() -> tuple[MagicMock, dict[str, object]]:
 
 
 def _as_hub(entry):
+    entry.async_create_background_task = lambda hass, coroutine, name: asyncio.create_task(
+        coroutine, name=name
+    )
     if not hasattr(entry, "data"):
         entry.data = {}
     station_id = str(entry.data.get("station_id", entry.entry_id))
@@ -1807,27 +1810,6 @@ def test_initial_refresh_propagates_cancellation() -> None:
         return task
 
     assert asyncio.run(run_refresh()).cancelled()
-
-
-def test_entry_task_uses_config_entry_task_api() -> None:
-    async def run_task() -> None:
-        hass = MagicMock()
-
-        def create_background_task(hass_arg, coroutine, name):
-            assert hass_arg is hass
-            assert name == "initial-refresh"
-            return asyncio.create_task(coroutine)
-
-        entry = SimpleNamespace(async_create_background_task=create_background_task)
-        task = init_module._async_create_entry_task(
-            hass,
-            entry,
-            asyncio.sleep(0),
-            "initial-refresh",
-        )
-        await task
-
-    asyncio.run(run_task())
 
 
 def test_station_not_found_creates_issue_and_success_deletes_it() -> None:

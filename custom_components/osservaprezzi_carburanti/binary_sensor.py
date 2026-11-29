@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
@@ -18,12 +18,15 @@ from .coordinator import CarburantiDataUpdateCoordinator
 from .entity import (
     OsservaprezziBaseEntity,
     ScheduleAwareEntity,
-    _find_schedule_for_day,
     _get_available_service_ids,
-    _has_valid_opening_hours,
-    _schedule_intervals_for_date,
 )
 from .runtime import OsservaprezziConfigEntry
+from .schedule import (
+    find_schedule_for_day,
+    has_valid_opening_hours,
+    is_station_open,
+    schedule_intervals_for_date,
+)
 
 PARALLEL_UPDATES = 0
 
@@ -45,7 +48,7 @@ async def async_setup_entry(
             data = coordinator.data or {}
             entities: list[BinarySensorEntity] = []
             if (
-                _has_valid_opening_hours(data)
+                has_valid_opening_hours(data)
                 and f"{station_id}_open_closed" not in known_unique_ids
             ):
                 entities.append(StationOpenClosedBinarySensor(coordinator, subentry))
@@ -93,25 +96,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         opening_hours = (
             self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
         )
-        if not opening_hours:
-            return False
-
-        now = now or dt_util.now()
-        for day_offset in (-1, 0):
-            local_date = now.date() + timedelta(days=day_offset)
-            schedule = _find_schedule_for_day(
-                opening_hours,
-                local_date.weekday() + 1,
-                local_date,
-            )
-            if any(
-                opens_at <= now < closes_at
-                for opens_at, closes_at in _schedule_intervals_for_date(
-                    schedule, local_date, now.tzinfo
-                )
-            ):
-                return True
-        return False
+        return is_station_open(opening_hours, now or dt_util.now())
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -135,7 +120,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         """Return today's schedule and service availability."""
         now = dt_util.now()
         rows = self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
-        schedule = _find_schedule_for_day(rows, now.isoweekday(), now.date())
+        schedule = find_schedule_for_day(rows, now.isoweekday(), now.date())
         result: dict[str, Any] = {
             "self_service_available": None,
             "served_available": None,
@@ -154,7 +139,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         elif schedule.get("flagH24"):
             result["today_schedule"] = "24/7"
         else:
-            intervals = _schedule_intervals_for_date(schedule, now.date(), now.tzinfo)
+            intervals = schedule_intervals_for_date(schedule, now.date(), now.tzinfo)
             result["today_schedule"] = (
                 ", ".join(f"{start:%H:%M}-{end:%H:%M}" for start, end in intervals) or None
             )
@@ -163,7 +148,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
     @property
     def available(self) -> bool:
         """Return True if schedule data is available."""
-        return bool(super().available and _has_valid_opening_hours(self.coordinator.data))
+        return bool(super().available and has_valid_opening_hours(self.coordinator.data))
 
 
 class StationServiceBinarySensor(OsservaprezziBaseEntity, BinarySensorEntity):

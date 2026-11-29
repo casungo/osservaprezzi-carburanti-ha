@@ -86,6 +86,9 @@ class _SentinelConfigEntryNotReady(_SentinelHomeAssistantError):
 class _MockConfigFlow:
     """Minimal config flow test double."""
 
+    def __class_getitem__(cls, parameters):
+        return cls
+
     def add_suggested_values_to_schema(self, schema, values):
         """Leave schemas intact in lightweight tests."""
         return schema
@@ -268,6 +271,10 @@ def _mock_ha_modules():
     sys.modules["homeassistant.exceptions"].ServiceValidationError = _SentinelServiceValidationError
     sys.modules["homeassistant.exceptions"].ConfigEntryNotReady = _SentinelConfigEntryNotReady
     sys.modules["homeassistant.data_entry_flow"].FlowResult = dict
+    sys.modules["homeassistant.data_entry_flow"].FlowContext = dict
+    sys.modules["homeassistant.data_entry_flow"].FlowHandler = _MockConfigFlow
+    for name in ("ConfigFlowContext", "SubentryFlowContext", "SubentryFlowResult"):
+        setattr(sys.modules["homeassistant.config_entries"], name, dict)
     sys.modules["homeassistant.config_entries"].ConfigEntry = _MockCoordinatorEntity
     sys.modules["homeassistant.config_entries"].ConfigFlow = _MockConfigFlow
     sys.modules["homeassistant.config_entries"].ConfigSubentry = _MockConfigSubentry

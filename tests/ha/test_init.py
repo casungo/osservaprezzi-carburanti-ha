@@ -370,6 +370,7 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     )
     assert price_entity_id is not None
     assert hass.states.get(price_entity_id).state == "1.798"
+    assert hass.states.get(price_entity_id).attributes["min_30d"] == 1.798
     assert open_entity_id is not None
     assert hass.states.get(open_entity_id).state == "on"
     assert service_entity_id is not None
@@ -379,6 +380,9 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
 
     coordinator = next(iter(entry.runtime_data.stations.values())).coordinator
     refreshed_data = deepcopy(coordinator.data)
+    refreshed_data["fuels"]["Benzina_self"]["price_history"] = [
+        {"date": refreshed_data["last_update"][:10], "price": 1.7}
+    ]
     refreshed_data["fuels"]["Gasolio_self"] = {
         "price": 1.689,
         "last_update": "2026-06-06T18:15:30Z",
@@ -393,6 +397,7 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     wifi_entity_id = registry.async_get_entity_id(
         "binary_sensor", DOMAIN, f"{STATION_ID}_service_8"
     )
+    assert hass.states.get(price_entity_id).attributes["min_30d"] == 1.7
     assert gasolio_entity_id is not None
     assert hass.states.get(gasolio_entity_id).state == "1.689"
     assert phone_entity_id is not None
@@ -426,9 +431,11 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     await hass.services.async_call(DOMAIN, SERVICE_FORCE_CSV_UPDATE, {}, blocking=True)
     await hass.services.async_call(DOMAIN, SERVICE_CLEAR_CACHE, {}, blocking=True)
     comparison = await hass.services.async_call(
-        DOMAIN, SERVICE_COMPARE_STATIONS, {}, blocking=True, return_response=True
+        DOMAIN, SERVICE_COMPARE_STATIONS, {"only_open": True}, blocking=True, return_response=True
     )
     assert comparison is not None
+    assert hass.states.get(open_entity_id).state == "on"
+    assert comparison["ranking"]
     assert comparison["stations"][next(iter(entry.subentries))]["station_id"] == int(STATION_ID)
     json.dumps(comparison)
     refresh = await hass.services.async_call(

@@ -6,6 +6,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from .const import ServiceMode
+
 _WEIGHT_BASED_FUEL = re.compile(r"\b(?:biometano|metano|l-gnc|gnl|lng|cng)", re.IGNORECASE)
 
 
@@ -55,4 +57,4 @@ def fuel_display_name(name: str) -> str:
 def normalize_service_mode(mode: str) -> str:
     """Match the API and legacy Italian spelling to the options value."""
     mode = mode.lower()
-    return "served" if mode == "servito" else mode
+    return ServiceMode.SERVED if mode == "servito" else mode

@@ -47,6 +47,8 @@ from .const import (
     DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
     DEFAULT_PRICE_STALE_HOURS,
     MARKET_SUMMARY_FUELS,
+    ScheduleChangeType,
+    ServiceMode,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
 from .data_helpers import (
@@ -58,12 +60,13 @@ from .data_helpers import (
 from .entity import (
     OsservaprezziBaseEntity,
     ScheduleAwareEntity,
-    _has_valid_opening_hours,
     hub_device_info,
 )
+from .models import ProcessedFuel
 from .price_metadata import _finite_price, price_history_metadata
 from .price_metadata import price_metadata as _price_metadata
 from .runtime import OsservaprezziConfigEntry
+from .schedule import has_valid_opening_hours
 
 PARALLEL_UPDATES = 0
 
@@ -200,9 +203,9 @@ class MarketSummaryState:
                 if self.selected_fuels and fuel not in self.selected_fuels:
                     continue
                 mode = normalize_service_mode(mode)
-                if mode not in ("self", "served"):
+                if mode not in (ServiceMode.SELF, ServiceMode.SERVED):
                     continue
-                if self.service_mode != "any" and mode != self.service_mode:
+                if self.service_mode != ServiceMode.ANY and mode != self.service_mode:
                     continue
                 price = _finite_price(info.get("price"))
                 if price is None or price <= 0:
@@ -395,7 +398,7 @@ async def async_setup_entry(
             if f"{station_id}_location" not in known_unique_ids:
                 entities.append(StationLocationSensor(coordinator, subentry))
             if (
-                _has_valid_opening_hours(data)
+                has_valid_opening_hours(data)
                 and f"{station_id}_next_change" not in known_unique_ids
             ):
                 entities.append(StationNextChangeSensor(coordinator, subentry))
@@ -456,11 +459,13 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         super().__init__(coordinator, subentry)
         self._stale_listener: Callable[[], None] | None = None
         self._fuel_key = fuel_key
+        self._history_fuel: ProcessedFuel | None = None
+        self._history_metadata: dict[str, Any] = {}
 
         self._fuel_name, self._service_type = fuel_key.rsplit("_", 1)
         self._fuel_display_name = fuel_display_name(self._fuel_name)
         self._attr_native_unit_of_measurement = fuel_unit(self._fuel_name)
-        self._is_self_service = self._service_type == "self"
+        self._is_self_service = self._service_type == ServiceMode.SELF
         self._attr_name = f"{self._fuel_display_name} {self._service_type.title()}"
         self._attr_unique_id = f"{self._station_id}_{fuel_key}"
         self._attr_icon = _get_fuel_icon(self._fuel_name)
@@ -550,9 +555,12 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
                 stale_hours=self._stale_hours(),
             )
         )
-        attributes.update(
-            price_history_metadata(fuel_info.get("price"), fuel_info.get("price_history"))
-        )
+        if fuel_info is not self._history_fuel:
+            self._history_metadata = price_history_metadata(
+                fuel_info.get("price"), fuel_info.get("price_history")
+            )
+            self._history_fuel = fuel_info
+        attributes.update(self._history_metadata)
         return attributes
 
     @property
@@ -652,7 +660,10 @@ class StationNextChangeSensor(ScheduleAwareEntity, SensorEntity):
         super().__init__(coordinator, subentry)
         self._attr_translation_key = "next_change"
         self._attr_unique_id = f"{self._station_id}_next_change"
-        self._next_change: tuple[str, datetime | None] = ("no_schedule", None)
+        self._next_change: tuple[ScheduleChangeType, datetime | None] = (
+            ScheduleChangeType.NO_SCHEDULE,
+            None,
+        )
         self._next_change_now: datetime | None = None
 
     async def async_added_to_hass(self) -> None:
@@ -697,4 +708,4 @@ class StationNextChangeSensor(ScheduleAwareEntity, SensorEntity):
     @property
     def available(self) -> bool:
         """Return True if schedule data is available."""
-        return bool(super().available and _has_valid_opening_hours(self.coordinator.data))
+        return bool(super().available and has_valid_opening_hours(self.coordinator.data))

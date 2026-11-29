@@ -131,19 +131,6 @@ def _async_delete_station_not_found_issue(hass: HomeAssistant, subentry_id: str)
     issue_registry.async_delete_issue(hass, DOMAIN, _station_not_found_issue_id(subentry_id))
 
 
-def _async_create_entry_task(
-    hass: HomeAssistant,
-    entry: OsservaprezziConfigEntry,
-    coroutine: Any,
-    name: str,
-) -> asyncio.Task[None]:
-    """Create a task owned by the config entry when that API is available."""
-    create_task = getattr(entry, "async_create_background_task", None)
-    if create_task is not None:
-        return cast(asyncio.Task[None], create_task(hass, coroutine, name))
-    return hass.async_create_task(coroutine, name)
-
-
 def _async_start_initial_refresh(
     hass: HomeAssistant,
     station: StationRuntimeData,
@@ -151,9 +138,8 @@ def _async_start_initial_refresh(
     stop_event: asyncio.Event,
 ) -> asyncio.Task[None]:
     """Start the initial refresh loop for a config entry."""
-    return _async_create_entry_task(
+    return entry.async_create_background_task(
         hass,
-        entry,
         _async_initial_refresh(hass, station, entry, stop_event),
         f"{DOMAIN}_{station.subentry_id}_initial_refresh",
     )

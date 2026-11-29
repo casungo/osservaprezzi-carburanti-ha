@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from abc import abstractmethod
 from datetime import datetime
 from functools import partial
 from typing import Any, cast
@@ -9,8 +10,14 @@ import aiohttp
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigFlowContext,
+    ConfigFlowResult,
+    SubentryFlowContext,
+    SubentryFlowResult,
+)
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import FlowContext, FlowHandler, FlowResult
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     BooleanSelector,
@@ -48,6 +55,7 @@ from .const import (
     MARKET_SUMMARY_FUELS,
     PRICE_STALE_HOUR_OPTIONS,
     SUBENTRY_TYPE_STATION,
+    ServiceMode,
 )
 from .cron_helper import CronSimError, get_next_run_time, validate_cron_expression
 from .csv_manager import RegistrySnapshot, RegistryUnavailableError, get_shared_csv_manager
@@ -112,19 +120,16 @@ async def _validate_station(hass: HomeAssistant, station_id: str) -> dict[str, A
         raise CannotConnect(f"Connection error: {err}") from err
 
 
-class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Handle the config flow for Osservaprezzi Carburanti."""
+class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any], HandlerT](
+    FlowHandler[ContextT, ResultT, HandlerT]
+):
+    """Share station discovery between hub setup and station subentries."""
 
-    VERSION = 3
-    _multiple_selection = True
+    _multiple_selection = False
 
     def __init__(self) -> None:
         """Keep search suggestions only for the lifetime of this flow."""
         super().__init__()
-        self._initialize_discovery()
-
-    def _initialize_discovery(self) -> None:
-        """Initialize discovery state for either kind of flow."""
         self._search_inputs: dict[str, dict[str, Any]] = {}
         self._nearby_candidates: tuple[StationCandidate, ...] = ()
         self._registry_is_stale = False
@@ -135,52 +140,21 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
         self._failed_station = ""
         self._failed_station_id = ""
 
-    @staticmethod
-    @callback
-    def async_get_options_flow(
-        config_entry: config_entries.ConfigEntry,
-    ) -> OsservaprezziOptionsFlow:
-        """Return the hub options flow."""
-        return OsservaprezziOptionsFlow()
-
-    @classmethod
-    @callback
-    def async_get_supported_subentry_types(
-        cls,
-        config_entry: OsservaprezziConfigEntry,
-    ) -> dict[str, type[config_entries.ConfigSubentryFlow]]:
-        """Return the supported station subentry flow."""
-        return {SUBENTRY_TYPE_STATION: StationSubentryFlow}
-
+    @abstractmethod
     def _configured_station_ids(self) -> set[str]:
-        return set()
+        """Return station IDs already configured on the hub."""
 
+    @abstractmethod
     async def _async_create_selected_stations(
-        self,
-        station_ids: list[str],
-        station_info: dict[str, dict[str, Any]],
-    ) -> ConfigFlowResult:
-        await self.async_set_unique_id(HUB_UNIQUE_ID)
-        self._abort_if_unique_id_configured()
-        return self.async_create_entry(
-            title="Osservaprezzi Carburanti",
-            data={},
-            subentries=[
-                config_entries.ConfigSubentryData(
-                    data={CONF_STATION_ID: station_id},
-                    subentry_type=SUBENTRY_TYPE_STATION,
-                    title=station_info[station_id]["name"],
-                    unique_id=station_id,
-                )
-                for station_id in station_ids
-            ],
-        )
+        self, station_ids: list[str], station_info: dict[str, dict[str, Any]]
+    ) -> ResultT:
+        """Save the selected stations in the current flow."""
 
     async def _async_create_station_entry(
         self,
         station_id: str,
         station_info: dict[str, Any] | None = None,
-    ) -> ConfigFlowResult:
+    ) -> ResultT:
         normalized = station_id.strip()
         if normalized in self._configured_station_ids():
             return self.async_abort(reason="already_configured")
@@ -189,7 +163,7 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
 
     async def _handle_station_input(
         self, user_input: dict[str, Any] | None, step_id: str
-    ) -> ConfigFlowResult:
+    ) -> ResultT:
         """Handle station ID input for any config flow step."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -214,24 +188,11 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
             errors=errors,
         )
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Offer local discovery or manual station ID setup."""
-        await self.async_set_unique_id(HUB_UNIQUE_ID)
-        self._abort_if_unique_id_configured()
-        if user_input is not None and CONF_STATION_ID in user_input:
-            return await self._handle_station_input(user_input, "station_id")
-        return self.async_show_menu(
-            step_id="user",
-            menu_options=DISCOVERY_STEPS,
-        )
-
-    async def async_step_station_id(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_station_id(self, user_input: dict[str, Any] | None = None) -> ResultT:
         """Set up a station from its Osservaprezzi ID."""
         return await self._handle_station_input(user_input, "station_id")
 
-    async def async_step_home(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_home(self, user_input: dict[str, Any] | None = None) -> ResultT:
         """Find stations near Home Assistant's configured home."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -260,9 +221,7 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
             errors=errors,
         )
 
-    async def async_step_coordinates(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_coordinates(self, user_input: dict[str, Any] | None = None) -> ResultT:
         """Find stations near manually supplied coordinates."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -300,7 +259,7 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
             errors=errors,
         )
 
-    async def async_step_zone(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_zone(self, user_input: dict[str, Any] | None = None) -> ResultT:
         """Find stations near a Home Assistant zone."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -334,7 +293,7 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
             errors=errors,
         )
 
-    async def async_step_area(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_area(self, user_input: dict[str, Any] | None = None) -> ResultT:
         """Find stations by municipality and optional province."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -383,7 +342,7 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
         longitude: float,
         user_input: dict[str, Any],
         source_step: str,
-    ) -> tuple[ConfigFlowResult | None, str | None]:
+    ) -> tuple[ResultT | None, str | None]:
         """Run a local coordinate search and return a flow result or error key."""
         try:
             radius_km = float(user_input[CONF_RADIUS_KM])
@@ -502,15 +461,11 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
         self._results_limited = results_limited
         self._result_limit = result_limit
 
-    async def async_step_select_station(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_select_station(self, user_input: dict[str, Any] | None = None) -> ResultT:
         """Select a station from fresh nearby results."""
         return await self._async_step_select_station(user_input)
 
-    async def _async_step_select_station(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def _async_step_select_station(self, user_input: dict[str, Any] | None = None) -> ResultT:
         """Handle a nearby station selection."""
         candidates = self._nearby_candidates
         if not candidates:
@@ -662,7 +617,7 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
                 selected_ids.append(normalized_id)
         return selected_ids
 
-    async def _async_return_to_search_step(self) -> ConfigFlowResult:
+    async def _async_return_to_search_step(self) -> ResultT:
         """Return to the known search step without dynamic method dispatch."""
         search_steps = {
             "home": self.async_step_home,
@@ -726,6 +681,69 @@ class OsservaprezziCarburantiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN
         return prefix + shorten(candidate.name, budget) + suffix
 
 
+class OsservaprezziCarburantiConfigFlow(
+    _StationDiscoveryMixin[ConfigFlowContext, ConfigFlowResult, str],
+    config_entries.ConfigFlow,
+    domain=DOMAIN,
+):
+    """Handle the config flow for Osservaprezzi Carburanti."""
+
+    VERSION = 3
+    _multiple_selection = True
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> OsservaprezziOptionsFlow:
+        """Return the hub options flow."""
+        return OsservaprezziOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls,
+        config_entry: OsservaprezziConfigEntry,
+    ) -> dict[str, type[config_entries.ConfigSubentryFlow]]:
+        """Return the supported station subentry flow."""
+        return {SUBENTRY_TYPE_STATION: StationSubentryFlow}
+
+    def _configured_station_ids(self) -> set[str]:
+        return set()
+
+    async def _async_create_selected_stations(
+        self,
+        station_ids: list[str],
+        station_info: dict[str, dict[str, Any]],
+    ) -> ConfigFlowResult:
+        await self.async_set_unique_id(HUB_UNIQUE_ID)
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(
+            title="Osservaprezzi Carburanti",
+            data={},
+            subentries=[
+                config_entries.ConfigSubentryData(
+                    data={CONF_STATION_ID: station_id},
+                    subentry_type=SUBENTRY_TYPE_STATION,
+                    title=station_info[station_id]["name"],
+                    unique_id=station_id,
+                )
+                for station_id in station_ids
+            ],
+        )
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Offer local discovery or manual station ID setup."""
+        await self.async_set_unique_id(HUB_UNIQUE_ID)
+        self._abort_if_unique_id_configured()
+        if user_input is not None and CONF_STATION_ID in user_input:
+            return await self._handle_station_input(user_input, "station_id")
+        return self.async_show_menu(
+            step_id="user",
+            menu_options=DISCOVERY_STEPS,
+        )
+
+
 class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
     """Configure station defaults and the Market Summary on the hub."""
 
@@ -771,7 +789,7 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                 ),
                 field(CONF_TRACKED_SERVICE_MODES, []): SelectSelector(
                     SelectSelectorConfig(
-                        options=["self", "served"],
+                        options=[ServiceMode.SELF.value, ServiceMode.SERVED.value],
                         multiple=True,
                         translation_key="service_mode",
                     )
@@ -789,7 +807,7 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                     CONF_MARKET_SUMMARY_SERVICE_MODE, DEFAULT_MARKET_SUMMARY_SERVICE_MODE
                 ): SelectSelector(
                     SelectSelectorConfig(
-                        options=["any", "self", "served"],
+                        options=[mode.value for mode in ServiceMode],
                         translation_key="service_mode",
                     )
                 ),
@@ -805,41 +823,11 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
         )
 
 
-class StationSubentryFlow(config_entries.ConfigSubentryFlow):
+class StationSubentryFlow(
+    _StationDiscoveryMixin[SubentryFlowContext, SubentryFlowResult, tuple[str, str]],
+    config_entries.ConfigSubentryFlow,
+):
     """Discover, add and reconfigure a station on the hub."""
-
-    _multiple_selection = False
-    _initialize_discovery = OsservaprezziCarburantiConfigFlow._initialize_discovery
-    _handle_station_input = OsservaprezziCarburantiConfigFlow._handle_station_input
-    _async_create_station_entry = OsservaprezziCarburantiConfigFlow._async_create_station_entry
-    async_step_station_id = OsservaprezziCarburantiConfigFlow.async_step_station_id
-    async_step_home = OsservaprezziCarburantiConfigFlow.async_step_home
-    async_step_coordinates = OsservaprezziCarburantiConfigFlow.async_step_coordinates
-    async_step_zone = OsservaprezziCarburantiConfigFlow.async_step_zone
-    async_step_area = OsservaprezziCarburantiConfigFlow.async_step_area
-    _async_search_nearby = OsservaprezziCarburantiConfigFlow._async_search_nearby
-    _search_filters = staticmethod(OsservaprezziCarburantiConfigFlow._search_filters)
-    _common_search_fields = OsservaprezziCarburantiConfigFlow._common_search_fields
-    _nearby_search_schema = OsservaprezziCarburantiConfigFlow._nearby_search_schema
-    _area_search_schema = OsservaprezziCarburantiConfigFlow._area_search_schema
-    _registry_station_types = OsservaprezziCarburantiConfigFlow._registry_station_types
-    _store_search_results = OsservaprezziCarburantiConfigFlow._store_search_results
-    async_step_select_station = OsservaprezziCarburantiConfigFlow.async_step_select_station
-    _async_step_select_station = OsservaprezziCarburantiConfigFlow._async_step_select_station
-    _deduplicate_station_ids = staticmethod(
-        OsservaprezziCarburantiConfigFlow._deduplicate_station_ids
-    )
-    _async_return_to_search_step = OsservaprezziCarburantiConfigFlow._async_return_to_search_step
-    _selection_placeholders = OsservaprezziCarburantiConfigFlow._selection_placeholders
-    _format_datetime = staticmethod(OsservaprezziCarburantiConfigFlow._format_datetime)
-    _format_candidate_label = staticmethod(
-        OsservaprezziCarburantiConfigFlow._format_candidate_label
-    )
-
-    def __init__(self) -> None:
-        """Initialize the station discovery state."""
-        super().__init__()
-        self._initialize_discovery()  # type: ignore[misc]
 
     def _configured_station_ids(self) -> set[str]:
         return {
@@ -852,7 +840,7 @@ class StationSubentryFlow(config_entries.ConfigSubentryFlow):
         self,
         station_ids: list[str],
         station_info: dict[str, dict[str, Any]],
-    ) -> Any:
+    ) -> SubentryFlowResult:
         station_id = station_ids[0]
         if station_id in self._configured_station_ids():
             return self.async_abort(reason="already_configured")
@@ -870,23 +858,29 @@ class StationSubentryFlow(config_entries.ConfigSubentryFlow):
             unique_id=station_id,
         )
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> Any:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Offer discovery and manual entry for a new station."""
         if user_input is not None and CONF_STATION_ID in user_input:
-            return await self._handle_station_input(user_input, "station_id")  # type: ignore[misc]
+            return await self._handle_station_input(user_input, "station_id")
         return self.async_show_menu(step_id="user", menu_options=DISCOVERY_STEPS)
 
-    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> Any:
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         """Offer station settings and station replacement."""
         return self.async_show_menu(
             step_id="reconfigure", menu_options=["station_settings", "change_station"]
         )
 
-    async def async_step_change_station(self, user_input: dict[str, Any] | None = None) -> Any:
+    async def async_step_change_station(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         """Find a replacement using the station discovery flow."""
         return self.async_show_menu(step_id="change_station", menu_options=DISCOVERY_STEPS)
 
-    async def async_step_station_settings(self, user_input: dict[str, Any] | None = None) -> Any:
+    async def async_step_station_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         """Choose a refresh schedule and which prices to track."""
         current = self._get_reconfigure_subentry().data
         current_cron = current.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
@@ -948,7 +942,9 @@ class StationSubentryFlow(config_entries.ConfigSubentryFlow):
                     ],
                 ): SelectSelector(
                     SelectSelectorConfig(
-                        options=["self", "served"], multiple=True, translation_key="service_mode"
+                        options=[ServiceMode.SELF.value, ServiceMode.SERVED.value],
+                        multiple=True,
+                        translation_key="service_mode",
                     )
                 ),
             }
@@ -960,7 +956,9 @@ class StationSubentryFlow(config_entries.ConfigSubentryFlow):
             description_placeholders={"next_run": self._next_run(current_cron)},
         )
 
-    async def async_step_custom_cron(self, user_input: dict[str, Any] | None = None) -> Any:
+    async def async_step_custom_cron(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         """Validate a custom schedule before saving the station settings."""
         current = self._get_reconfigure_subentry().data
         current_cron = current.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
@@ -980,7 +978,7 @@ class StationSubentryFlow(config_entries.ConfigSubentryFlow):
             description_placeholders={"next_run": self._next_run(current_cron)},
         )
 
-    def _save_schedule(self, cron: str) -> Any:
+    def _save_schedule(self, cron: str) -> SubentryFlowResult:
         return self.async_update_reload_and_abort(
             self._get_entry(),
             self._get_reconfigure_subentry(),

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import timedelta
 from functools import partial
 from typing import Any, cast
 
@@ -29,13 +28,14 @@ from .const import (
     SERVICE_FORCE_CSV_UPDATE,
     SERVICE_REFRESH_PRICES,
     SERVICE_SEARCH_REGISTRY,
+    ServiceMode,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
 from .csv_manager import RegistryUnavailableError, get_shared_csv_manager
-from .data_helpers import fuel_display_name, fuel_unit, station_display_name
+from .data_helpers import fuel_display_name, fuel_unit, normalize_service_mode, station_display_name
 from .discovery import _haversine_distance_km, find_nearby_stations, find_stations_by_area
-from .entity import _find_schedule_for_day, _schedule_intervals_for_date
 from .price_metadata import price_metadata
+from .schedule import is_station_open
 
 _LOGGER = logging.getLogger(__name__)
 _SERVICES_REGISTERED = f"{DOMAIN}_services_registered"
@@ -49,7 +49,7 @@ _COMPARE_STATIONS_SCHEMA = vol.Schema(
     {
         **_STATION_TARGET_FIELDS,
         vol.Optional("fuel_type", default=""): str,
-        vol.Optional("service_mode", default="any"): vol.In(["any", "self", "served", "servito"]),
+        vol.Optional("service_mode", default=ServiceMode.ANY): vol.In([*ServiceMode, "servito"]),
         vol.Optional("exclude_stale", default=False): bool,
         vol.Optional("only_open", default=False): bool,
         vol.Optional("liters", default=0.0): vol.All(vol.Coerce(float), vol.Range(min=0)),
@@ -86,24 +86,6 @@ _SEARCH_REGISTRY_SCHEMA = vol.Schema(
         ),
     }
 )
-
-
-def _is_station_open(opening_hours: list[dict[str, Any]]) -> bool:
-    """Return True if a station is currently open according to its opening hours."""
-    if not opening_hours:
-        return False
-    now = dt_util.now()
-    for day_offset in (-1, 0):
-        local_date = now.date() + timedelta(days=day_offset)
-        schedule = _find_schedule_for_day(opening_hours, local_date.weekday() + 1, local_date)
-        if any(
-            opens_at <= now < closes_at
-            for opens_at, closes_at in _schedule_intervals_for_date(
-                schedule, local_date, now.tzinfo
-            )
-        ):
-            return True
-    return False
 
 
 def _resolve_origin_coordinates(
@@ -279,9 +261,9 @@ def async_register_services(hass: HomeAssistant) -> None:
         _LOGGER.info("Service compare_stations triggered")
         call_data = call.data
         fuel_filter = str(call_data.get("fuel_type", "")).strip().lower()
-        service_mode = str(call_data.get("service_mode", "any")).strip().lower()
-        if service_mode == "servito":
-            service_mode = "served"
+        service_mode = normalize_service_mode(
+            str(call_data.get("service_mode", ServiceMode.ANY)).strip()
+        )
         exclude_stale = bool(call_data.get("exclude_stale", False))
         only_open = bool(call_data.get("only_open", False))
         liters = float(call_data.get("liters", 0.0) or 0.0)
@@ -317,7 +299,9 @@ def async_register_services(hass: HomeAssistant) -> None:
                     "previous_price": fuel_info.get("previous_price"),
                     "price_changed_at": fuel_info.get("price_changed_at"),
                     "is_self": fuel_info.get("is_self"),
-                    "service_mode": "self" if fuel_info.get("is_self") else "served",
+                    "service_mode": ServiceMode.SELF
+                    if fuel_info.get("is_self")
+                    else ServiceMode.SERVED,
                     "last_update": fuel_info.get("last_update"),
                     **meta,
                 }
@@ -329,7 +313,9 @@ def async_register_services(hass: HomeAssistant) -> None:
                 "fuels": fuels,
             }
 
-            if only_open and not _is_station_open(coordinator.data.get("opening_hours", [])):
+            if only_open and not is_station_open(
+                coordinator.data.get("opening_hours", []), dt_util.now()
+            ):
                 continue
 
             distance_km: float | None = None
@@ -347,7 +333,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 if not isinstance(price, (int, float)):
                     continue
                 is_self = bool(fuel_entry.get("is_self"))
-                if service_mode != "any" and service_mode != fuel_entry["service_mode"]:
+                if service_mode != ServiceMode.ANY and service_mode != fuel_entry["service_mode"]:
                     continue
                 if exclude_stale and fuel_entry.get("price_is_stale") is True:
                     continue

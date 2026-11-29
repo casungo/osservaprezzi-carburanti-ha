@@ -11,6 +11,7 @@ from .const import (
     ATTR_PRICE_DELTA,
     ATTR_PRICE_DIRECTION,
     ATTR_PRICE_IS_STALE,
+    PriceDirection,
 )
 
 
@@ -36,7 +37,7 @@ def price_metadata(
     finite_price = _finite_price(price)
     finite_previous_price = _finite_price(previous_price)
     price_delta: float | None = None
-    price_direction: str | None = None
+    price_direction: PriceDirection | None = None
     if finite_price is not None and finite_previous_price is not None:
         delta = finite_price - finite_previous_price
         direction_delta = delta
@@ -44,13 +45,13 @@ def price_metadata(
             price_delta = round(delta, 3)
             direction_delta = price_delta
         if direction_delta > 0:
-            price_direction = "up"
+            price_direction = PriceDirection.UP
         elif direction_delta < 0:
-            price_direction = "down"
+            price_direction = PriceDirection.DOWN
         else:
-            price_direction = "unchanged"
+            price_direction = PriceDirection.UNCHANGED
     elif finite_price is not None:
-        price_direction = "new"
+        price_direction = PriceDirection.NEW
 
     price_is_stale: bool | None = None
     if isinstance(last_update, str):

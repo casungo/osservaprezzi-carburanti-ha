@@ -1,5 +1,35 @@
 from __future__ import annotations
 
+from enum import StrEnum
+
+
+class ServiceMode(StrEnum):
+    """Service modes used to filter fuel prices."""
+
+    ANY = "any"
+    SELF = "self"
+    SERVED = "served"
+
+
+class PriceDirection(StrEnum):
+    """Direction of a fuel price change."""
+
+    UP = "up"
+    DOWN = "down"
+    UNCHANGED = "unchanged"
+    NEW = "new"
+
+
+class ScheduleChangeType(StrEnum):
+    """Result of evaluating the next opening-hours transition."""
+
+    OPENS_AT = "opens_at"
+    CLOSES_AT = "closes_at"
+    ALWAYS_OPEN = "always_open"
+    NO_SCHEDULE = "no_schedule"
+    NO_OPENING = "no_opening"
+
+
 DOMAIN = "osservaprezzi_carburanti"
 HUB_UNIQUE_ID = "hub"
 SUBENTRY_TYPE_STATION = "station"
@@ -126,7 +156,7 @@ CONF_MARKET_SUMMARY_FUELS = "market_summary_fuels"
 CONF_MARKET_SUMMARY_SERVICE_MODE = "market_summary_service_mode"
 CONF_MARKET_SUMMARY_EXCLUDE_STALE = "market_summary_exclude_stale"
 DEFAULT_MARKET_SUMMARY_ENABLED = True
-DEFAULT_MARKET_SUMMARY_SERVICE_MODE = "any"
+DEFAULT_MARKET_SUMMARY_SERVICE_MODE = ServiceMode.ANY
 DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE = True
 MARKET_SUMMARY_FUELS = {
     "benzina": "Benzina",

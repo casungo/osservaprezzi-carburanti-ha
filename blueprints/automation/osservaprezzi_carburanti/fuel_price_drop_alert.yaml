@@ -20,11 +20,12 @@ blueprint:
           step: 0.001
           mode: box
     minimum_drop:
-      name: Minimum drop (€/L or €/kg, positive value)
+      name: Minimum price drop (€/L or €/kg)
+      description: Set to 0 to disable alerts based on the size of the price drop.
       default: 0.02
       selector:
         number:
-          min: 0.001
+          min: 0
           max: 10
           step: 0.001
           mode: box
@@ -66,7 +67,7 @@ conditions:
          and (station_id | trim == '' or trigger.event.data.station_id | string == station_id | trim)
          and (service_mode == 'any' or service_mode == event_service_mode)
          and ((target_price | float(0) > 0 and trigger.event.data.new_price | float(0) < target_price | float(0))
-              or trigger.event.data.delta | float(0) <= -(minimum_drop | float(0))) }}
+              or (minimum_drop | float(0) > 0 and trigger.event.data.delta | float(0) <= -(minimum_drop | float(0)))) }}
 actions:
   - variables:
       message: >-

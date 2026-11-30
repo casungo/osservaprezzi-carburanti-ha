@@ -223,6 +223,7 @@ async def test_digest_passes_optional_station_target(hass, inputs, expected_targ
     assert raw["blueprint"]["input"]["zone"]["selector"] == {
         "entity": {"filter": {"domain": "zone"}}
     }
+    assert raw["blueprint"]["input"]["quantity"]["selector"]["number"]["step"] == "any"
     assert raw["blueprint"]["input"]["target_stations"]["selector"] == {
         "target": {"device": {"integration": DOMAIN}, "entity": {"integration": DOMAIN}}
     }
@@ -247,14 +248,14 @@ async def test_digest_passes_optional_zone_and_renders_totals(hass, zone) -> Non
         "service_mode": "any",
         "only_open": False,
         "exclude_stale": True,
-        "quantity": "20",
+        "quantity": "12.5",
         "sort_by": "distance",
         "zone": zone,
     }
     service_data = Template(blueprint["actions"][1]["data"], hass).async_render(variables)
     assert _COMPARE_STATIONS_SCHEMA(service_data) == {
         **{key: value for key, value in variables.items() if key != "zone"},
-        "quantity": 20.0,
+        "quantity": 12.5,
         **({"zone": zone} if zone else {}),
     }
 
@@ -264,19 +265,60 @@ async def test_digest_passes_optional_zone_and_renders_totals(hass, zone) -> Non
         "service_mode": "served",
         "price": 1.6,
         "unit": "€/L",
-        "estimated_total_eur": 32.0,
+        "estimated_total_eur": 20.0,
         "savings_eur": 4.0,
     }
+    first_row = {**row, **({"distance_km": 2.5} if zone else {})}
+    second_row = {**row, "station_name": "Second station"}
     rendered = message.async_render(
         {
             **variables,
-            "top_n": 1,
-            "response": {"ranking": [row, {**row, "station_name": "Second station"}]},
+            "top_n": 2,
+            "response": {"ranking": [first_row, second_row, row]},
         }
     )
-    assert "First station (Served): 1.6 €/L" in rendered
-    assert "estimated total €32.00, savings €4.00" in rendered
-    assert "Second station" not in rendered
+    distance = " · 2.5 km" if zone else ""
+    assert rendered == (
+        f"1. First station (Served): 1.6 €/L{distance} (estimated total €20.00, savings €4.00)\n"
+        "2. Second station (Served): 1.6 €/L (estimated total €20.00, savings €4.00)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("target_price", "new_price", "delta", "expected"),
+    [
+        (1.7, 1.6, -0.01, True),
+        (1.7, 1.7, -0.5, False),
+        (1.7, 1.8, -0.5, False),
+        (0, 1.6, -0.5, False),
+    ],
+)
+async def test_price_drop_alert_can_disable_minimum_drop(
+    hass, target_price, new_price, delta, expected
+) -> None:
+    path = BLUEPRINT_DIR / "fuel_price_drop_alert.yaml"
+    blueprint = yaml.load(path.read_text(encoding="utf-8"), Loader=BlueprintLoader)  # noqa: S506
+    assert blueprint["blueprint"]["input"]["minimum_drop"]["selector"]["number"]["min"] == 0
+    condition = Template(blueprint["conditions"][0]["value_template"], hass)
+    event = {
+        "direction": "down",
+        "is_self": True,
+        "new_price": new_price,
+        "delta": delta,
+    }
+    assert (
+        condition.async_render(
+            {
+                "trigger": {"event": {"data": event}},
+                "fuel": "",
+                "station_id": "",
+                "service_mode": "any",
+                "target_price": target_price,
+                "minimum_drop": 0,
+            }
+        )
+        is expected
+    )
 
 
 @pytest.mark.parametrize(
@@ -369,8 +411,9 @@ async def test_price_drop_alert_matches_and_displays_fuel(
                 "brand": "Brand",
                 "service_mode": "self",
             },
-            "Cheapest Metano: 1.6 €/kg (Station, Brand, self).",
+            "Cheapest Metano: 1.6 €/kg (Station, Brand, Self).",
         ),
+        ({"service_mode": "served"}, "market summary: 1.6 (Served)."),
         ({"unit_of_measurement": "€/L"}, "market summary: 1.6 €/L."),
         ({"brand": "Brand", "station_name": None}, "market summary: 1.6 (Brand)."),
         ({}, "market summary: 1.6."),

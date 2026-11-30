@@ -50,7 +50,7 @@ blueprint:
         number:
           min: 0
           max: 1000
-          step: 1
+          step: any
           mode: box
     top_n:
       name: Maximum results
@@ -107,15 +107,16 @@ actions:
               **({'zone': zone} if zone else {})) }}
     response_variable: response
   - variables:
-      message: >-
-        {% for station in response.ranking[:top_n | int(5)] %}
+      message: |-
+        {% for station in response.ranking[:top_n | int(5)] -%}
         {{ loop.index }}. {{ station.station_name }}{% if station.fuel_name | default('') %} — {{ station.fuel_name }}{% endif %} ({{ station.service_mode | title }}): {{ station.price }} {{ station.unit | default('€/L') }}
-        {%- if quantity | float(0) > 0 %}
-        (estimated total €{{ '%.2f' | format(station.estimated_total_eur) }}, savings €{{ '%.2f' | format(station.savings_eur) }})
+        {%- if station.distance_km is defined %} · {{ station.distance_km }} km{% endif %}
+        {%- if quantity | float(0) > 0 %} (estimated total €{{ '%.2f' | format(station.estimated_total_eur) }}, savings €{{ '%.2f' | format(station.savings_eur) }})
         {%- endif %}
-        {% else %}
+        {{- '\n' if not loop.last else '' -}}
+        {% else -%}
         No matching station prices.
-        {% endfor %}
+        {%- endfor %}
   - choose: []
     default: !input notify_action
 mode: single

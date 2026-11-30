@@ -301,6 +301,8 @@ modules = [
     "custom_components.{DOMAIN}.cron_helper",
     "custom_components.{DOMAIN}.csv_manager",
     "custom_components.{DOMAIN}.data_helpers",
+    "custom_components.{DOMAIN}.device_condition",
+    "custom_components.{DOMAIN}.device_trigger",
     "custom_components.{DOMAIN}.diagnostics",
     "custom_components.{DOMAIN}.discovery",
     "custom_components.{DOMAIN}.entity",

@@ -1,0 +1,137 @@
+"""Exercise station device automations through Home Assistant."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+import voluptuous as vol
+
+from homeassistant.components.device_automation import (
+    DeviceAutomationType,
+    async_get_device_automations,
+)
+from homeassistant.helpers import device_registry as dr
+from homeassistant.setup import async_setup_component
+
+from custom_components.osservaprezzi_carburanti import device_condition
+from custom_components.osservaprezzi_carburanti.const import (
+    DOMAIN,
+    EVENT_PRICE_CHANGED,
+    HUB_UNIQUE_ID,
+    PriceDirection,
+)
+from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
+from custom_components.osservaprezzi_carburanti.device_trigger import TRIGGER_SCHEMA
+from tests.ha.test_hub import hub
+from tests.ha.test_init import _station_payload
+
+
+@pytest.mark.parametrize(
+    ("schema", "key"),
+    [(TRIGGER_SCHEMA, "platform"), (device_condition.CONDITION_SCHEMA, "condition")],
+)
+@pytest.mark.parametrize("extra", [{}, {"type": "unknown"}])
+def test_device_automation_schema_requires_known_type(schema, key, extra):
+    with pytest.raises(vol.Invalid, match="type"):
+        schema({key: "device", "device_id": "station", "domain": DOMAIN, **extra})
+
+
+async def test_station_device_automations(hass, monkeypatch):
+    station_id = "123"
+    monday = datetime(2026, 11, 30, 12)
+    monkeypatch.setattr(device_condition, "dt_util", SimpleNamespace(now=lambda: monday))
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(return_value=_station_payload(station_id)),
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    entry = hub(station_id)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    station_device = next(
+        device for device in devices if (DOMAIN, station_id) in device.identifiers
+    )
+    hub_device = next(device for device in devices if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers)
+    device_ids = [station_device.id, hub_device.id]
+    triggers = await async_get_device_automations(hass, DeviceAutomationType.TRIGGER, device_ids)
+    conditions = await async_get_device_automations(
+        hass, DeviceAutomationType.CONDITION, device_ids
+    )
+    triggers_by_type = {
+        item["type"]: item for item in triggers[station_device.id] if item["domain"] == DOMAIN
+    }
+    conditions_by_type = {
+        item["type"]: item for item in conditions[station_device.id] if item["domain"] == DOMAIN
+    }
+    assert set(triggers_by_type) == {"price_changed", "price_decreased", "price_increased"}
+    assert set(conditions_by_type) == {"is_open", "is_closed"}
+    assert all(item["domain"] != DOMAIN for item in triggers[hub_device.id])
+    assert all(item["domain"] != DOMAIN for item in conditions[hub_device.id])
+
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": [
+                {
+                    "id": f"{trigger_type}_{condition_type}",
+                    "alias": f"{trigger_type} {condition_type}",
+                    "trigger": triggers_by_type[trigger_type],
+                    "condition": conditions_by_type[condition_type],
+                    "action": {
+                        "event": "station_automation_test",
+                        "event_data": {
+                            "trigger_type": trigger_type,
+                            "condition_type": condition_type,
+                        },
+                        "event_data_template": {"price": "{{ trigger.event.data.new_price }}"},
+                    },
+                }
+                for trigger_type in triggers_by_type
+                for condition_type in conditions_by_type
+            ]
+        },
+    )
+    await hass.async_block_till_done()
+    events = []
+    hass.bus.async_listen("station_automation_test", events.append)
+
+    async def fire_price(changed_station, direction, price):
+        hass.bus.async_fire(
+            EVENT_PRICE_CHANGED,
+            {"station_id": changed_station, "direction": direction, "new_price": price},
+        )
+        await hass.async_block_till_done()
+        result = {
+            (event.data["trigger_type"], event.data["condition_type"], event.data["price"])
+            for event in events
+        }
+        events.clear()
+        return result
+
+    assert await fire_price("456", PriceDirection.DOWN, 1.6) == set()
+    assert await fire_price(station_id, PriceDirection.DOWN, 1.6) == {
+        ("price_changed", "is_open", 1.6),
+        ("price_decreased", "is_open", 1.6),
+    }
+    station = next(iter(entry.runtime_data.stations.values()))
+    data = station.coordinator.data
+    assert data is not None
+    data["opening_hours"] = [
+        {"giornoSettimanaId": day, "flagH24": True, "flagChiusura": True} for day in range(1, 9)
+    ]
+    assert await fire_price(station_id, PriceDirection.UP, 1.8) == set()
+
+    # Keep a valid weekly schedule while explicitly closing today's schedule.
+    data["opening_hours"][1]["flagChiusura"] = False
+    assert await fire_price(station_id, PriceDirection.UP, 1.8) == {
+        ("price_changed", "is_closed", 1.8),
+        ("price_increased", "is_closed", 1.8),
+    }

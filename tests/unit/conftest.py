@@ -224,6 +224,9 @@ def _mock_ha_modules():
         "homeassistant",
         "homeassistant.components",
         "homeassistant.components.diagnostics",
+        "homeassistant.components.device_automation",
+        "homeassistant.components.device_automation.exceptions",
+        "homeassistant.components.homeassistant.triggers",
         "homeassistant.components.repairs",
         "homeassistant.components.sensor",
         "homeassistant.components.button",
@@ -233,6 +236,8 @@ def _mock_ha_modules():
         "homeassistant.core",
         "homeassistant.helpers",
         "homeassistant.helpers.config_validation",
+        "homeassistant.helpers.condition",
+        "homeassistant.helpers.trigger",
         "homeassistant.helpers.device_registry",
         "homeassistant.helpers.entity",
         "homeassistant.helpers.entity_registry",
@@ -260,6 +265,9 @@ def _mock_ha_modules():
         if mod_name not in sys.modules:
             sys.modules[mod_name] = MagicMock()
 
+    sys.modules[
+        "homeassistant.components.device_automation.exceptions"
+    ].InvalidDeviceAutomationConfig = _SentinelHomeAssistantError
     sys.modules["homeassistant.components.repairs"].RepairsFlow = _MockConfigFlow
     sys.modules["homeassistant.components.button"].ButtonEntity = _MockEntity
     sys.modules["homeassistant.components.event"].EventEntity = _MockEventEntity

@@ -8,15 +8,11 @@ rules:
   config-flow-test-coverage: done
   dependency-transparency: done
   docs-actions: done
-  docs-conditions:
-    status: exempt
-    comment: The integration provides no custom conditions.
+  docs-conditions: done
   docs-high-level-description: done
   docs-installation-instructions: done
   docs-removal-instructions: done
-  docs-triggers:
-    status: exempt
-    comment: The integration provides no custom triggers. The price-change event is documented.
+  docs-triggers: done
   entity-event-setup: done
   entity-unique-id: done
   has-entity-name: done

@@ -878,5 +878,16 @@
       "invalid_stale_hours": "Choose one of the supported price freshness thresholds.",
       "invalid_schedule": "Choose one of the available schedules."
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "price_changed": "Fuel price changes",
+      "price_decreased": "Fuel price decreases",
+      "price_increased": "Fuel price increases"
+    },
+    "condition_type": {
+      "is_open": "Station is open",
+      "is_closed": "Station is closed"
+    }
   }
 }

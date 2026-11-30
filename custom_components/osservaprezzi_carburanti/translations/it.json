@@ -878,5 +878,16 @@
       "invalid_stale_hours": "Scegli una delle soglie di freschezza supportate.",
       "invalid_schedule": "Scegli una pianificazione disponibile."
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "price_changed": "Il prezzo del carburante cambia",
+      "price_decreased": "Il prezzo del carburante diminuisce",
+      "price_increased": "Il prezzo del carburante aumenta"
+    },
+    "condition_type": {
+      "is_open": "Il distributore è aperto",
+      "is_closed": "Il distributore è chiuso"
+    }
   }
 }

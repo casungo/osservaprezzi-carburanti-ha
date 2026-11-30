@@ -5,7 +5,8 @@ from datetime import datetime
 from typing import Any, cast
 
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -29,6 +30,17 @@ def hub_device_info() -> DeviceInfo:
         translation_key="hub",
         configuration_url="https://carburanti.mise.gov.it/",
     )
+
+
+@callback
+def station_id_for_device(hass: HomeAssistant, device_id: str) -> str | None:
+    """Resolve a station ID from the device registry."""
+    device = dr.async_get(hass).async_get(device_id)
+    if device is not None:
+        for domain, identifier in device.identifiers:
+            if domain == DOMAIN and identifier not in {HUB_UNIQUE_ID, "market_summary"}:
+                return identifier
+    return None
 
 
 def _get_available_service_ids(services: list[Any]) -> set[str]:

@@ -5,6 +5,7 @@ from abc import abstractmethod
 from collections.abc import Iterable
 from datetime import datetime
 from functools import partial
+from math import isfinite
 from typing import Any, cast
 
 import aiohttp
@@ -276,28 +277,33 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 longitude = parse_coordinate(location[CONF_LONGITUDE], -180, 180)
                 if latitude is None or longitude is None:
                     raise ValueError("Coordinates are out of range")
+            except KeyError, OverflowError, TypeError, ValueError:
+                errors["base"] = "invalid_location"
+            else:
                 radius = location.get("radius")
                 if radius is None:
                     radius = user_input.get(CONF_RADIUS_KM, DEFAULT_RADIUS_KM)
                     units_per_km = 1
                 else:
                     units_per_km = 1000
-                if isinstance(radius, bool):
-                    raise ValueError("Search radius must be numeric")
-                radius_km = float(radius) / units_per_km
-                if not 0 < radius_km <= MAX_RADIUS_KM:
-                    raise ValueError("Search radius is out of range")
-                result, error = await self._async_search_nearby(
-                    latitude=latitude,
-                    longitude=longitude,
-                    user_input={**user_input, CONF_RADIUS_KM: radius_km},
-                    source_step="coordinates",
-                )
-                if result is not None:
-                    return result
-                errors["base"] = cast(str, error)
-            except KeyError, OverflowError, TypeError, ValueError:
-                errors["base"] = "invalid_location"
+                try:
+                    if isinstance(radius, bool):
+                        raise ValueError("Search radius must be numeric")
+                    radius_km = float(radius) / units_per_km
+                    if not isfinite(radius_km) or not 0 < radius_km <= MAX_RADIUS_KM:
+                        raise ValueError("Search radius is out of range")
+                except OverflowError, TypeError, ValueError:
+                    errors["base"] = "invalid_radius"
+                else:
+                    result, error = await self._async_search_nearby(
+                        latitude=latitude,
+                        longitude=longitude,
+                        user_input={**user_input, CONF_RADIUS_KM: radius_km},
+                        source_step="coordinates",
+                    )
+                    if result is not None:
+                        return result
+                    errors["base"] = cast(str, error)
 
         suggested = dict(self._search_inputs.get("coordinates", {}))
         if "location" not in suggested:

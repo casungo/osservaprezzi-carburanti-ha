@@ -55,16 +55,20 @@ async def test_manual_station_id_path(hass: HomeAssistant, monkeypatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("radius_fields", "expected_radius_km"),
+    ("location_fields", "expected_error", "expected_radius_km"),
     [
-        ({"radius": 3500}, 3.5),
-        ({}, config_flow.DEFAULT_RADIUS_KM),
-        ({"radius": 0}, None),
-        ({"radius": -100}, None),
-        ({"radius": 250_000}, None),
+        ({"radius": 3500}, "no_stations_found", 3.5),
+        ({}, "no_stations_found", config_flow.DEFAULT_RADIUS_KM),
+        ({"radius": 200_000}, "no_stations_found", 200),
+        ({"radius": 0}, "invalid_radius", None),
+        ({"radius": -100}, "invalid_radius", None),
+        ({"radius": 200_001}, "invalid_radius", None),
+        ({"latitude": 91, "radius": 200_001}, "invalid_location", None),
     ],
 )
-async def test_coordinates_search_radius(hass, monkeypatch, radius_fields, expected_radius_km):
+async def test_coordinates_search_radius(
+    hass, monkeypatch, location_fields, expected_error, expected_radius_km
+):
     """Send the map circle through HA validation and verify the local search radius."""
     manager = MagicMock()
     manager.registry_station_types.return_value = ()
@@ -79,7 +83,7 @@ async def test_coordinates_search_radius(hass, monkeypatch, radius_fields, expec
     result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     flow_id = result["flow_id"]
     await flow.async_configure(flow_id, {"next_step_id": "coordinates"})
-    location = {"latitude": 41.9, "longitude": 12.5, **radius_fields}
+    location = {"latitude": 41.9, "longitude": 12.5, **location_fields}
     result = await flow.async_configure(flow_id, {"location": location})
 
     assert result["step_id"] == "coordinates"
@@ -87,11 +91,10 @@ async def test_coordinates_search_radius(hass, monkeypatch, radius_fields, expec
         field for field in result["data_schema"].schema if field.schema == "location"
     )
     assert location_field.description["suggested_value"] == location
+    assert result["errors"] == {"base": expected_error}
     if expected_radius_km is None:
-        assert result["errors"] == {"base": "invalid_location"}
         search.assert_not_called()
     else:
-        assert result["errors"] == {"base": "no_stations_found"}
         assert search.call_args.kwargs["radius_km"] == expected_radius_km
 
 

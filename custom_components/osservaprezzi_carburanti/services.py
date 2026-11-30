@@ -98,7 +98,7 @@ _REFRESH_PRICES_SCHEMA = vol.Schema(
 _SEARCH_REGISTRY_SCHEMA = vol.Schema(
     {
         vol.Optional("radius_km", default=5.0): vol.All(
-            vol.Coerce(float), vol.Range(min=0, min_included=False)
+            vol.Coerce(float), vol.Range(min=0, max=200, min_included=False)
         ),
         vol.Optional("zone"): cv.entity_id,
         vol.Optional("location"): _validate_location,

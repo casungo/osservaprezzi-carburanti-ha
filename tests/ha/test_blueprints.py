@@ -6,11 +6,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import voluptuous as vol
 import yaml
 
+from homeassistant.helpers.selector import selector
 from homeassistant.helpers.template import Template
 
-from custom_components.osservaprezzi_carburanti.services import _COMPARE_STATIONS_SCHEMA
+from custom_components.osservaprezzi_carburanti.services import (
+    _COMPARE_STATIONS_SCHEMA,
+    _SEARCH_REGISTRY_SCHEMA,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BLUEPRINT_DIR = REPO_ROOT / "blueprints/automation/osservaprezzi_carburanti"
@@ -45,6 +50,34 @@ def _walk(value: Any) -> Any:
     elif isinstance(value, list):
         for item in value:
             yield from _walk(item)
+
+
+def test_service_number_selectors() -> None:
+    services = yaml.safe_load((COMPONENT_DIR / "services.yaml").read_text(encoding="utf-8"))
+    quantity = selector(services["compare_stations"]["fields"]["quantity"]["selector"])
+    assert quantity.config["step"] == "any"
+    assert quantity(12.5) == 12.5
+
+    radius = selector(services["search_registry"]["fields"]["radius_km"]["selector"])
+    assert radius.config == {
+        "min": 0.1,
+        "max": 200,
+        "step": 0.1,
+        "unit_of_measurement": "km",
+        "mode": "box",
+    }
+
+
+@pytest.mark.parametrize(("radius", "expected"), [("0.1", 0.1), ("200", 200.0)])
+def test_search_registry_schema_accepts_radius(radius: str, expected: float) -> None:
+    validated = _SEARCH_REGISTRY_SCHEMA({"radius_km": radius})
+    assert validated["radius_km"] == expected
+
+
+@pytest.mark.parametrize("radius", [0, -0.1, 200.1])
+def test_search_registry_schema_rejects_radius(radius: float) -> None:
+    with pytest.raises(vol.Invalid, match="radius_km"):
+        _SEARCH_REGISTRY_SCHEMA({"radius_km": radius})
 
 
 def test_blueprints_are_consistent() -> None:

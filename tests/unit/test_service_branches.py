@@ -140,6 +140,8 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
     ):
         result = asyncio.run(handler(SimpleNamespace(data=data)))
         assert result["results"][0]["distance_km"] == 0.11
+    result = asyncio.run(handler(SimpleNamespace(data={"location": location, "radius_km": 0.1})))
+    assert result["results"] == []
     for data in (
         {"zone": "zone.missing"},
         {"location": {"latitude": 41.9}},

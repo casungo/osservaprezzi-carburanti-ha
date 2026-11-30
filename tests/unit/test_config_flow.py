@@ -724,6 +724,7 @@ def _registry_manager(
     ("radius_input", "radius_km"),
     [
         ({"location": {CONF_LATITUDE: 41.9, CONF_LONGITUDE: 12.5, "radius": 3500}}, 3.5),
+        ({"location": {CONF_LATITUDE: 41.9, CONF_LONGITUDE: 12.5, "radius": 200_000}}, 200),
         ({"location": {CONF_LATITUDE: 41.9, CONF_LONGITUDE: 12.5}}, DEFAULT_RADIUS_KM),
         ({CONF_LATITUDE: 41.9, CONF_LONGITUDE: 12.5, CONF_RADIUS_KM: 5}, 5),
         (
@@ -784,6 +785,8 @@ def test_config_flow_coordinates_search_with_filters(
             CONF_LONGITUDE: 12.5,
             CONF_RADIUS_KM: 5,
         },
+        {"location": {CONF_LATITUDE: 91, CONF_LONGITUDE: 12.5, "radius": 250_000}},
+        {"location": {CONF_LATITUDE: 41.9}},
     ],
 )
 def test_config_flow_coordinates_rejects_invalid_location(
@@ -797,7 +800,10 @@ def test_config_flow_coordinates_rejects_invalid_location(
     assert result["errors"] == {"base": "invalid_location"}
 
 
-@pytest.mark.parametrize("radius", [0, -100, 250_000, True, float("nan"), float("inf")])
+@pytest.mark.parametrize(
+    "radius",
+    [0, -100, 200_001, True, "bad", [], 10**1000, float("nan"), float("inf")],
+)
 def test_config_flow_coordinates_rejects_invalid_radius(monkeypatch, radius):
     flow = _make_config_flow(monkeypatch)
 
@@ -807,7 +813,7 @@ def test_config_flow_coordinates_rejects_invalid_radius(monkeypatch, radius):
         )
     )
 
-    assert result["errors"] == {"base": "invalid_location"}
+    assert result["errors"] == {"base": "invalid_radius"}
     flow.hass.async_add_executor_job.assert_not_awaited()
 
 

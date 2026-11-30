@@ -79,6 +79,7 @@
       "invalid_station": "Invalid station ID or station not found",
       "home_location_unavailable": "Home Assistant does not have a valid Home location. Set it in System > General or use a station ID.",
       "invalid_location": "Enter valid latitude and longitude coordinates.",
+      "invalid_radius": "Choose a search radius between 0.1 and 200 km.",
       "registry_unavailable": "The official station registry is currently unavailable. Try again or use a station ID.",
       "no_stations_found": "No stations matched the search. Broaden the area or filters, or use a station ID.",
       "already_configured": "That station is already configured.",
@@ -182,6 +183,7 @@
           "unknown": "An unexpected error occurred",
           "home_location_unavailable": "Home Assistant does not have a valid Home location. Set it in System > General or use a station ID.",
           "invalid_location": "Enter valid latitude and longitude coordinates.",
+          "invalid_radius": "Choose a search radius between 0.1 and 200 km.",
           "registry_unavailable": "The official station registry is currently unavailable. Try again or use a station ID.",
           "no_stations_found": "No stations matched the search. Broaden the area or filters, or use a station ID.",
           "all_stations_configured": "All matching stations are already configured. Expand the search or change the filters to add other stations."
@@ -625,6 +627,7 @@
         "invalid_station": "Invalid station ID or station not found",
         "home_location_unavailable": "Home Assistant does not have a valid Home location. Set it in System > General or use a station ID.",
         "invalid_location": "Enter valid latitude and longitude coordinates.",
+        "invalid_radius": "Choose a search radius between 0.1 and 200 km.",
         "registry_unavailable": "The official station registry is currently unavailable. Try again or use a station ID.",
         "no_stations_found": "No stations matched the search. Broaden the area or filters, or use a station ID.",
         "already_configured": "That station is already configured.",

@@ -79,6 +79,7 @@
       "invalid_station": "ID stazione non valido o stazione non trovata",
       "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
       "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
+      "invalid_radius": "Scegli un raggio di ricerca tra 0,1 e 200 km.",
       "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
       "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
       "already_configured": "Questa stazione è già configurata.",
@@ -182,6 +183,7 @@
           "unknown": "Si è verificato un errore imprevisto",
           "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
           "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
+          "invalid_radius": "Scegli un raggio di ricerca tra 0,1 e 200 km.",
           "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
           "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
           "all_stations_configured": "Tutte le stazioni trovate sono già configurate. Amplia la ricerca o modifica i filtri per aggiungerne altre."
@@ -625,6 +627,7 @@
         "invalid_station": "ID stazione non valido o stazione non trovata",
         "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
         "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
+        "invalid_radius": "Scegli un raggio di ricerca tra 0,1 e 200 km.",
         "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
         "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
         "already_configured": "Questa stazione è già configurata.",

@@ -1315,6 +1315,8 @@ def test_market_summary_prices_across_stations(monkeypatch, station_id, expected
     state = _market_state(coordinators)
     state.refresh()
     cheapest, average = state.entities["benzina"]
+    assert cheapest.should_poll is False
+    assert average.should_poll is False
     assert cheapest.available
     assert average.available
     assert cheapest.native_value == 1.6

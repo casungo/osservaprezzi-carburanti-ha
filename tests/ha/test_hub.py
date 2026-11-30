@@ -17,8 +17,8 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_platform, issue_registry
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import issue_registry
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -556,6 +556,15 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     average = registry.async_get_entity_id("sensor", DOMAIN, "market_average_benzina")
     assert cheapest
     assert average == legacy_average.entity_id
+    entities = {
+        entity_id: entity
+        for platform in entity_platform.async_get_platforms(hass, DOMAIN)
+        if platform.config_entry is entry
+        for entity_id, entity in platform.entities.items()
+    }
+    assert {cheapest, average} <= entities.keys()
+    for entity_id, entity in entities.items():
+        assert entity.should_poll is False, entity_id
     assert registry.async_get(average).name == "My average"
     assert registry.async_get(average).device_id == hub_device.id
     assert registry.async_get(cheapest).device_id == hub_device.id

@@ -33,6 +33,13 @@ class _MockSensorEntityDescription:
 class _MockSensorEntity(_MockEntity):
     """Minimal sensor entity test double."""
 
+    _attr_should_poll = True
+
+    @property
+    def should_poll(self) -> bool:
+        """Return the configured Home Assistant sensor polling behavior."""
+        return self._attr_should_poll
+
 
 @dataclass
 class _MockBinarySensorEntityDescription:

@@ -180,6 +180,51 @@ def test_concrete_entities_set_has_entity_name() -> None:
             )
 
 
+def test_entities_disable_polling() -> None:
+    """Every sensor and event entity must use push updates."""
+    coordinated_bases = {"OsservaprezziBaseEntity", "ScheduleAwareEntity", "CoordinatorEntity"}
+    for path, tree in _component_trees():
+        entity_bases = set(ENTITY_BASES) - {"ButtonEntity"} | coordinated_bases
+        push_bases = coordinated_bases.copy()
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            bases = [base.value if isinstance(base, ast.Subscript) else base for base in node.bases]
+            base_names = {
+                base.id if isinstance(base, ast.Name) else base.attr
+                for base in bases
+                if isinstance(base, (ast.Name, ast.Attribute))
+            }
+            polling_setting = next(
+                (
+                    stmt.value
+                    for stmt in reversed(node.body)
+                    if isinstance(stmt, (ast.Assign, ast.AnnAssign))
+                    and stmt.value is not None
+                    and any(
+                        isinstance(target, ast.Name) and target.id == "_attr_should_poll"
+                        for target in (
+                            stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                        )
+                    )
+                ),
+                None,
+            )
+            disables_polling = (
+                bool(base_names & push_bases)
+                if polling_setting is None
+                else isinstance(polling_setting, ast.Constant) and polling_setting.value is False
+            )
+            if base_names & entity_bases:
+                entity_bases.add(node.name)
+                assert disables_polling, (
+                    f"Entity class {node.name} in {path.name}:{node.lineno} must inherit "
+                    "push updates or set `_attr_should_poll = False`."
+                )
+            if disables_polling:
+                push_bases.add(node.name)
+
+
 def test_entity_properties_do_no_io_or_executor_calls() -> None:
     """Entity properties must stay synchronous, cheap, and free of I/O."""
     for filename in ("entity.py", "sensor.py", "binary_sensor.py", "button.py", "event.py"):

@@ -60,6 +60,7 @@ class StationPriceChangeEventEntity(OsservaprezziBaseEntity, EventEntity):
             "station_id",
             "station_name",
             "fuel",
+            "fuel_key",
             "fuel_name",
             "service_mode",
             "old_price",

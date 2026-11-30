@@ -47,9 +47,17 @@ def test_repair_flow(monkeypatch):
     assert asyncio.run(flow.async_step_station_id({"station_id": " "})) == "form"
     assert flow.async_show_form.call_args.kwargs["step_id"] == "station_id"
     assert flow.async_show_form.call_args.kwargs["errors"] == {"station_id": "invalid_station"}
-    duplicate = SimpleNamespace(subentry_id="two", unique_id="2")
+    duplicate = SimpleNamespace(
+        subentry_id="two", subentry_type="station", unique_id=None, data={"station_id": 2}
+    )
     entry.subentries["two"] = duplicate
-    entry.subentries["three"] = SimpleNamespace(subentry_id="three", unique_id=None)
+    entry.subentries["three"] = SimpleNamespace(
+        subentry_id="three", subentry_type="station", unique_id="3", data={}
+    )
+    entry.subentries["four"] = SimpleNamespace(
+        subentry_id="four", subentry_type="other", unique_id="4", data={"station_id": "4"}
+    )
+    assert flow._configured_station_ids() == {"2"}
     assert asyncio.run(flow.async_step_station_id({"station_id": "2"})) == "abort"
     flow.async_abort.assert_called_with(reason="already_configured")
     for exc, error in (
@@ -62,7 +70,7 @@ def test_repair_flow(monkeypatch):
         assert flow.async_show_form.call_args.kwargs["errors"] == {"station_id": error}
 
     async def validate_duplicate(hass, station_id):
-        duplicate.unique_id = station_id
+        duplicate.data["station_id"] = station_id
         return {"name": "new"}
 
     monkeypatch.setattr(config_flow, "_validate_station", validate_duplicate)

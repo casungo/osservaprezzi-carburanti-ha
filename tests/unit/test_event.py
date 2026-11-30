@@ -55,6 +55,7 @@ def test_station_events_register_and_dispatch_by_subentry(monkeypatch) -> None:
         "station_id": "123",
         "station_name": "Station",
         "fuel": "blue diesel",
+        "fuel_key": "blue diesel_servito",
         "fuel_name": "Blue Diesel",
         "service_mode": "served",
         "old_price": 1.7,
@@ -70,7 +71,6 @@ def test_station_events_register_and_dispatch_by_subentry(monkeypatch) -> None:
             **public_attributes,
             "subentry_id": subentries[0].subentry_id,
             "direction": direction,
-            "fuel_key": "blue diesel_servito",
             "is_self": False,
         }
         listener(SimpleNamespace(data=MappingProxyType(payload)))

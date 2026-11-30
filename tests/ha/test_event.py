@@ -69,6 +69,7 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
             "station_id": "123",
             "station_name": "UNION - BORGHESANO LUCCHESE",
             "fuel": "blue diesel",
+            "fuel_key": "blue diesel_self",
             "fuel_name": "Blue Diesel",
             "service_mode": "self",
             "old_price": old_price,
@@ -77,7 +78,8 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
             "unit": "€/L",
         }
         assert {key: state.attributes[key] for key in expected_attributes} == expected_attributes
-        assert {"subentry_id", "fuel_key", "is_self", "direction"}.isdisjoint(state.attributes)
+        assert payload["fuel_key"] == expected_attributes["fuel_key"]
+        assert {"subentry_id", "is_self", "direction"}.isdisjoint(state.attributes)
         assert hass.states.get(entities["456"]) == other_state
 
     unsubscribe()

@@ -90,9 +90,11 @@ class StationNotFoundRepairFlow(
             return set()
         entry, subentry = found
         return {
-            other.unique_id
+            station_id
             for other in entry.subentries.values()
-            if other.subentry_id != subentry.subentry_id and other.unique_id is not None
+            if other.subentry_id != subentry.subentry_id
+            and other.subentry_type == SUBENTRY_TYPE_STATION
+            and (station_id := str(other.data.get(CONF_STATION_ID, "")))
         }
 
     async def _async_create_selected_stations(

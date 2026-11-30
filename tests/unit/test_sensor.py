@@ -255,6 +255,7 @@ class TestEntitySetupRegression:
         assert entity.native_value == 1.701
         assert entity.extra_state_attributes["fuel_type_name"] == "Gasolio"
         assert entity.extra_state_attributes["is_self_service"] is True
+        assert entity.extra_state_attributes["service_mode"] == "self"
         assert entity.extra_state_attributes["station_brand"] == "Brand X"
         assert entity.extra_state_attributes["station_name"] == "Alpha Fuel"
         assert entity.extra_state_attributes["station_address"] == "Via Roma 1"

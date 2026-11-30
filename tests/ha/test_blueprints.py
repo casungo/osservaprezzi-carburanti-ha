@@ -179,7 +179,6 @@ async def test_notification_messages_render_price_units(hass, unit, expected) ->
                         "data": {
                             "station_name": "Station",
                             "fuel": "Metano",
-                            "is_self": False,
                             "old_price": 1.8,
                             "new_price": 1.6,
                             "delta": -0.2,
@@ -302,7 +301,7 @@ async def test_price_drop_alert_can_disable_minimum_drop(
     condition = Template(blueprint["conditions"][0]["value_template"], hass)
     event = {
         "direction": "down",
-        "is_self": True,
+        "service_mode": "self",
         "new_price": new_price,
         "delta": delta,
     }
@@ -340,7 +339,6 @@ async def test_price_drop_alert_filters_station_and_service_mode(
         "station_id": 123,
         "direction": "down",
         "fuel": "Metano",
-        "is_self": False,
         "new_price": 1.6,
         "delta": -0.03,
         **event_mode,
@@ -379,7 +377,7 @@ async def test_price_drop_alert_matches_and_displays_fuel(
         "station_name": "Station",
         "direction": "down",
         "fuel": "Blu Diesel",
-        "is_self": True,
+        "service_mode": "self",
         "old_price": 1.8,
         "new_price": 1.6,
         "delta": -0.2,

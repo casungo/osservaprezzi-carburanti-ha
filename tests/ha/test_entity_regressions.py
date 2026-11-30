@@ -30,11 +30,14 @@ from tests.ha.test_init import STATION_ID, _station_payload
 
 
 @pytest.mark.parametrize(
-    ("language", "served_name", "always_open_name"),
-    [("en", "Served", "Open 24/7"), ("it", "Servito", "Aperta 24/7")],
+    ("language", "served_name", "always_open_name", "direction_names"),
+    [
+        ("en", "Served", "Open 24/7", ("Increasing", "Decreasing", "Unchanged", "New")),
+        ("it", "Servito", "Aperta 24/7", ("In aumento", "In calo", "Invariato", "Nuovo")),
+    ],
 )
 async def test_entities_keep_translation_keys_and_device_configuration_url(
-    hass, monkeypatch, language, served_name, always_open_name
+    hass, monkeypatch, language, served_name, always_open_name, direction_names
 ) -> None:
     """Expose localized names without changing stable entity or device identity."""
     hass.config.language = language
@@ -134,7 +137,33 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
             key = f"fuel_price_{category}_{mode}"
             assert entity_registry.async_get(entity_id).translation_key == key
             assert icons[DOMAIN]["sensor"][key]["default"] == icon
-            assert "icon" not in hass.states.get(entity_id).attributes
+            attributes = hass.states.get(entity_id).attributes
+            assert "icon" not in attributes
+            assert attributes["service_mode"] == mode
+            assert attributes["is_self_service"] is (mode == "self")
+            for direction, expected in zip(
+                ("up", "down", "unchanged", "new"), direction_names, strict=True
+            ):
+                assert (
+                    async_translate_state_attr(
+                        hass, direction, "sensor", DOMAIN, key, None, "price_direction"
+                    )
+                    == expected
+                )
+            for value, expected in (("self", "Self"), ("served", served_name)):
+                assert (
+                    async_translate_state_attr(
+                        hass, value, "sensor", DOMAIN, key, None, "service_mode"
+                    )
+                    == expected
+                )
+
+    for platform, key in (("sensor", "market_cheapest"), ("event", "price_changed")):
+        for mode, expected in (("self", "Self"), ("served", served_name)):
+            assert (
+                async_translate_state_attr(hass, mode, platform, DOMAIN, key, None, "service_mode")
+                == expected
+            )
 
     open_id = entity_registry.async_get_entity_id(
         "binary_sensor", DOMAIN, f"{STATION_ID}_open_closed"
@@ -177,6 +206,8 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
                 "price_changed_at",
                 "price_delta",
                 "price_direction",
+                "service_mode",
+                "is_self_service",
             },
             {"last_update", "price_is_stale"},
         ),
@@ -296,6 +327,9 @@ async def test_price_units_in_entities_comparison_and_events(hass, monkeypatch) 
     station = next(iter(response["stations"].values()))
     assert {key: row["unit"] for key, row in station["fuels"].items()} == expected_units
     assert {row["fuel_key"]: row["unit"] for row in response["ranking"]} == expected_units
+    for row in [*station["fuels"].values(), *response["ranking"]]:
+        assert row["service_mode"] == "self"
+        assert "is_self" not in row
 
     events = []
     hass.bus.async_listen(EVENT_PRICE_CHANGED, events.append)

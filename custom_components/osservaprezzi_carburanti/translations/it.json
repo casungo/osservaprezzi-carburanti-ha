@@ -208,6 +208,13 @@
               "price_up": "Prezzo aumentato",
               "price_down": "Prezzo diminuito"
             }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
           }
         }
       }
@@ -220,34 +227,214 @@
         "name": "Impianti monitorati"
       },
       "fuel_price_petrol_self": {
-        "name": "{fuel} Self"
+        "name": "{fuel} Self",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "fuel_price_petrol_served": {
-        "name": "{fuel} Servito"
+        "name": "{fuel} Servito",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "fuel_price_diesel_self": {
-        "name": "{fuel} Self"
+        "name": "{fuel} Self",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "fuel_price_diesel_served": {
-        "name": "{fuel} Servito"
+        "name": "{fuel} Servito",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "fuel_price_lpg_self": {
-        "name": "{fuel} Self"
+        "name": "{fuel} Self",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "fuel_price_lpg_served": {
-        "name": "{fuel} Servito"
+        "name": "{fuel} Servito",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "fuel_price_methane_self": {
-        "name": "{fuel} Self"
+        "name": "{fuel} Self",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "fuel_price_methane_served": {
-        "name": "{fuel} Servito"
+        "name": "{fuel} Servito",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "fuel_price_other_self": {
-        "name": "{fuel} Self"
+        "name": "{fuel} Self",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "fuel_price_other_served": {
-        "name": "{fuel} Servito"
+        "name": "{fuel} Servito",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Direzione prezzo",
+            "state": {
+              "up": "In aumento",
+              "down": "In calo",
+              "unchanged": "Invariato",
+              "new": "Nuovo"
+            }
+          },
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "location": {
         "name": "Posizione"
@@ -280,7 +467,16 @@
         "name": "Sito web"
       },
       "market_cheapest": {
-        "name": "Più economico {fuel}"
+        "name": "Più economico {fuel}",
+        "state_attributes": {
+          "service_mode": {
+            "name": "Modalità di servizio",
+            "state": {
+              "self": "Self",
+              "served": "Servito"
+            }
+          }
+        }
       },
       "market_average": {
         "name": "Media {fuel}"

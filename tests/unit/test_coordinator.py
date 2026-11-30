@@ -282,7 +282,6 @@ class TestStationProcessing:
                 "fuel_name": "HVO",
                 "fuel_key": "hvo_self",
                 "unit": "€/L",
-                "is_self": True,
                 "service_mode": "self",
                 "old_price": 1.7,
                 "new_price": 1.8004,

@@ -327,7 +327,6 @@ def async_register_services(hass: HomeAssistant) -> None:
                     "unit": fuel_unit(fuel_name_raw),
                     "previous_price": fuel_info.get("previous_price"),
                     "price_changed_at": fuel_info.get("price_changed_at"),
-                    "is_self": fuel_info.get("is_self"),
                     "service_mode": ServiceMode.SELF
                     if fuel_info.get("is_self")
                     else ServiceMode.SERVED,
@@ -361,7 +360,6 @@ def async_register_services(hass: HomeAssistant) -> None:
                 price = _finite_price(fuel_entry.get("price"))
                 if price is None or price <= 0:
                     continue
-                is_self = bool(fuel_entry.get("is_self"))
                 if service_mode != ServiceMode.ANY and service_mode != fuel_entry["service_mode"]:
                     continue
                 if exclude_stale and fuel_entry.get("price_is_stale") is True:
@@ -382,7 +380,6 @@ def async_register_services(hass: HomeAssistant) -> None:
                     "address": station_info.get("address"),
                     "fuel_key": fuel_key,
                     "fuel_name": display_fuel,
-                    "is_self": is_self,
                     "service_mode": fuel_entry["service_mode"],
                     "price": price,
                     "unit": fuel_entry["unit"],

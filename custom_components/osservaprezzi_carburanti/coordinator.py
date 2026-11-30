@@ -401,7 +401,6 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                             "fuel_name": fuel_display_name(fuel_name),
                             "unit": fuel_unit(fuel_name),
                             "fuel_key": fuel_key,
-                            "is_self": bool(fuel.get("isSelf")),
                             "service_mode": service_mode,
                             "old_price": finite_previous_price,
                             "new_price": finite_price,

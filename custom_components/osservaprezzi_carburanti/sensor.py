@@ -31,6 +31,7 @@ from .const import (
     ATTR_PRICE_DELTA,
     ATTR_PRICE_DIRECTION,
     ATTR_PRICE_IS_STALE,
+    ATTR_SERVICE_MODE,
     ATTR_STATION_ADDRESS,
     ATTR_STATION_BRAND,
     ATTR_STATION_NAME,
@@ -312,7 +313,7 @@ class OsservaprezziCheapestFuelSensor(MarketSummarySensor):
             "station_id": str(raw_id) if raw_id is not None else None,
             "station_name": station_display_name(cheapest.station),
             "brand": cheapest.station.get("brand"),
-            "service_mode": cheapest.mode,
+            ATTR_SERVICE_MODE: cheapest.mode,
             "stations_compared": summary.station_count,
             "last_update": cheapest.updated,
         }
@@ -489,6 +490,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
             "is_30d_low",
             ATTR_FUEL_TYPE_NAME,
             ATTR_IS_SELF,
+            ATTR_SERVICE_MODE,
             ATTR_STATION_NAME,
             ATTR_STATION_ADDRESS,
             ATTR_STATION_BRAND,
@@ -589,6 +591,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         attributes = {
             ATTR_FUEL_TYPE_NAME: self._fuel_display_name,
             ATTR_IS_SELF: self._is_self_service,
+            ATTR_SERVICE_MODE: ServiceMode.SELF if self._is_self_service else ServiceMode.SERVED,
             ATTR_LAST_UPDATE: fuel_info.get("last_update"),
             ATTR_VALIDITY_DATE: fuel_info.get("validity_date"),
             ATTR_STATION_NAME: station_display_name(self.station_info, self._station_id),

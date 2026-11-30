@@ -49,11 +49,17 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
     other_state = hass.states.get(entities["456"])
     station = next(item for item in entry.subentries.values() if item.unique_id == "123")
     coordinator = entry.runtime_data.stations[station.subentry_id].coordinator
+    events = []
+    unsubscribe = hass.bus.async_listen(EVENT_PRICE_CHANGED, events.append)
     for old_price, new_price, event_type in ((1.7, 1.6, "price_down"), (1.6, 1.75, "price_up")):
         previous_state = hass.states.get(entities["123"])
         prices["123"] = new_price
         await coordinator.async_refresh()
         await hass.async_block_till_done()
+        assert len(events) == 1
+        payload = events.pop().data
+        assert payload["service_mode"] == "self"
+        assert "is_self" not in payload
 
         state = hass.states.get(entities["123"])
         assert dt_util.parse_datetime(state.state) is not None
@@ -74,6 +80,7 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
         assert {"subentry_id", "fuel_key", "is_self", "direction"}.isdisjoint(state.attributes)
         assert hass.states.get(entities["456"]) == other_state
 
+    unsubscribe()
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.bus.async_listeners().get(EVENT_PRICE_CHANGED, 0) == listener_count

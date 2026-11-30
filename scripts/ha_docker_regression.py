@@ -350,8 +350,14 @@ from custom_components.{DOMAIN}.discovery import find_nearby_stations
 
 cache_path = Path("/config/.storage/{DOMAIN}_cache.json")
 payload = json.loads(cache_path.read_text(encoding="utf-8"))
+stations = payload["stations"]
+station_records = (
+    (dict(zip(payload["fields"], row, strict=True)) for row in stations)
+    if isinstance(stations, list)
+    else stations.values()
+)
 candidates = find_nearby_stations(
-    payload["stations"].values(),
+    station_records,
     latitude=41.9028,
     longitude=12.4964,
     radius_km=20,

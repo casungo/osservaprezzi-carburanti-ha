@@ -271,9 +271,10 @@ class TestCSVParsing:
         csv_manager._cache_path = str(tmp_path / "cache.json")
 
         cache_payload = {
-            "stations": {"12345": {"id": "12345"}},
+            "fields": ["id"],
+            "stations": [["12345"]],
             "last_update": "2025-01-15T10:00:00+00:00",
-            "version": "2.0",
+            "version": "3.0",
             "csv_separator": "|",
             "csv_etag": '"abc123"',
             "csv_last_modified": "Wed, 01 Jan 2025 00:00:00 GMT",
@@ -309,12 +310,27 @@ class TestCSVParsing:
         "payload",
         [
             [],
-            {"version": "2.0", "stations": []},
-            {"version": 2, "stations": {}},
-            {"version": "2.0", "stations": {}, "last_update": 1},
-            {"version": "2.0", "stations": {}, "csv_separator": 1},
-            {"version": "2.0", "stations": {}, "csv_etag": 1},
-            {"version": "2.0", "stations": {}, "csv_last_modified": 1},
+            {"version": 3},
+            {"fields": None},
+            {"fields": ["id", 1]},
+            {"fields": ["id", "id"]},
+            {"fields": ["name"]},
+            {"stations": {"1": {"id": "1"}}},
+            {"stations": [{"id": "1"}]},
+            {"stations": [[]]},
+            {"stations": [[123]]},
+            {"stations": [[""]]},
+            {"stations": [["1"], ["1"]]},
+            {"stations": [["1"]], "missing_fields": []},
+            {"stations": [["1"]], "missing_fields": {"1": 0}},
+            {"stations": [["1"]], "missing_fields": {"1": ["0"]}},
+            {"stations": [["1"]], "missing_fields": {"1": [-1]}},
+            {"stations": [["1"]], "missing_fields": {"1": [1]}},
+            {"stations": [["1"]], "missing_fields": {"1": [0]}},
+            {"last_update": 1},
+            {"csv_separator": 1},
+            {"csv_etag": 1},
+            {"csv_last_modified": 1},
         ],
     )
     def test_load_cache_rejects_invalid_shapes_without_partial_state(self, tmp_path, payload):
@@ -325,6 +341,8 @@ class TestCSVParsing:
         csv_manager._cache_path = str(tmp_path / "cache.json")
         csv_manager._stations_cache = {"existing": {"id": "existing"}}
         csv_manager._detected_separator = ";"
+        if isinstance(payload, dict):
+            payload = {"version": "3.0", "fields": ["id"], "stations": [], **payload}
         (tmp_path / "cache.json").write_text(json.dumps(payload), encoding="utf-8")
 
         assert asyncio.run(csv_manager.async_load_cached_data()) is False
@@ -338,12 +356,12 @@ class TestCSVParsing:
         csv_manager = CSVStationManager(hass)
         csv_manager._cache_path = str(tmp_path / "cache.json")
         (tmp_path / "cache.json").write_text(
-            json.dumps({"version": "2.0", "stations": {"123": {"id": "123"}}}),
+            json.dumps({"version": "3.0", "fields": ["name", "id"], "stations": [[None, "123"]]}),
             encoding="utf-8",
         )
 
         assert asyncio.run(csv_manager.async_load_cached_data()) is True
-        assert csv_manager._stations_cache == {"123": {"id": "123"}}
+        assert csv_manager._stations_cache == {"123": {"id": "123", "name": None}}
         assert csv_manager._detected_separator == "|"
 
     def test_load_cache_offloads_open_and_decode_together(self, tmp_path):
@@ -353,7 +371,7 @@ class TestCSVParsing:
         csv_manager = CSVStationManager(hass)
         csv_manager._cache_path = str(tmp_path / "cache.json")
         (tmp_path / "cache.json").write_text(
-            json.dumps({"version": "2.0", "stations": {}}), encoding="utf-8"
+            json.dumps({"version": "3.0", "fields": ["id"], "stations": []}), encoding="utf-8"
         )
 
         assert asyncio.run(csv_manager.async_load_cached_data()) is True
@@ -409,7 +427,21 @@ class TestCSVParsing:
 
         csv_manager = CSVStationManager(hass)
         csv_manager._cache_path = str(tmp_path / "cache.json")
-        csv_manager._stations_cache = {"12345": StationRecord(id="12345", name="Station Alpha")}
+        assert _parse_csv_lines(
+            csv_manager,
+            [
+                PIPE_CSV_LINES[0],
+                "idImpianto|Bandiera|Nome Impianto|Latitudine|Longitudine",
+                "12345||Station Alpha|41.90|12.49",
+                "67890|Brand Y|Station Beta|45.46|9.19",
+            ],
+        )
+        original = {key: dict(record) for key, record in csv_manager._stations_cache.items()}
+        registry_json = json.dumps(
+            csv_manager._stations_cache, sort_keys=True, ensure_ascii=False, default=dict
+        )
+        assert original["12345"]["brand"] is None
+        assert "operator" not in original["12345"]
         csv_manager._last_update = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
         csv_manager._detected_separator = ";"
         csv_manager._csv_etag = '"abc123"'
@@ -419,9 +451,21 @@ class TestCSVParsing:
 
         assert result is True
         saved = json.loads((tmp_path / "cache.json").read_text(encoding="utf-8"))
-        assert saved["stations"] == {"12345": {"id": "12345", "name": "Station Alpha"}}
+        assert saved["fields"] == list(csv_module._STATION_FIELD_NAMES)
+        assert saved["stations"][0] == [
+            "12345",
+            None,
+            None,
+            None,
+            "Station Alpha",
+            None,
+            None,
+            None,
+            41.90,
+            12.49,
+        ]
         assert saved["last_update"] == "2026-06-01T08:30:00+00:00"
-        assert saved["version"] == "2.0"
+        assert saved["version"] == "3.0"
         assert saved["csv_separator"] == ";"
         assert saved["csv_etag"] == '"abc123"'
         assert saved["csv_last_modified"] == "Wed, 01 Jan 2025 00:00:00 GMT"
@@ -429,6 +473,17 @@ class TestCSVParsing:
             hass.async_add_executor_job.call_args.args[0] is csv_module._write_json_file_atomic_sync
         )
         assert hass.async_add_executor_job.call_args.args[1] == csv_manager._metadata_path
+        metadata = json.loads(Path(csv_manager._metadata_path).read_text(encoding="utf-8"))
+        assert {"stations", "fields", "missing_fields"}.isdisjoint(metadata)
+
+        reloaded = CSVStationManager(hass)
+        reloaded._cache_path = csv_manager._cache_path
+        assert asyncio.run(reloaded.async_load_cached_data())
+        assert {key: dict(record) for key, record in reloaded._stations_cache.items()} == original
+        assert (
+            json.dumps(reloaded._stations_cache, sort_keys=True, ensure_ascii=False, default=dict)
+            == registry_json
+        )
 
     def test_save_cached_data_handles_write_error(self, tmp_path, monkeypatch):
         hass = MagicMock()
@@ -1208,6 +1263,11 @@ def test_save_cache_data_returns_false_when_sidecar_write_fails(tmp_path):
     assert asyncio.run(csv_manager._async_save_cache_data(data)) is False
 
 
+def test_station_record_mapping_with_only_known_fields():
+    source = {"id": "1", "name": None}
+    assert dict(StationRecord.from_mapping(source)) == source
+
+
 def test_station_record_mapping_round_trip():
     from dataclasses import FrozenInstanceError
 
@@ -1292,19 +1352,28 @@ def test_absent_station_survives_eviction_and_reload_until_cache_clear(
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("version", ["1.0", csv_module.CACHE_VERSION])
-def test_metadata_version_is_checked_before_loading_registry(csv_manager, tmp_path, version):
+@pytest.mark.parametrize(
+    ("version", "cache_version"),
+    [("2.0", "3.0"), ("3.0", "2.0"), ("3.0", "3.0")],
+)
+def test_metadata_version_is_checked_before_loading_registry(
+    csv_manager, tmp_path, version, cache_version
+):
     metadata = tmp_path / "metadata.json"
     cache = tmp_path / "cache.json"
     metadata.write_text(json.dumps({"version": version, "csv_etag": "metadata"}))
-    cache.write_text(json.dumps({"version": csv_module.CACHE_VERSION, "csv_etag": "cache"}))
+    cache.write_text(
+        json.dumps(
+            {"version": cache_version, "csv_etag": "cache", "fields": ["id"], "stations": []}
+        )
+    )
     csv_manager._metadata_path = str(metadata)
     csv_manager._cache_path = str(cache)
 
-    compatible = version == csv_module.CACHE_VERSION
+    compatible = version == cache_version == csv_module.CACHE_VERSION
     assert asyncio.run(csv_manager.async_load_cached_data()) is compatible
     paths = [call.args[1] for call in csv_manager.hass.async_add_executor_job.call_args_list]
-    assert paths == ([str(metadata), str(cache)] if compatible else [str(metadata)])
+    assert paths == ([str(metadata), str(cache)] if version == "3.0" else [str(metadata)])
     assert csv_manager._csv_etag == ("metadata" if compatible else None)
 
 
@@ -1321,7 +1390,7 @@ def test_idle_eviction_resets_after_search_and_update(csv_manager, tmp_path, mon
     monkeypatch.setattr(csv_module, "async_call_later", call_later)
     cache = tmp_path / "cache.json"
     cache.write_text(
-        json.dumps({"version": csv_module.CACHE_VERSION, "stations": {"1": {"id": "1"}}})
+        json.dumps({"version": csv_module.CACHE_VERSION, "fields": ["id"], "stations": [["1"]]})
     )
     csv_manager._cache_path = str(cache)
 
@@ -1518,3 +1587,49 @@ def test_csv_refresh_prunes_removed_pins(csv_manager, tmp_path, monkeypatch):
         assert not csv_manager.is_data_available("99999")
 
     asyncio.run(run())
+
+
+def test_load_cache_with_extra_fields(csv_manager, tmp_path):
+    cache = tmp_path / "cache.json"
+    cache.write_text(
+        json.dumps(
+            {
+                "version": "3.0",
+                "fields": ["custom", "id", "brand", "operator"],
+                "stations": [["extra", "1", None, None]],
+                "missing_fields": {"1": [3]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    csv_manager._cache_path = str(cache)
+
+    assert asyncio.run(csv_manager.async_load_cached_data())
+    assert dict(csv_manager._stations_cache["1"]) == {"id": "1", "brand": None, "custom": "extra"}
+
+
+@pytest.mark.parametrize("has_sidecar", [False, True])
+def test_v2_cache_initialization_downloads_and_replaces_registry(
+    csv_manager, tmp_path, monkeypatch, has_sidecar
+):
+    cache = tmp_path / "cache.json"
+    metadata = tmp_path / "metadata.json"
+    csv_manager._cache_path = str(cache)
+    csv_manager._metadata_path = str(metadata)
+    now = datetime(2026, 6, 1, tzinfo=UTC)
+    monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
+    old_metadata = {"version": "2.0", "last_update": now.isoformat(), "csv_etag": '"old"'}
+    cache.write_text(json.dumps({**old_metadata, "stations": {"old": {"id": "old"}}}))
+    if has_sidecar:
+        metadata.write_text(json.dumps(old_metadata))
+    session = FakeCSVSession(FakeCSVResponse(text="\n".join(PIPE_CSV_LINES)))
+    csv_manager.session = session
+
+    assert asyncio.run(csv_manager.async_initialize())
+    assert set(csv_manager._stations_cache) == {"12345", "67890"}
+    assert len(session.calls) == 1
+    assert "If-None-Match" not in session.calls[0][1]["headers"]
+    payload = json.loads(cache.read_text())
+    assert payload["version"] == json.loads(metadata.read_text())["version"] == "3.0"
+    assert len(payload["stations"]) == 2
+    assert "missing_fields" not in payload

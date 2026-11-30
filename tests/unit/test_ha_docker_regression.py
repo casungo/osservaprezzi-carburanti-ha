@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import sqlite3
+import sys
 import time
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -139,9 +141,50 @@ def test_docker_config_declares_profile_and_station_ids(
     assert "    - '54234'" in configuration
 
 
+@pytest.fixture(params=["2.0", "3.0"])
+def station_cache(request: pytest.FixtureRequest) -> dict:
+    station = {"id": "54233", "latitude": 41.9028, "longitude": 12.4964}
+    if request.param == "2.0":
+        return {"version": request.param, "stations": {"54233": station}}
+    return {
+        "version": request.param,
+        "fields": list(station),
+        "stations": [list(station.values())],
+    }
+
+
+def test_discovery_contract_accepts_both_cache_formats(
+    regression_script: ModuleType,
+    station_cache: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+    tmp_path: Path,
+) -> None:
+    storage = tmp_path / ".storage"
+    storage.mkdir()
+    (storage / f"{regression_script.DOMAIN}_cache.json").write_text(
+        json.dumps(station_cache), encoding="utf-8"
+    )
+
+    def run(command, *, timeout, env):
+        assert command[:5] == ["docker", "exec", "test-container", "python", "-c"]
+        assert timeout == 60
+        assert env == {}
+        exec(command[5].replace('"/config/.storage/', f'"{storage}/'), {})  # noqa: S102
+        return SimpleNamespace(stdout=capsys.readouterr().out)
+
+    monkeypatch.setattr(regression_script, "_run", run)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    assert regression_script._run_discovery_contract("test-container", {}) == {
+        "count": 1,
+        "nearest_station_id": "54233",
+    }
+
+
 def test_lived_profile_requires_persisted_home_assistant_data(
     regression_script: ModuleType,
     tmp_path: Path,
+    station_cache: dict,
 ) -> None:
     storage = tmp_path / ".storage"
     storage.mkdir()
@@ -154,7 +197,7 @@ def test_lived_profile_requires_persisted_home_assistant_data(
         encoding="utf-8",
     )
     (storage / "osservaprezzi_carburanti_cache.json").write_text(
-        '{"stations": {"54233": {}}}',
+        json.dumps(station_cache),
         encoding="utf-8",
     )
 

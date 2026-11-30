@@ -348,7 +348,7 @@ def _station_payload(station_id: str = STATION_ID) -> dict[str, Any]:
 async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypatch) -> None:
     """Exercise setup, entities, services, reload, and final unload in real HA."""
     fetch_station_data = AsyncMock(
-        side_effect=lambda hass, station_id: _station_payload(station_id)
+        side_effect=lambda hass, station_id, *, max_wait=None: _station_payload(station_id)
     )
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",

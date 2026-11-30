@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, ".")
 
-from custom_components.osservaprezzi_carburanti import config_flow
+from custom_components.osservaprezzi_carburanti import api, config_flow
 from custom_components.osservaprezzi_carburanti.config_flow import (
     CONF_LATITUDE,
     CONF_LONGITUDE,
@@ -81,7 +81,9 @@ def test_validate_station_success(monkeypatch):
 
     result = asyncio.run(_validate_station(hass_mock, " 1234 "))
     assert result == {"name": "Test Station"}
-    fetch_mock.assert_awaited_once_with(hass_mock, "1234")
+    fetch_mock.assert_awaited_once_with(
+        hass_mock, "1234", max_wait=api.INTERACTIVE_MAX_WAIT_SECONDS
+    )
 
 
 def test_validate_station_invalid_payload(monkeypatch):
@@ -126,6 +128,23 @@ def test_validate_station_rate_limit_has_distinct_error(monkeypatch):
 
     with pytest.raises(RateLimited):
         asyncio.run(_validate_station(AsyncMock(), "1234"))
+
+
+def test_validate_station_fast_fails_during_shared_backoff(monkeypatch):
+    hass = SimpleNamespace(data={})
+    session = MagicMock()
+    sleep = AsyncMock(side_effect=AssertionError("Config flow waited for the backoff"))
+    monkeypatch.setattr(api, "async_get_clientsession", lambda _: session)
+    monkeypatch.setattr(api.asyncio, "sleep", sleep)
+
+    async def validate():
+        await api._apply_rate_limit_backoff(hass, 300)
+        with pytest.raises(RateLimited, match="Service rate limit exceeded"):
+            await _validate_station(hass, "1234")
+
+    asyncio.run(validate())
+    sleep.assert_not_awaited()
+    session.get.assert_not_called()
 
 
 def test_validate_station_connection_error(monkeypatch):

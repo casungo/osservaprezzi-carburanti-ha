@@ -14,6 +14,8 @@ from typing import Any, cast
 from urllib.parse import quote
 
 import aiohttp
+from multidict import CIMultiDict, CIMultiDictProxy
+from yarl import URL
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -30,6 +32,7 @@ from .models import StationPayload
 
 _LOGGER = logging.getLogger(__name__)
 MAX_RETRY_AFTER_SECONDS = 300
+INTERACTIVE_MAX_WAIT_SECONDS = 10.0
 REQUIRED_FUEL_FIELDS = frozenset({"name", "price", "fuelId", "isSelf", "serviceAreaId"})
 
 
@@ -123,6 +126,8 @@ async def fetch_station_data(
     hass: HomeAssistant,
     station_id: str,
     timeout: int = 30,  # noqa: ASYNC109 - passed to the HTTP client
+    *,
+    max_wait: float | None = None,
 ) -> StationPayload:
     """Fetch station data from the API.
 
@@ -130,12 +135,13 @@ async def fetch_station_data(
         hass: Home Assistant instance
         station_id: The station ID to fetch
         timeout: Request timeout in seconds
+        max_wait: Maximum delay to accept while waiting for a request slot
 
     Returns:
         The station data as a dictionary
 
     Raises:
-        aiohttp.ClientResponseError: If the API returns an error status
+        aiohttp.ClientResponseError: If the API returns an error status or backoff exceeds max_wait
         aiohttp.ClientError: If there's a connection error
     """
     session = async_get_clientsession(hass)
@@ -144,7 +150,7 @@ async def fetch_station_data(
 
     _LOGGER.debug("Fetching station data from: %s", url)
 
-    await _wait_for_request_slot(hass, station_id)
+    await _wait_for_request_slot(hass, url, max_wait=max_wait)
     async with session.get(
         url,
         headers=DEFAULT_HEADERS,
@@ -231,7 +237,9 @@ async def _apply_rate_limit_backoff(hass: HomeAssistant, delay_seconds: float) -
         limit.next_allowed = max(limit.next_allowed, time.monotonic() + delay_seconds)
 
 
-async def _wait_for_request_slot(hass: HomeAssistant, station_id: str) -> None:
+async def _wait_for_request_slot(
+    hass: HomeAssistant, url: str, *, max_wait: float | None = None
+) -> None:
     """Reserve an outbound request slot without holding the lock during I/O."""
     limit = _request_limit(hass)
     while True:
@@ -241,10 +249,29 @@ async def _wait_for_request_slot(hass: HomeAssistant, station_id: str) -> None:
             if wait_time <= 0:
                 limit.next_allowed = now + API_REQUEST_INTERVAL_SECONDS
                 return
+        if max_wait is not None and wait_time > max_wait:
+            _LOGGER.debug(
+                "Skipping station API request to %s: %.2fs wait exceeds %.2fs limit",
+                url,
+                wait_time,
+                max_wait,
+            )
+            request_url = URL(url)
+            raise aiohttp.ClientResponseError(
+                request_info=aiohttp.RequestInfo(
+                    url=request_url,
+                    method="GET",
+                    headers=CIMultiDictProxy(CIMultiDict(DEFAULT_HEADERS)),
+                    real_url=request_url,
+                ),
+                history=(),
+                status=429,
+                message="Rate limit exceeded. Please try again later.",
+            )
         _LOGGER.debug(
-            "Waiting %.2fs before requesting station %s to avoid API bursts",
+            "Waiting %.2fs before requesting %s to avoid API bursts",
             wait_time,
-            station_id,
+            url,
         )
         # Recheck the deadline after sleeping in case a 429 extended it.
         await asyncio.sleep(wait_time)

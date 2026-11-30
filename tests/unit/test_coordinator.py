@@ -18,6 +18,7 @@ sys.path.insert(0, ".")
 
 from homeassistant.config_entries import ConfigSubentry
 
+from custom_components.osservaprezzi_carburanti import api
 from custom_components.osservaprezzi_carburanti import coordinator as coordinator_module
 from custom_components.osservaprezzi_carburanti.api import InvalidStationPayloadError
 from custom_components.osservaprezzi_carburanti.const import (
@@ -882,9 +883,44 @@ def test_manual_refresh_fast_fails_without_retry_backoff(monkeypatch) -> None:
     coordinator.async_request_refresh = fake_request_refresh
     asyncio.run(coordinator.async_request_manual_refresh())
 
-    assert fetch_mock.await_count == 1
+    fetch_mock.assert_awaited_once_with(
+        coordinator.hass, coordinator.station_id, max_wait=api.INTERACTIVE_MAX_WAIT_SECONDS
+    )
     sleep_mock.assert_not_awaited()
     assert coordinator._fast_fail_next_refresh is False
+
+
+def test_manual_and_scheduled_refresh_during_shared_backoff(monkeypatch) -> None:
+    coordinator = _make_coordinator()
+    coordinator._process_station_data = MagicMock(return_value={"ok": True})
+    session = MagicMock()
+    response = session.get.return_value.__aenter__.return_value
+    response.status = 200
+    response.json = AsyncMock(return_value={"id": "123", "name": "Station"})
+    monkeypatch.setattr(api, "async_get_clientsession", lambda _: session)
+    now = 100.0
+
+    async def advance_clock(delay):
+        nonlocal now
+        now += delay
+
+    sleep = AsyncMock(side_effect=advance_clock)
+    monkeypatch.setattr(api, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(api.asyncio, "sleep", sleep)
+    coordinator.async_request_refresh = coordinator._async_fetch_station_data
+
+    async def refresh():
+        await api._apply_rate_limit_backoff(coordinator.hass, 300)
+        with pytest.raises(coordinator_module.UpdateFailed, match="429"):
+            await coordinator.async_request_manual_refresh()
+        sleep.assert_not_awaited()
+        session.get.assert_not_called()
+
+        assert await coordinator._async_fetch_station_data() == {"ok": True}
+        sleep.assert_awaited_once_with(300)
+        session.get.assert_called_once()
+
+    asyncio.run(refresh())
 
 
 def test_invalid_price_history_entries(monkeypatch):

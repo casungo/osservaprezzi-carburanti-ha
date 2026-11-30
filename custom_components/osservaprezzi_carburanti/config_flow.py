@@ -36,7 +36,7 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.util import dt as dt_util
 
-from .api import fetch_station_data
+from .api import INTERACTIVE_MAX_WAIT_SECONDS, fetch_station_data
 from .const import (
     CONF_CRON_EXPRESSION,
     CONF_MARKET_SUMMARY_ENABLED,
@@ -151,7 +151,9 @@ async def _validate_station(hass: HomeAssistant, station_id: str) -> dict[str, A
         raise InvalidStation("Station ID is empty")
 
     try:
-        data = await fetch_station_data(hass, normalized_station_id)
+        data = await fetch_station_data(
+            hass, normalized_station_id, max_wait=INTERACTIVE_MAX_WAIT_SECONDS
+        )
         if not data.get("id") or not data.get("name"):
             raise InvalidStation("Invalid station data received")
         return {"name": data["name"]}

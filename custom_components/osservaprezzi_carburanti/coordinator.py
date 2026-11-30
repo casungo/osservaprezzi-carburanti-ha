@@ -14,7 +14,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import fetch_station_data, parse_retry_after_seconds
+from .api import INTERACTIVE_MAX_WAIT_SECONDS, fetch_station_data, parse_retry_after_seconds
 from .const import (
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
@@ -169,11 +169,17 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         last_err: Exception | None = None
         self.station_not_found = False
         self.last_refresh_from_cache = False
-        retry_delays = () if self._fast_fail_next_refresh else RETRY_DELAYS
+        fast_fail = self._fast_fail_next_refresh
+        retry_delays = () if fast_fail else RETRY_DELAYS
 
         for attempt in range(len(retry_delays) + 1):
             try:
-                data = await fetch_station_data(self.hass, station_id)
+                if fast_fail:
+                    data = await fetch_station_data(
+                        self.hass, station_id, max_wait=INTERACTIVE_MAX_WAIT_SECONDS
+                    )
+                else:
+                    data = await fetch_station_data(self.hass, station_id)
                 if not self.csv_manager.is_data_available(self.station_id):
                     _LOGGER.info("Initializing CSV station data")
                     if not await self.csv_manager.async_initialize(station_id=self.station_id):

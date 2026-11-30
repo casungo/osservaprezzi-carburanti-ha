@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, Mock
 from zoneinfo import ZoneInfo
@@ -12,7 +13,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.osservaprezzi_carburanti import config_flow
+from custom_components.osservaprezzi_carburanti import api, config_flow
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
 from custom_components.osservaprezzi_carburanti.csv_manager import RegistrySnapshot
 from tests.ha.test_hub import hub, station
@@ -52,6 +53,25 @@ async def test_manual_station_id_path(hass: HomeAssistant, monkeypatch) -> None:
     assert result["data"] == {}
     assert next(iter(result["result"].subentries.values())).data[CONF_STATION_ID] == "123"
     validate_station.assert_awaited_once_with(hass, "123")
+
+
+async def test_manual_station_id_reports_shared_backoff(hass, monkeypatch) -> None:
+    """Return a form error promptly while station requests are deferred."""
+    session = MagicMock()
+    monkeypatch.setattr(api, "async_get_clientsession", lambda _: session)
+    await api._apply_rate_limit_backoff(hass, 300)
+
+    flow = hass.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    flow_id = result["flow_id"]
+    await flow.async_configure(flow_id, {"next_step_id": "station_id"})
+    async with asyncio.timeout(1):
+        result = await flow.async_configure(flow_id, {CONF_STATION_ID: "123"})
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "station_id"
+    assert result["errors"] == {CONF_STATION_ID: "rate_limited"}
+    session.get.assert_not_called()
 
 
 @pytest.mark.parametrize(

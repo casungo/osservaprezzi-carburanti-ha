@@ -380,6 +380,16 @@ def test_http_429_delays_other_stations(monkeypatch, retry_after, backoff):
         assert exc_info.value.status == 429
         assert api._request_limit(hass).next_allowed == 10.0 + backoff
 
+        if backoff > api.INTERACTIVE_MAX_WAIT_SECONDS:
+            with pytest.raises(aiohttp.ClientResponseError) as skipped_request:
+                await fetch_station_data(hass, "456", max_wait=api.INTERACTIVE_MAX_WAIT_SECONDS)
+            assert skipped_request.value.status == 429
+            assert skipped_request.value.request_info.real_url.path.endswith("/456")
+            assert "Rate limit exceeded" in str(skipped_request.value)
+            sleep.assert_not_awaited()
+            assert len(session.get_calls) == 1
+            assert api._request_limit(hass).next_allowed == 10.0 + backoff
+
         session.response = _FakeResponse(200, {"id": "456", "name": "Other station"})
         assert (await fetch_station_data(hass, "456"))["id"] == "456"
         sleep.assert_awaited_once_with(backoff)
@@ -406,7 +416,7 @@ def test_waiting_station_rechecks_extended_deadline(monkeypatch):
 
         sleep = AsyncMock(side_effect=advance_clock)
         monkeypatch.setattr(api.asyncio, "sleep", sleep)
-        await api._wait_for_request_slot(hass, "456")
+        await api._wait_for_request_slot(hass, "https://example.test/456")
 
         assert [call.args for call in sleep.await_args_list] == [(2.0,), (13.0,)]
         assert limit.next_allowed == 27.0
@@ -414,7 +424,10 @@ def test_waiting_station_rechecks_extended_deadline(monkeypatch):
     asyncio.run(exercise())
 
 
-def test_wait_for_request_slot_sleeps_when_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("max_wait", [None, 2.5, 10.0])
+def test_wait_for_request_slot_sleeps_when_throttled(
+    monkeypatch: pytest.MonkeyPatch, max_wait: float | None
+) -> None:
     slept: list[float] = []
     monotonic_values = iter([10.0, 20.0])
 
@@ -431,7 +444,7 @@ def test_wait_for_request_slot_sleeps_when_throttled(monkeypatch: pytest.MonkeyP
     limit.next_allowed = 12.5
     monkeypatch.setattr(api, "API_REQUEST_INTERVAL_SECONDS", 4)
 
-    asyncio.run(api._wait_for_request_slot(hass, "123"))
+    asyncio.run(api._wait_for_request_slot(hass, "https://example.test/123", max_wait=max_wait))
 
     assert slept == [2.5]
     assert limit.next_allowed == 24.0

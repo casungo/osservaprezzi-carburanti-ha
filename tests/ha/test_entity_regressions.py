@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
-from unittest.mock import AsyncMock
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from freezegun import freeze_time
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
+from homeassistant.components.binary_sensor import DATA_COMPONENT as BINARY_SENSOR_COMPONENT
 from homeassistant.components.recorder.db_schema import StateAttributes
 from homeassistant.components.sensor import DATA_COMPONENT
 from homeassistant.const import EVENT_STATE_CHANGED
@@ -19,6 +21,7 @@ from homeassistant.helpers.icon import async_get_icons
 from homeassistant.helpers.translation import async_translate_state_attr
 from homeassistant.util import dt as dt_util
 
+from custom_components.osservaprezzi_carburanti import entity as entity_module
 from custom_components.osservaprezzi_carburanti.const import (
     CONF_STATION_ID,
     DOMAIN,
@@ -272,6 +275,84 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
     coordinator.async_set_updated_data({**coordinator.data, "opening_hours": []})
     assert hass.states.get(next_id).state == "unavailable"
 
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@freeze_time("2026-03-28 22:59:59+00:00", real_asyncio=True)
+async def test_open_closed_refreshes_schedule_at_local_midnight(hass, monkeypatch) -> None:
+    """Publish Sunday's closure while the station stays off across midnight."""
+    await hass.config.async_set_time_zone("Europe/Rome")
+    timezone = dt_util.get_default_time_zone()
+    midnight = datetime(2026, 3, 29, tzinfo=timezone)
+    payload = _station_payload()
+    payload["orariapertura"] = [
+        {
+            "giornoSettimanaId": day,
+            "flagOrarioContinuato": True,
+            "oraAperturaOrarioContinuato": "07:00",
+            "oraChiusuraOrarioContinuato": "19:00",
+        }
+        for day in (1, 6)
+    ] + [{"giornoSettimanaId": 7, "flagChiusura": True}]
+    fetch = AsyncMock(return_value=payload)
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data", fetch
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(
+        CSVStationManager,
+        "get_station_by_id",
+        lambda self, station_id: {"id": station_id, "latitude": 41.8759, "longitude": 12.4633},
+    )
+    track_point = Mock(wraps=entity_module.async_track_point_in_utc_time)
+    monkeypatch.setattr(entity_module, "async_track_point_in_utc_time", track_point)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Station",
+        unique_id=STATION_ID,
+        data={CONF_STATION_ID: STATION_ID},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    open_id = er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{STATION_ID}_open_closed"
+    )
+    assert open_id is not None
+    open_entity = hass.data[BINARY_SENSOR_COMPONENT].get_entity(open_id)
+    state = hass.states.get(open_id)
+    assert state.state == "off"
+    assert state.attributes["today_schedule"] == "07:00-19:00"
+    assert state.attributes["today_schedule_status"] == "scheduled"
+    assert [
+        call.args[2]
+        for call in track_point.call_args_list
+        if call.args[1] == open_entity._handle_time_tick
+    ] == [dt_util.as_utc(midnight)]
+    track_point.reset_mock()
+    fetch_count = fetch.await_count
+
+    with freeze_time(midnight, real_asyncio=True):
+        # The loop's monotonic clock did not advance when the wall clock moved.
+        async_fire_time_changed(hass, midnight + timedelta(seconds=1))
+        await hass.async_block_till_done()
+
+    state = hass.states.get(open_id)
+    assert state.state == "off"
+    assert state.attributes["today_schedule"] is None
+    assert state.attributes["today_schedule_status"] == "closed"
+    assert fetch.await_count == fetch_count
+    assert [
+        call.args[2]
+        for call in track_point.call_args_list
+        if call.args[1] == open_entity._handle_time_tick
+    ] == [dt_util.as_utc(midnight + timedelta(days=1))]
+
+    coordinator = open_entity.coordinator
+    coordinator.async_set_updated_data({**coordinator.data, "opening_hours": []})
+    assert hass.states.get(open_id).state == "unavailable"
+    assert open_entity._time_listener is None
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

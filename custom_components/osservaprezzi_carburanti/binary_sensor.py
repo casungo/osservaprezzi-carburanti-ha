@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorEntityDescription
@@ -114,6 +114,18 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
             self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
         )
         return is_station_open(opening_hours, now or dt_util.now())
+
+    @callback
+    def _next_transition_time(self, now: datetime | None = None) -> datetime | None:
+        """Refresh today's schedule at local midnight or the next state change."""
+        if not has_valid_opening_hours(self.coordinator.data):
+            return None
+        current = now or dt_util.now()
+        next_midnight = datetime.combine(
+            current.date() + timedelta(days=1), time.min, current.tzinfo
+        )
+        change_time = super()._next_transition_time(current)
+        return min(change_time, next_midnight) if change_time is not None else next_midnight
 
     @callback
     def _handle_coordinator_update(self) -> None:

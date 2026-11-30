@@ -7,6 +7,8 @@ from datetime import datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from homeassistant.const import MATCH_ALL, EntityCategory
 
 from custom_components.osservaprezzi_carburanti import binary_sensor as binary_sensor_module
@@ -370,3 +372,80 @@ def test_open_closed_extra_state_attributes(monkeypatch):
             "today_schedule": None,
             "today_schedule_status": "unavailable",
         }
+
+
+@pytest.mark.parametrize("closed_on_sunday", [False, True])
+def test_open_closed_refreshes_schedule_at_midnight(monkeypatch, closed_on_sunday):
+    from custom_components.osservaprezzi_carburanti import entity as entity_module
+
+    rome = ZoneInfo("Europe/Rome")
+    utc = ZoneInfo("UTC")
+    now = datetime(2026, 3, 28, 19, 0, tzinfo=rome)
+    midnight = datetime(2026, 3, 29, tzinfo=rome)
+    saturday = {
+        "giornoSettimanaId": 6,
+        "flagOrarioContinuato": True,
+        "oraAperturaOrarioContinuato": "07:00",
+        "oraChiusuraOrarioContinuato": "19:00",
+    }
+    sunday = (
+        {"giornoSettimanaId": 7, "flagChiusura": True}
+        if closed_on_sunday
+        else {**saturday, "giornoSettimanaId": 7, "oraAperturaOrarioContinuato": "08:00"}
+    )
+    coordinator = SimpleNamespace(data={"opening_hours": [saturday, sunday]}, hass="hass")
+    entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
+    timers = []
+    writes = []
+    monkeypatch.setattr(binary_sensor_module.dt_util, "now", lambda: now)
+    monkeypatch.setattr(entity_module.dt_util, "as_local", lambda value: value.astimezone(rome))
+    monkeypatch.setattr(entity_module.dt_util, "as_utc", lambda value: value.astimezone(utc))
+    sensor = StationOpenClosedBinarySensor(coordinator, entry)
+
+    def track_point(hass, callback, point):
+        timers.append((callback, point))
+        return lambda: None
+
+    monkeypatch.setattr(entity_module, "async_track_point_in_utc_time", track_point)
+    sensor.async_write_ha_state = lambda: writes.append(sensor.extra_state_attributes)
+
+    assert sensor.extra_state_attributes["today_schedule"] == "07:00-19:00"
+    assert sensor._next_transition_time() == midnight
+    sensor._schedule_transition()
+    assert timers == [(sensor._handle_time_tick, midnight.astimezone(utc))]
+
+    now = midnight
+    callback, point = timers[0]
+    callback(point)
+
+    assert sensor.is_on is False
+    assert len(writes) == 1
+    assert writes[0]["today_schedule"] == (None if closed_on_sunday else "08:00-19:00")
+    assert writes[0]["today_schedule_status"] == ("closed" if closed_on_sunday else "scheduled")
+    assert len(timers) == 2
+    next_tick = (
+        datetime(2026, 3, 30, tzinfo=rome)
+        if closed_on_sunday
+        else datetime(2026, 3, 29, 8, 0, tzinfo=rome)
+    )
+    assert timers[1] == (sensor._handle_time_tick, next_tick.astimezone(utc))
+
+
+def test_open_closed_midnight_timer_requires_valid_schedule(monkeypatch):
+    now = datetime(2026, 6, 1, 12, 0)
+    coordinator = SimpleNamespace(
+        data={
+            "opening_hours": [{"giornoSettimanaId": day, "flagH24": True} for day in range(1, 8)]
+        },
+        hass="hass",
+    )
+    entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
+    sensor = StationOpenClosedBinarySensor(coordinator, entry)
+
+    assert sensor._next_transition_time(now) == datetime(2026, 6, 2)
+    monkeypatch.setattr(binary_sensor_module.dt_util, "now", lambda: now)
+    for data in ({}, {"opening_hours": [{"giornoSettimanaId": 1, "flagChiusura": True}]}):
+        coordinator.data = data
+        assert sensor._next_transition_time(now) is None
+        sensor._schedule_transition()
+        assert sensor._time_listener is None

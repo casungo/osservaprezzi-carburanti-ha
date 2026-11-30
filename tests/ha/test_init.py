@@ -619,9 +619,7 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
             "location": {"radius": False}
         }
     for action in (SERVICE_COMPARE_STATIONS, SERVICE_REFRESH_PRICES):
-        assert descriptions[action]["target"] == {
-            kind: [{"integration": DOMAIN}] for kind in ("device", "entity")
-        }
+        assert descriptions[action]["target"] == {"entity": [{"integration": DOMAIN}]}
 
     price_entry = registry.async_get(price_entity_id)
     assert price_entry is not None

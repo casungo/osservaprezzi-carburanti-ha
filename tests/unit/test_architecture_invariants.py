@@ -78,6 +78,23 @@ def test_manifest_invariants() -> None:
         )
 
 
+def test_bundled_brand_images() -> None:
+    """Require the local integration brand images to be PNGs."""
+    for filename in (
+        "icon.png",
+        "icon@2x.png",
+        "logo.png",
+        "logo@2x.png",
+        "dark_logo.png",
+        "dark_logo@2x.png",
+    ):
+        path = COMPONENT_ROOT / "brand" / filename
+        assert path.is_file(), f"Missing brand image {filename}"
+        assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), (
+            f"Invalid PNG signature in brand image {filename}"
+        )
+
+
 def test_component_modules_use_standard_logger_and_public_docstrings() -> None:
     """Enforce _LOGGER = logging.getLogger(__name__) and docstrings on public symbols."""
     for path, tree in _component_trees():

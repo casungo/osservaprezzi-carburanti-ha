@@ -80,6 +80,13 @@ def test_search_registry_schema_rejects_radius(radius: float) -> None:
         _SEARCH_REGISTRY_SCHEMA({"radius_km": radius})
 
 
+def test_search_registry_schema_preserves_omitted_radius() -> None:
+    location = {"latitude": 41.9, "longitude": 12.5, "radius": 500}
+    validated = _SEARCH_REGISTRY_SCHEMA({"location": location})
+    assert "radius_km" not in validated
+    assert validated["location"] == location
+
+
 def test_blueprints_are_consistent() -> None:
     paths = sorted(path for path in BLUEPRINT_DIR.rglob("*") if path.suffix in {".yaml", ".yml"})
     assert paths, "No automation blueprints found"
@@ -169,7 +176,10 @@ async def test_notification_messages_render_price_units(hass, unit, expected) ->
                     ]
                 },
             },
-            (f"Station (Self): 1.6 {expected}", "Other station — Blue Diesel (Served): 1.7 €/L"),
+            (
+                f"Station (Self): 1.600 {expected}",
+                "Other station — Blue Diesel (Served): 1.700 €/L",
+            ),
         ),
         (
             "fuel_price_drop_alert.yaml",
@@ -187,7 +197,7 @@ async def test_notification_messages_render_price_units(hass, unit, expected) ->
                     }
                 }
             },
-            ("Station: Metano (Served)", f"1.8 → 1.6 {expected}", f"(-0.2 {expected})"),
+            ("Station: Metano (Served)", f"1.800 → 1.600 {expected}", f"(-0.200 {expected})"),
         ),
     )
     for filename, variables, expected_fragments in cases:
@@ -278,8 +288,8 @@ async def test_digest_passes_optional_zone_and_renders_totals(hass, zone) -> Non
     )
     distance = " · 2.5 km" if zone else ""
     assert rendered == (
-        f"1. First station (Served): 1.6 €/L{distance} (estimated total €20.00, savings €4.00)\n"
-        "2. Second station (Served): 1.6 €/L (estimated total €20.00, savings €4.00)"
+        f"1. First station (Served): 1.600 €/L{distance} (estimated total €20.00, savings €4.00)\n"
+        "2. Second station (Served): 1.600 €/L (estimated total €20.00, savings €4.00)"
     )
 
 

@@ -120,6 +120,13 @@ def manifest_version(repo: Path, commit: str) -> str:
     return version
 
 
+def verify_changelog_entry(repo: Path, commit: str, version: str) -> None:
+    """Require a version heading in the target commit's changelog."""
+    changelog = _git(repo, "show", f"{commit}:CHANGELOG.md")
+    if not re.search(rf"^## \[{re.escape(version)}\](?=[ \t]|$)", changelog, re.MULTILINE):
+        raise ReleaseGuardError(f"CHANGELOG.md in {commit} is missing the heading ## [{version}]")
+
+
 def ensure_tag_available(repo: Path, tag: str, remote: str) -> None:
     """Reject a tag that already exists locally or on the release remote."""
     local = subprocess.run(
@@ -189,6 +196,7 @@ def validate_release(
     remote: str,
     *,
     allow_existing_tag: bool = False,
+    require_changelog: bool = False,
 ) -> None:
     """Run every release guard."""
     validate_version(version, channel)
@@ -201,6 +209,8 @@ def validate_release(
         raise ReleaseGuardError(
             f"manifest version in {commit} is {target_version!r}, expected {version!r}"
         )
+    if require_changelog:
+        verify_changelog_entry(repo, commit, version)
     if allow_existing_tag:
         ensure_tag_points_to_commit(repo, tag, remote, commit)
     else:
@@ -222,6 +232,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="allow an already-pushed tag if it points to --commit (for CI tag workflows)",
     )
+    parser.add_argument(
+        "--require-changelog",
+        action="store_true",
+        help="require a version heading in CHANGELOG.md at --commit",
+    )
     return parser
 
 
@@ -238,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
             args.branch,
             args.remote,
             allow_existing_tag=args.allow_existing_tag,
+            require_changelog=args.require_changelog,
         )
     except ReleaseGuardError as exc:
         print(f"release guard failed: {exc}", file=sys.stderr)

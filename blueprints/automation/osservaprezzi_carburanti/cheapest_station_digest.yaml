@@ -109,7 +109,7 @@ actions:
   - variables:
       message: |-
         {% for station in response.ranking[:top_n | int(5)] -%}
-        {{ loop.index }}. {{ station.station_name }}{% if station.fuel_name | default('') %} — {{ station.fuel_name }}{% endif %} ({{ station.service_mode | title }}): {{ station.price }} {{ station.unit | default('€/L') }}
+        {{ loop.index }}. {{ station.station_name }}{% if station.fuel_name | default('') %} — {{ station.fuel_name }}{% endif %} ({{ station.service_mode | title }}): {{ '%.3f' | format(station.price | float) }} {{ station.unit | default('€/L') }}
         {%- if station.distance_km is defined %} · {{ station.distance_km }} km{% endif %}
         {%- if quantity | float(0) > 0 %} (estimated total €{{ '%.2f' | format(station.estimated_total_eur) }}, savings €{{ '%.2f' | format(station.savings_eur) }})
         {%- endif %}

@@ -72,8 +72,8 @@ actions:
   - variables:
       message: >-
         {{ trigger.event.data.station_name }}: {{ trigger.event.data.fuel_name | default(trigger.event.data.fuel) }} ({{ trigger.event.data.service_mode | default('served') | title }})
-        {{ trigger.event.data.old_price }} → {{ trigger.event.data.new_price }} {{ trigger.event.data.unit | default('€/L') }}
-        ({{ trigger.event.data.delta }} {{ trigger.event.data.unit | default('€/L') }}).
+        {{ '%.3f' | format(trigger.event.data.old_price | float) }} → {{ '%.3f' | format(trigger.event.data.new_price | float) }} {{ trigger.event.data.unit | default('€/L') }}
+        ({{ '%.3f' | format(trigger.event.data.delta | float) }} {{ trigger.event.data.unit | default('€/L') }}).
   - choose: []
     default: !input notify_action
 mode: queued

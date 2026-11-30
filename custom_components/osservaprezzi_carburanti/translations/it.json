@@ -847,7 +847,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Impostazioni dell’hub",
+        "title": "Impostazioni dell'hub",
         "description": "Le impostazioni predefinite si applicano alle stazioni che non hanno valori propri. Prossimo aggiornamento previsto con la pianificazione attiva: {next_run}.",
         "data": {
           "refresh_schedule": "Pianificazione degli aggiornamenti",

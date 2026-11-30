@@ -336,6 +336,7 @@ class TestEntitySetupRegression:
         assert entity.extra_state_attributes["fuel_type_name"] == "GPL E5"
 
     def test_info_and_location_sensor_properties(self):
+        assert all(not d.entity_registry_enabled_default for d in INFO_SENSOR_DESCRIPTORS)
         coordinator = SimpleNamespace(data=_sample_station_data(), hass=SimpleNamespace())
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
         info = StationInfoSensor(
@@ -1211,8 +1212,6 @@ def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch
     sensor.async_write_ha_state = lambda: writes.append(
         sensor.extra_state_attributes["price_is_stale"]
     )
-
-    assert StationInfoSensor._attr_entity_registry_enabled_default is False
 
     # Add arms a one-shot timer for the first stale minute.
     asyncio.run(sensor.async_added_to_hass())

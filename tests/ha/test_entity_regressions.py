@@ -13,7 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from homeassistant.components.binary_sensor import DATA_COMPONENT as BINARY_SENSOR_COMPONENT
 from homeassistant.components.recorder.db_schema import StateAttributes
 from homeassistant.components.sensor import DATA_COMPONENT
-from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.const import EVENT_STATE_CHANGED, EntityCategory
 from homeassistant.core import Event, is_callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -111,6 +111,13 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
         entity_id = entity_registry.async_get_entity_id(platform, DOMAIN, unique_id)
         assert entity_id is not None
         assert entity_registry.async_get(entity_id).translation_key == translation_key
+
+    company_id = entity_registry.async_get_entity_id("sensor", DOMAIN, f"{STATION_ID}_company")
+    assert company_id is not None
+    company = entity_registry.async_get(company_id)
+    assert company is not None
+    assert company.entity_category == EntityCategory.DIAGNOSTIC
+    assert company.disabled_by == er.RegistryEntryDisabler.INTEGRATION
 
     for fuel_suffix, translation_key, expected_name, expected_id in (
         ("self", "fuel_price_petrol_self", "Self", existing_self_price.entity_id),

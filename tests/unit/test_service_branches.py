@@ -93,10 +93,6 @@ def test_refresh_prices_with_blank_station_ids_raises_error() -> None:
 
 
 def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
-    from unittest.mock import AsyncMock
-
-    import pytest
-
     registry = _ServiceRegistry()
     snapshot = SimpleNamespace(
         stations=({"id": "123", "latitude": 41.901, "longitude": 12.5},),
@@ -105,6 +101,8 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
     )
     manager = SimpleNamespace(async_ensure_registry=AsyncMock(return_value=snapshot))
     monkeypatch.setattr(services_module, "get_shared_csv_manager", lambda hass: manager)
+    nearby = Mock(wraps=services_module.find_nearby_stations)
+    monkeypatch.setattr(services_module, "find_nearby_stations", nearby)
     hass = SimpleNamespace(
         data={},
         services=registry,
@@ -122,14 +120,25 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
     handler = registry.handlers[(DOMAIN, services_module.SERVICE_SEARCH_REGISTRY)]
     location = {"latitude": 41.9, "longitude": 12.5, "radius": "unused"}
     assert services_module._validate_location(location) == location
-    for data in (
-        {"location": location},
-        {"zone": "zone.home", "location": {"latitude": 0, "longitude": 0}},
+    for data, expected_radius in (
+        ({"zone": "zone.home"}, 5.0),
+        ({"zone": "zone.home", "location": {"latitude": 0, "longitude": 0, "radius": 500}}, 0.5),
+        ({"location": {"latitude": 41.9, "longitude": 12.5}}, 5.0),
+        ({"location": {**location, "radius": 200_000}}, 200.0),
+        ({"location": {**location, "radius": 500.5}}, 0.5005),
+        *(
+            ({"location": {**location, "radius": radius}}, 5.0)
+            for radius in (True, "500", 0, -1, float("nan"), float("inf"), 200_001, 5e-324)
+        ),
     ):
         result = asyncio.run(handler(SimpleNamespace(data=data)))
         assert result["results"][0]["distance_km"] == 0.11
-    result = asyncio.run(handler(SimpleNamespace(data={"location": location, "radius_km": 0.1})))
+        assert nearby.call_args.kwargs["radius_km"] == expected_radius
+    result = asyncio.run(
+        handler(SimpleNamespace(data={"location": {**location, "radius": 500}, "radius_km": 0.1}))
+    )
     assert result["results"] == []
+    assert nearby.call_args.kwargs["radius_km"] == 0.1
     for data in (
         {"zone": "zone.missing"},
         {"location": {"latitude": 41.9}},

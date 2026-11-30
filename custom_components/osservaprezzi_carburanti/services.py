@@ -98,7 +98,7 @@ _REFRESH_PRICES_SCHEMA = vol.Schema(
 )
 _SEARCH_REGISTRY_SCHEMA = vol.Schema(
     {
-        vol.Optional("radius_km", default=5.0): vol.All(
+        vol.Optional("radius_km"): vol.All(
             vol.Coerce(float), vol.Range(min=0, max=200, min_included=False)
         ),
         vol.Optional("zone"): cv.entity_id,
@@ -456,12 +456,21 @@ def async_register_services(hass: HomeAssistant) -> None:
         municipality = str(call.data.get("municipality", ""))
         province = str(call.data.get("province", ""))
         if origin is not None:
+            radius_km = call.data.get("radius_km", 5.0)
+            if "radius_km" not in call.data and "location" in call.data:
+                radius = call.data["location"].get("radius")
+                if (
+                    isinstance(radius, (int, float))
+                    and not isinstance(radius, bool)
+                    and 0 < radius <= 200_000
+                ):
+                    radius_km = radius / 1000 or 5.0
             search = partial(
                 find_nearby_stations,
                 snapshot.stations,
                 latitude=origin[0],
                 longitude=origin[1],
-                radius_km=call.data.get("radius_km", 5.0),
+                radius_km=radius_km,
                 municipality=municipality,
                 province=province,
                 text_filter=str(call.data.get("query", "")),

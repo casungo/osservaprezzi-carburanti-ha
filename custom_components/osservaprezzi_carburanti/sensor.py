@@ -79,21 +79,25 @@ INFO_SENSOR_DESCRIPTORS: tuple[SensorEntityDescription, ...] = (
         key="company",
         translation_key="station_company",
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
     ),
     SensorEntityDescription(
         key="phoneNumber",
         translation_key="station_phone",
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
     ),
     SensorEntityDescription(
         key="email",
         translation_key="station_email",
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
     ),
     SensorEntityDescription(
         key="website",
         translation_key="station_website",
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
     ),
 )
 
@@ -629,9 +633,6 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
 class StationInfoSensor(OsservaprezziBaseEntity, SensorEntity):
     """Representation of a sensor for station information."""
 
-    _attr_entity_registry_enabled_default = False
-
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
 
     def __init__(

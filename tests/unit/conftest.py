@@ -27,6 +27,7 @@ class _MockSensorEntityDescription:
     translation_key: str
     entity_category: str
     icon: str | None = None
+    entity_registry_enabled_default: bool = True
 
 
 class _MockSensorEntity(_MockEntity):

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import release_guard
 from scripts.release_guard import (
     ReleaseGuardError,
     ensure_clean_worktree,
@@ -14,6 +15,7 @@ from scripts.release_guard import (
     validate_release,
     validate_tag,
     validate_version,
+    verify_changelog_entry,
     verify_remote_branch,
     verify_target_commit,
 )
@@ -70,10 +72,16 @@ def test_verify_target_commit_requires_full_existing_sha(tmp_path: Path) -> None
         verify_target_commit(tmp_path, commit[:8])
 
 
-def test_validate_release_reads_manifest_at_target_and_rejects_existing_tag(tmp_path: Path) -> None:
+def test_validate_release_reads_manifest_at_target_and_rejects_existing_tag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     manifest = tmp_path / "custom_components/osservaprezzi_carburanti"
     manifest.mkdir(parents=True)
     (manifest / "manifest.json").write_text(json.dumps({"version": "2.5.2"}), encoding="utf-8")
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(
+        "## [2.5.3] - 2025-01-01\n\n## [2.5.2-beta.1]\n\n### [2.5.2]\n", encoding="utf-8"
+    )
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(
         ["git", "-C", str(tmp_path), "config", "user.email", "test@example.com"], check=True
@@ -108,6 +116,29 @@ def test_validate_release_reads_manifest_at_target_and_rejects_existing_tag(tmp_
         ensure_clean_worktree(tmp_path)
     (tmp_path / "untracked").unlink()
     validate_release(tmp_path, "2.5.2", "v2.5.2", commit, "stable", "master", "origin")
+
+    monkeypatch.setattr(release_guard, "__file__", str(tmp_path / "scripts/release_guard.py"))
+    args = [
+        "--version",
+        "2.5.2",
+        "--tag",
+        "v2.5.2",
+        "--commit",
+        commit,
+        "--channel",
+        "stable",
+        "--branch",
+        "master",
+    ]
+    assert release_guard.main(args) == 0
+    assert release_guard.main([*args, "--require-changelog"]) == 2
+    verify_changelog_entry(tmp_path, commit, "2.5.3")
+    verify_changelog_entry(tmp_path, commit, "2.5.2-beta.1")
+    changelog.write_text("## [2.5.2]\n", encoding="utf-8")
+    with pytest.raises(ReleaseGuardError, match=r"missing the heading ## \[2\.5\.2\]"):
+        verify_changelog_entry(tmp_path, commit, "2.5.2")
+    subprocess.run(["git", "-C", str(tmp_path), "restore", "CHANGELOG.md"], check=True)
+
     subprocess.run(["git", "-C", str(tmp_path), "tag", "-a", "v2.5.2", "-m", "v2.5.2"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "push", "-q", "origin", "v2.5.2"], check=True)
     validate_release(

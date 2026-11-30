@@ -223,6 +223,7 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
     device_registry = dr.async_get(hass)
     device = device_registry.async_get_device_by_identifier((DOMAIN, STATION_ID), entry.entry_id)
     assert device is not None
+    assert device.serial_number == STATION_ID
     assert device.configuration_url == (
         f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{STATION_ID}"
     )

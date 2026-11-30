@@ -65,6 +65,7 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
         station_name = station_display_name(station_info, self._station_id)
         device_info = DeviceInfo(
             identifiers={(DOMAIN, self._station_id)},
+            serial_number=self._station_id,
             entry_type=DeviceEntryType.SERVICE,
             name=station_name,
             manufacturer=station_info.get("brand"),

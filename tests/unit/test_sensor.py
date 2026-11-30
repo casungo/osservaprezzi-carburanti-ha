@@ -261,6 +261,7 @@ class TestEntitySetupRegression:
         assert entity.extra_state_attributes["station_address"] == "Via Roma 1"
         assert "price_age_minutes" not in entity.extra_state_attributes
         assert entity.device_info["identifiers"] == {(DOMAIN, "12345")}
+        assert entity.device_info["serial_number"] == "12345"
         assert entity.device_info["name"] == "Alpha Fuel"
         assert entity.device_info["configuration_url"] == (
             "https://carburanti.mise.gov.it/ospzSearch/dettaglio/12345"

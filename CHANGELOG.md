@@ -12,30 +12,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Metano, GNL, CNG and LNG prices use `€/kg` across sensors, action responses and price-change events. Update templates and thresholds that assume `€/L`.
 - Remove the remaining legacy station name sensor and the `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name` and `service_icon` attributes. Use station metadata, `last_update` or `price_is_stale`, and the schedule sensor's timestamp state as applicable.
 - Comparison rankings use `subentry_id` in place of `entry_id`. The Osservaprezzi station ID remains available as `station_id`.
+- In `compare_stations`, replace `liters` with `quantity` (liters or kilograms depending on the fuel) and use `served` in place of `servito` for `service_mode`. The total `savings_eur` now uses the highest price in the ranking with the same price unit (`€/L` or `€/kg`) as its reference.
+- In `compare_stations` and `search_registry`, replace the top-level `latitude` and `longitude` fields with `location` or `zone`.
+- Update automations based on `cheapest_station_digest.yaml` to use the `quantity` input in place of `liters`.
 
 ### Added
 
 - Register a native Hub device with registry freshness and monitored-station diagnostics, plus **Refresh all prices** and **Update station registry** buttons.
 - Add Hub defaults for refresh schedules, staleness and tracked fuels and service modes. Make Market Summary configurable by fuel, service mode and staleness, with an on/off option.
-- Add station schedule presets and a next-run preview to **Configure station**.
+- Offer the same refresh schedule presets, custom five-field cron and next-run preview (`next_run`) in Hub options and **Configure station**. Hub fuel selectors include fuels reported by configured stations.
+- Support special and custom fuels such as HVO and GNL in Market Summary. Use translation placeholders for their sensor names and preserve the four standard fuels' unique IDs.
 - Add per-device diagnostic downloads for the Hub and each station.
 - Accept a `location` map selection in comparison and registry search actions. Search for replacement stations directly from the station-not-found repair.
+- Select the location and search radius up to 200 km directly on the interactive map during coordinate discovery.
 - Add a per-station **Price change** event entity and the **Market Summary alert** automation blueprint.
 
 ### Changed
 
 - Use typed station subentries throughout setup, platforms and actions. Share local discovery across setup, reconfiguration and Repairs, and reuse opening-hours logic across entities and actions.
 - Use Home Assistant targets in comparison and refresh actions, and include the canonical `service_mode` in comparison results.
-- Include `subentry_id` and `service_mode` in price-change events and respect the station's effective fuel and service-mode filters.
+- Include `subentry_id`, `service_mode` and `fuel_name` in price-change bus events and respect the station's effective fuel and service-mode filters. The **Price change** event entity exposes a public subset of station, fuel, service mode and price attributes, with icons for `price_up` and `price_down`.
 - Localize fuel price entity names and today's schedule status. Use entity descriptions for platform metadata and remove obsolete translation keys.
-- Modernize the price-drop and ranking-digest blueprints. Filter price drops by station and customize the digest result count and sorting, including distance from a zone.
+- Filter price drops by station and fuel name. In `cheapest_station_digest.yaml`, use `target_stations` to limit the ranking and `quantity` to estimate refuel costs and savings. Choose the result count and sort by price or distance from a zone. Blueprint notifications display fuel or sensor names where available.
 - Reduce Recorder writes from volatile attributes. Release the shared registry from RAM after five idle minutes and skip the initial fetch when a restored station cache is at most 15 minutes old.
-- Update both READMEs and the Home Assistant Quality Scale inventory.
+- Move Market Summary sensors from their virtual device to the Hub device while preserving registered entity IDs.
+- Use `via_device_id` to link station devices to the Hub on Home Assistant 2026.8 and later, avoiding the deprecated device-link field on those versions.
+- Complete the Home Assistant Quality Scale requirements through Platinum. Log when station updates become unavailable and recover, provide icon translations for five fuel categories, support device removal via `async_remove_config_entry_device` and enforce strict mypy checks.
 
 ### Fixed
 
 - Restore station subentry reconfiguration and apply Hub option inheritance consistently across entities, actions and diagnostics.
 - Clean up persisted station caches and station repair issues when their subentries or the Hub are removed.
+- Remove excluded fuel price and Market Summary sensors from the entity registry on reload.
+- Apply `municipality` and `province` filters in `search_registry` proximity searches using `location` or `zone`.
+- Share HTTP 429 backoff across all station coordinators and honor the server's `Retry-After` delay when present.
+- Resolve Hub device and entity targets to all stations under that Hub. Clear stale registry repair issues after a successful manual registry update or cache reset.
+- Restore station registry freshness metadata on Hub startup and discard pinned stations that disappear from the registry.
+- Update fuel price staleness at the configured deadline. Show the station name and ID in the station-not-found repair menu and removal confirmation.
+- Preserve cached station prices during the upgrade to subentries and normalize legacy service-mode options.
+- Preserve automatic migration of valid v1 station entries to v3, convert legacy update times to daily schedules and remove retired station entities during migration. Continue moving the legacy root registry cache into Home Assistant storage when needed.
 
 ## [3.0.0-beta.1] - 2026-11-28
 

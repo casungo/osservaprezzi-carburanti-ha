@@ -179,10 +179,8 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         super().__init__()
         self._search_inputs: dict[str, dict[str, Any]] = {}
         self._nearby_candidates: tuple[StationCandidate, ...] = ()
-        self._registry_is_stale = False
         self._registry_updated = "—"
         self._search_step_id = "home"
-        self._results_limited = False
         self._result_limit = DEFAULT_RESULT_LIMIT
         self._failed_station = ""
         self._failed_station_id = ""
@@ -380,13 +378,11 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                         province=str(user_input.get(CONF_PROVINCE) or ""),
                         text_filter=text_filter,
                         station_type=station_type,
-                        limit=limit + 1,
+                        limit=limit,
                     )
                 )
                 if candidates:
-                    self._store_search_results(
-                        candidates[:limit], snapshot, "area", len(candidates) > limit, limit
-                    )
+                    self._store_search_results(candidates, snapshot, "area", limit)
                     return await self._async_step_select_station()
                 errors["base"] = "no_stations_found"
             except RegistryUnavailableError:
@@ -428,20 +424,14 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                     latitude=latitude,
                     longitude=longitude,
                     radius_km=radius_km,
-                    limit=limit + 1,
+                    limit=limit,
                     text_filter=text_filter,
                     station_type=station_type,
                 )
             )
             if not candidates:
                 return None, "no_stations_found"
-            self._store_search_results(
-                candidates[:limit],
-                snapshot,
-                source_step,
-                len(candidates) > limit,
-                limit,
-            )
+            self._store_search_results(candidates, snapshot, source_step, limit)
             return await self._async_step_select_station(), None
         except RegistryUnavailableError:
             return None, "registry_unavailable"
@@ -519,15 +509,12 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         candidates: tuple[StationCandidate, ...],
         snapshot: RegistrySnapshot,
         source_step: str,
-        results_limited: bool = False,
         result_limit: int = DEFAULT_RESULT_LIMIT,
     ) -> None:
         """Keep public station candidates and registry status for selection."""
         self._nearby_candidates = tuple(candidates)
-        self._registry_is_stale = snapshot.is_stale
         self._registry_updated = _format_datetime(snapshot.updated_at)
         self._search_step_id = source_step
-        self._results_limited = results_limited
         self._result_limit = result_limit
 
     async def async_step_select_station(self, user_input: dict[str, Any] | None = None) -> ResultT:
@@ -878,14 +865,14 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                         translation_key="price_stale_hours",
                     )
                 ),
-                field(CONF_TRACKED_FUELS, []): SelectSelector(
+                vol.Optional(CONF_TRACKED_FUELS, default=tracked_fuels): SelectSelector(
                     SelectSelectorConfig(
                         options=_fuel_options(tracked_fuels, stations),
                         multiple=True,
                         custom_value=True,
                     )
                 ),
-                vol.Required(
+                vol.Optional(
                     CONF_TRACKED_SERVICE_MODES,
                     default=[
                         normalize_service_mode(mode)
@@ -901,7 +888,9 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                 field(
                     CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED
                 ): BooleanSelector(),
-                field(CONF_MARKET_SUMMARY_FUELS, []): SelectSelector(
+                vol.Optional(
+                    CONF_MARKET_SUMMARY_FUELS, default=current.get(CONF_MARKET_SUMMARY_FUELS, [])
+                ): SelectSelector(
                     SelectSelectorConfig(
                         options=_fuel_options(current.get(CONF_MARKET_SUMMARY_FUELS, []), stations),
                         multiple=True,
@@ -1123,15 +1112,22 @@ class StationSubentryFlow(
             CONF_TRACKED_FUELS: [],
             CONF_TRACKED_SERVICE_MODES: [],
         }
-        settings = {**self._station_settings, CONF_CRON_EXPRESSION: cron}
+        settings: dict[str, Any] = {**self._station_settings, CONF_CRON_EXPRESSION: cron}
         data = {key: value for key, value in subentry.data.items() if key not in defaults}
-        data.update(
-            {
-                key: value
-                for key, value in settings.items()
-                if value != entry.options.get(key, defaults[key])
-            }
-        )
+        for key, value in settings.items():
+            hub_value = entry.options.get(key, defaults[key])
+            if key == CONF_TRACKED_FUELS:
+                differs = {item.strip().casefold() for item in value if item.strip()} != {
+                    item.strip().casefold() for item in hub_value if item.strip()
+                }
+            elif key == CONF_TRACKED_SERVICE_MODES:
+                differs = {normalize_service_mode(item) for item in value} != {
+                    normalize_service_mode(item) for item in hub_value
+                }
+            else:
+                differs = value != hub_value
+            if differs:
+                data[key] = value
         return self.async_update_reload_and_abort(entry, subentry, data=data)
 
     def _fuel_options(self, tracked_fuels: list[str]) -> list[str]:

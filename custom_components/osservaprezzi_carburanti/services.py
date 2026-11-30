@@ -35,6 +35,7 @@ from .const import (
 from .coordinator import CarburantiDataUpdateCoordinator
 from .csv_manager import RegistryUnavailableError, get_shared_csv_manager
 from .data_helpers import (
+    as_coordinate,
     fuel_display_name,
     fuel_unit,
     parse_coordinate,
@@ -297,6 +298,13 @@ def async_register_services(hass: HomeAssistant) -> None:
         sort_by = str(call_data.get("sort_by", "price"))
         origin = _resolve_origin_coordinates(hass, call_data)
 
+        if sort_by == "distance" and origin is None:
+            raise ServiceValidationError(
+                "Sorting by distance requires a location or zone.",
+                translation_domain=DOMAIN,
+                translation_key="distance_sort_requires_origin",
+            )
+
         comparison: dict[str, Any] = {}
         ranking: list[dict[str, Any]] = []
         for subentry_id, coordinator in _targeted_coordinators(call):
@@ -348,11 +356,11 @@ def async_register_services(hass: HomeAssistant) -> None:
 
             distance_km: float | None = None
             if origin is not None:
-                st_lat = station_info.get("latitude")
-                st_lon = station_info.get("longitude")
-                if isinstance(st_lat, (int, float)) and isinstance(st_lon, (int, float)):
+                st_lat = as_coordinate(station_info.get("latitude"), -90, 90)
+                st_lon = as_coordinate(station_info.get("longitude"), -180, 180)
+                if st_lat is not None and st_lon is not None:
                     distance_km = round(
-                        _haversine_distance_km(origin[0], origin[1], float(st_lat), float(st_lon)),
+                        _haversine_distance_km(origin[0], origin[1], st_lat, st_lon),
                         2,
                     )
 
@@ -389,7 +397,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                     row["distance_km"] = distance_km
                 ranking.append(row)
 
-        if sort_by == "distance" and origin is not None:
+        if sort_by == "distance":
             ranking.sort(
                 key=lambda item: (
                     item.get("distance_km") is None,

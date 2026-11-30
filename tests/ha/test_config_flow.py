@@ -398,8 +398,8 @@ async def test_station_settings_inherit_hub_options(hass, monkeypatch) -> None:
     hub_options = {
         "cron_expression": "0 7 * * *",
         "price_stale_hours": 48,
-        "tracked_fuels": ["Benzina"],
-        "tracked_service_modes": ["self"],
+        "tracked_fuels": ["Benzina", "Gasolio"],
+        "tracked_service_modes": ["self", "served"],
     }
     hass.config_entries.async_update_entry(entry, options=hub_options)
     monkeypatch.setattr(hass.config_entries, "async_reload", AsyncMock(return_value=True))
@@ -424,6 +424,8 @@ async def test_station_settings_inherit_hub_options(hass, monkeypatch) -> None:
         async def save_stale_hours(form, hours):
             fields = defaults(form)
             fields["price_stale_hours"] = hours
+            for key in ("tracked_fuels", "tracked_service_modes"):
+                fields[key] = fields[key][::-1]
             cron_form = await flows.async_configure(form["flow_id"], fields)
             assert cron_form["step_id"] == "custom_cron"
             assert defaults(cron_form) == {"cron_expression": "0 7 * * *"}
@@ -436,8 +438,8 @@ async def test_station_settings_inherit_hub_options(hass, monkeypatch) -> None:
         assert defaults(form) == {
             "refresh_schedule": "custom",
             "price_stale_hours": "48",
-            "tracked_fuels": ["Benzina"],
-            "tracked_service_modes": ["self"],
+            "tracked_fuels": ["Benzina", "Gasolio"],
+            "tracked_service_modes": ["self", "served"],
         }
         assert form["description_placeholders"] == {"next_run": "2026-10-19 07:00 CEST"}
         await save_stale_hours(form, "72")

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+import voluptuous as vol
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.components.config import device_registry as device_registry_commands
@@ -679,7 +680,10 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     assert result["description_placeholders"]["next_run"] != "—"
-    selectors = {key.schema: selector for key, selector in result["data_schema"].schema.items()}
+    fields = result["data_schema"].schema
+    optional_fields = {key.schema for key in fields if isinstance(key, vol.Optional)}
+    assert {"tracked_fuels", "tracked_service_modes", "market_summary_fuels"} <= optional_fields
+    selectors = {key.schema: selector for key, selector in fields.items()}
     assert selectors["refresh_schedule"].config["options"] == [
         "daily",
         "twice_daily",

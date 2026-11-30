@@ -679,6 +679,9 @@
     }
   },
   "exceptions": {
+    "distance_sort_requires_origin": {
+      "message": "L'ordinamento per distanza richiede una posizione o una zona."
+    },
     "refresh_failed": {
       "message": "Non è stato possibile aggiornare i prezzi della stazione. Riprova più tardi."
     },

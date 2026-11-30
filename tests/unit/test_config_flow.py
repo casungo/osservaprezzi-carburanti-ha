@@ -34,6 +34,7 @@ from custom_components.osservaprezzi_carburanti.config_flow import (
 )
 from custom_components.osservaprezzi_carburanti.const import (
     CONF_CRON_EXPRESSION,
+    CONF_MARKET_SUMMARY_FUELS,
     CONF_PRICE_STALE_HOURS,
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
@@ -357,7 +358,6 @@ def test_config_flow_adds_multiple_selected_stations(
 ) -> None:
     flow = _make_config_flow(monkeypatch)
     flow._nearby_candidates = (_candidate("123"), _candidate("456"))
-    flow._registry_is_stale = False
     flow._registry_updated = "2026-08-28"
     validate_mock = AsyncMock(side_effect=[{"name": "First"}, {"name": "Second"}])
     monkeypatch.setattr(
@@ -398,7 +398,6 @@ def test_config_flow_skips_already_configured_batch_station(
 ) -> None:
     flow = _make_config_flow(monkeypatch)
     flow._nearby_candidates = (_candidate("123"), _candidate("456"))
-    flow._registry_is_stale = False
     flow._registry_updated = "2026-08-28"
     flow._async_current_entries.return_value = [MagicMock(data={CONF_STATION_ID: "456"})]
     monkeypatch.setattr(
@@ -552,7 +551,7 @@ def test_config_flow_home_accepts_custom_radius_and_result_limit(
     assert result["step_id"] == "select_station"
 
 
-def test_config_flow_fetches_one_extra_result_to_report_limit(
+def test_config_flow_limits_area_results(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     flow = _make_config_flow(monkeypatch)
@@ -570,9 +569,8 @@ def test_config_flow_fetches_one_extra_result_to_report_limit(
     result = asyncio.run(flow.async_step_area({CONF_MUNICIPALITY: "Roma", CONF_RESULT_LIMIT: 1}))
 
     assert result["step_id"] == "select_station"
-    assert flow._results_limited is True
     assert result["description_placeholders"]["result_limit"] == "1"
-    assert result["step_id"] == "select_station"
+    assert len(flow._nearby_candidates) == 1
 
 
 def test_config_flow_home_formats_missing_registry_timestamp(
@@ -619,7 +617,6 @@ def test_config_flow_rejects_selection_outside_results(
 ) -> None:
     flow = _make_config_flow(monkeypatch)
     flow._nearby_candidates = (_candidate(),)
-    flow._registry_is_stale = False
     flow._registry_updated = "2026-07-28"
 
     result = asyncio.run(flow.async_step_select_station({CONF_STATION_ID: "not-in-results"}))
@@ -641,7 +638,6 @@ def test_config_flow_select_without_results_returns_to_home(
 def test_config_flow_stale_selection_handler(monkeypatch: pytest.MonkeyPatch) -> None:
     flow = _make_config_flow(monkeypatch)
     flow._nearby_candidates = (_candidate(),)
-    flow._registry_is_stale = True
     flow._registry_updated = "2026-07-27"
 
     result = asyncio.run(flow.async_step_select_station())
@@ -663,7 +659,6 @@ def test_config_flow_nearby_selection_errors(
 ) -> None:
     flow = _make_config_flow(monkeypatch)
     flow._nearby_candidates = (_candidate(),)
-    flow._registry_is_stale = False
     flow._registry_updated = "2026-07-28"
     monkeypatch.setattr(
         flow,
@@ -1104,12 +1099,11 @@ def test_selection_reports_when_result_limit_caps_candidates(monkeypatch) -> Non
     flow = _make_config_flow(monkeypatch)
     flow._nearby_candidates = (_candidate("123"),)
     flow._result_limit = 1
-    flow._results_limited = True
 
     result = asyncio.run(flow.async_step_select_station())
 
     assert result["description_placeholders"]["result_limit"] == "1"
-    assert result["step_id"] == "select_station"
+    assert len(flow._nearby_candidates) == 1
 
 
 def test_station_type_selector_uses_cache_suggestions_without_loading_registry(
@@ -1180,12 +1174,9 @@ def test_station_steps_report_rate_limits(monkeypatch, step):
     }
 
 
-@pytest.mark.parametrize("stale", [False, True])
-def test_limited_selection_submits_through_same_handler(monkeypatch, stale):
+def test_selection_accepts_list_input(monkeypatch):
     flow = _make_config_flow(monkeypatch)
     flow._nearby_candidates = (_candidate(),)
-    flow._results_limited = True
-    flow._registry_is_stale = stale
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.config_flow._validate_station",
         AsyncMock(return_value={"name": "Station"}),
@@ -1334,8 +1325,8 @@ def test_station_settings_store_only_hub_overrides(monkeypatch, stale_hours):
     entry.options = {
         CONF_CRON_EXPRESSION: "0 6 * * *",
         CONF_PRICE_STALE_HOURS: 48,
-        CONF_TRACKED_FUELS: ["Benzina"],
-        CONF_TRACKED_SERVICE_MODES: ["self"],
+        CONF_TRACKED_FUELS: ["Benzina", "Gasolio"],
+        CONF_TRACKED_SERVICE_MODES: ["self", "served"],
     }
     required = MagicMock()
     optional = MagicMock()
@@ -1353,8 +1344,8 @@ def test_station_settings_store_only_hub_overrides(monkeypatch, stale_hours):
     next_run.reset_mock()
     required.assert_any_call(CONF_REFRESH_SCHEDULE, default="custom")
     required.assert_any_call(CONF_PRICE_STALE_HOURS, default="48")
-    optional.assert_any_call(CONF_TRACKED_FUELS, default=["Benzina"])
-    optional.assert_any_call(CONF_TRACKED_SERVICE_MODES, default=["self"])
+    optional.assert_any_call(CONF_TRACKED_FUELS, default=["Benzina", "Gasolio"])
+    optional.assert_any_call(CONF_TRACKED_SERVICE_MODES, default=["self", "served"])
 
     station.data.update({CONF_PRICE_STALE_HOURS: 24, "metadata": "preserved"})
     form = asyncio.run(
@@ -1362,8 +1353,8 @@ def test_station_settings_store_only_hub_overrides(monkeypatch, stale_hours):
             {
                 CONF_REFRESH_SCHEDULE: "custom",
                 CONF_PRICE_STALE_HOURS: str(stale_hours),
-                CONF_TRACKED_FUELS: ["Benzina"],
-                CONF_TRACKED_SERVICE_MODES: ["self"],
+                CONF_TRACKED_FUELS: [" gasolio ", "benzina"],
+                CONF_TRACKED_SERVICE_MODES: ["served", "self"],
             }
         )
     )
@@ -1564,7 +1555,16 @@ def test_hub_options_offer_reported_and_saved_fuels(monkeypatch):
         selector_config,
     )
 
+    optional = MagicMock()
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.config_flow.vol.Optional", optional
+    )
+
     asyncio.run(flow.async_step_init())
+
+    optional.assert_any_call(CONF_TRACKED_FUELS, default=["hvo", "Premium", "premium"])
+    optional.assert_any_call(CONF_TRACKED_SERVICE_MODES, default=[])
+    optional.assert_any_call(CONF_MARKET_SUMMARY_FUELS, default=[])
 
     assert selector_config.call_args_list[2].kwargs["options"] == [
         "hvo",

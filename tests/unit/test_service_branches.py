@@ -160,7 +160,13 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
         )
 
 
-def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("latitude", "longitude"),
+    [(None, None), (True, 12.5), (float("nan"), 12.5), (91, 12.5), (41.9, 181)],
+)
+def test_compare_stations_ranking_filters_open_distance_and_quantity(
+    monkeypatch, latitude, longitude
+) -> None:
     from datetime import datetime
 
     from custom_components.osservaprezzi_carburanti import price_metadata as price_module
@@ -230,6 +236,8 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
                 "name": "Far Closed",
                 "brand": "Brand B",
                 "address": "Via 2",
+                "latitude": latitude,
+                "longitude": longitude,
             },
             "opening_hours": [{"giornoSettimanaId": 1, "flagChiusura": True}],
             "fuels": {
@@ -266,6 +274,11 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
     _add_hub(hass)
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
+
+    with pytest.raises(services_module.ServiceValidationError) as error:
+        asyncio.run(handler(SimpleNamespace(data={"sort_by": "distance"})))
+    assert error.value.translation_domain == DOMAIN
+    assert error.value.translation_key == "distance_sort_requires_origin"
 
     # Default ranking sorted by price, with cost and savings for the given quantity
     res = asyncio.run(

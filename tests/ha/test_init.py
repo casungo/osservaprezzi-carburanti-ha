@@ -469,6 +469,31 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
         assert row["estimated_total_eur"] == round(row["price"] * 2.5, 2)
     assert comparison["stations"][next(iter(entry.subentries))]["station_id"] == STATION_ID
     json.dumps(comparison)
+
+    with monkeypatch.context() as coordinates:
+        station_info = {**coordinator.data["station_info"], "longitude": 181}
+        coordinates.setattr(coordinator, "data", {**coordinator.data, "station_info": station_info})
+        comparison = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_COMPARE_STATIONS,
+            {"location": location, "sort_by": "distance"},
+            blocking=True,
+            return_response=True,
+        )
+    assert comparison["ranking"]
+    assert all("distance_km" not in row for row in comparison["ranking"])
+
+    with pytest.raises(ServiceValidationError) as distance_error:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_COMPARE_STATIONS,
+            {"sort_by": "distance"},
+            blocking=True,
+            return_response=True,
+        )
+    assert distance_error.value.translation_domain == DOMAIN
+    assert distance_error.value.translation_key == "distance_sort_requires_origin"
+
     refresh = await hass.services.async_call(
         DOMAIN,
         SERVICE_REFRESH_PRICES,

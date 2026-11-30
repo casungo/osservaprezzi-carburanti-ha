@@ -679,6 +679,9 @@
     }
   },
   "exceptions": {
+    "distance_sort_requires_origin": {
+      "message": "Sorting by distance requires a location or zone."
+    },
     "refresh_failed": {
       "message": "Unable to refresh station prices. Try again later."
     },

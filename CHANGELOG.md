@@ -10,13 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking Changes
 
 - Metano, GNL, CNG and LNG prices use `€/kg` across sensors, action responses and price-change events. Update templates and thresholds that assume `€/L`.
-- Remove the remaining legacy station name sensor and the `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name` and `service_icon` attributes. Use station metadata, `last_update` or `price_is_stale`, and the schedule sensor's timestamp state as applicable.
+- Remove the remaining legacy station name sensor and the `is_self_service`, `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name` and `service_icon` attributes. Use `service_mode` (`self` or `served`), station metadata, `last_update` or `price_is_stale`, and the schedule sensor's timestamp state as applicable.
 - Comparison rankings use `subentry_id` in place of `entry_id`.
 - `station_id` is always a string (`str`), including in actions, events, and Market Summary attributes.
 - The `osservaprezzi_carburanti_price_changed` event and `compare_stations` results no longer include `is_self`. Use `service_mode` (`self` or `served`).
 - In `compare_stations`, replace `liters` with `quantity` (liters or kilograms depending on the fuel) and use `served` in place of `servito` for `service_mode`. The total `savings_eur` now uses the highest price in the ranking with the same price unit (`€/L` or `€/kg`) as its reference.
 - In `compare_stations` and `search_registry`, replace the top-level `latitude` and `longitude` fields with `location` or `zone`.
 - In `compare_stations`, `sort_by: distance` requires `location` or `zone`. Omitting both raises `distance_sort_requires_origin`.
+- Restrict `clear_cache` and `force_csv_update` to Home Assistant administrators (automations running in system context continue to work unchanged).
 - Update automations based on `cheapest_station_digest.yaml` to use the `quantity` input in place of `liters`.
 
 ### Added
@@ -28,31 +29,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add per-device diagnostic downloads for the Hub and each station.
 - Accept a `location` map selection in comparison and registry search actions. Search for replacement stations directly from the station-not-found repair.
 - Select the location and search radius up to 200 km directly on the interactive map during coordinate discovery.
-- Add a per-station **Price change** event entity and the **Market Summary alert** automation blueprint.
+- Add a per-station **Price change** event entity (including `fuel_key`), native station device triggers (`price_changed`, `price_decreased`, `price_increased`) and device conditions (`is_open`, `is_closed`), and the **Market Summary alert** and **Station price change alert** automation blueprints.
 - Add `service_mode` to fuel price sensors. Translate the `price_direction` and `service_mode` state attributes on fuel price sensors, and `service_mode` on the Market Summary cheapest sensor and the **Price change** event entity.
 - Set each station device's `DeviceInfo.serial_number` to its Osservaprezzi station ID.
+- Bundle local integration brand images (`brand/`) for Home Assistant 2026.3+ and Marketplace.
 
 ### Changed
 
 - Use typed station subentries throughout setup, platforms and actions. Share local discovery across setup, reconfiguration and Repairs, and reuse opening-hours logic across entities and actions.
-- Use Home Assistant targets in comparison and refresh actions, and include the canonical `service_mode` in comparison results.
-- Include `subentry_id`, `service_mode` and `fuel_name` in price-change bus events and respect the station's effective fuel and service-mode filters. The **Price change** event entity exposes a public subset of station, fuel, service mode and price attributes, with icons for `price_up` and `price_down`.
+- Use Home Assistant targets (including `exclude`, `all`, and `none` in HA 2026.11+) in comparison and refresh actions, and include the canonical `service_mode` in comparison results.
+- Include `subentry_id`, `service_mode` and `fuel_name` in price-change bus events and respect the station's effective fuel and service-mode filters. The **Price change** event entity exposes a public subset of station, fuel (`fuel_key`), service mode and price attributes, with icons for `price_up` and `price_down`.
 - Localize fuel price entity names and today's schedule status. Use entity descriptions for platform metadata and remove obsolete translation keys.
-- Store the CSV station cache as compact rows in format `3.0`, cache misses for stations absent from the CSV, and persist `station_types` metadata.
+- Store the CSV station cache as compact rows in format `3.0`, migrate existing `2.0` caches in-place on load (supporting offline upgrades), cache misses for stations absent from the CSV, and persist `station_types` metadata.
 - Refresh `today_schedule` and `today_schedule_status` at local midnight, including across daylight saving time changes.
 - When `radius_km` is omitted, `search_registry` uses a valid `location.radius` if supplied, with a 5 km fallback.
 - Use typed `HassKey` entries for domain storage and `EntityDescription` for `StationInfoSensor` metadata. Keep action descriptions in `strings.json` and remove their duplicates from `services.yaml`.
-- Filter price drops by station and fuel name. In `cheapest_station_digest.yaml`, use `target_stations` to limit the ranking and `quantity` to estimate refuel costs and savings. Choose the result count and sort by price or distance from a zone. Blueprint notifications display fuel or sensor names where available.
-- Reduce Recorder writes from volatile attributes. Release the shared registry from RAM after five idle minutes and skip the initial fetch when a restored station cache is at most 15 minutes old.
+- Filter price drops by station and fuel name. In `cheapest_station_digest.yaml`, use `target_stations` to limit the ranking, `quantity` to estimate refuel costs and savings, and `zone` or `location` for distance calculation and sorting. Blueprint notifications display fuel or sensor names and format prices to three decimal places.
+- Reduce Recorder writes from volatile attributes (including Market Summary sensors) and disable unnecessary polling on `MarketSummarySensor`. Release the shared registry from RAM after five idle minutes and skip the initial fetch when a restored station cache is at most 15 minutes old.
+- Wake an in-flight scheduled retry backoff immediately when a manual station refresh is requested.
 - Move Market Summary sensors from their virtual device to the Hub device while preserving registered entity IDs.
-- Use `via_device_id` to link station devices to the Hub on Home Assistant 2026.8 and later, avoiding the deprecated device-link field on those versions.
+- Use `via_device_id`, `new_config_entry_id`/`new_config_subentry_id`, `async_remove_device`, and `DeviceEntry.config_entry_id` on Home Assistant 2026.8–2026.11+, while keeping compatibility with Home Assistant 2026.3+.
 - Complete the Home Assistant Quality Scale requirements through Platinum. Log when station updates become unavailable and recover, provide icon translations for five fuel categories, support device removal via `async_remove_config_entry_device` and enforce strict mypy checks.
 
 ### Fixed
 
+- Fix station subentry reconfiguration on loaded Hubs (`async_update_and_abort` instead of `async_update_reload_and_abort`) and clear obsolete `station_not_found` repair issues when replacing a station.
 - Restore station subentry reconfiguration and apply Hub option inheritance consistently across entities, actions and diagnostics.
 - Clean up persisted station caches and station repair issues when their subentries or the Hub are removed.
-- Remove excluded fuel price and Market Summary sensors from the entity registry on reload.
+- Remove excluded fuel price and Market Summary sensors from the entity registry on reload, and avoid auto-discovering permanently unavailable Market Summary sensors for non-matching service modes or non-positive prices.
+- Harden `CronSimError` and `StopIteration` handling in diagnostics and Hub station scheduling, and report configured `station_count` consistently when the Hub is unloaded.
 - Apply `municipality` and `province` filters in `search_registry` proximity searches using `location` or `zone`.
 - Share HTTP 429 backoff across all station coordinators and honor the server's `Retry-After` delay when present.
 - Limit interactive requests to a 10-second maximum wait (`max_wait`) during HTTP 429 backoff.

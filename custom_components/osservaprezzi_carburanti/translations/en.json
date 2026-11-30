@@ -562,7 +562,7 @@
       "fields": {
         "fuel_type": {
           "name": "Fuel type",
-          "description": "Optional fuel name or key filter."
+          "description": "Optional fuel name or key filter (case-insensitive)."
         },
         "service_mode": {
           "name": "Service mode",
@@ -600,7 +600,7 @@
       "fields": {
         "station_ids": {
           "name": "Station IDs",
-          "description": "Optional list of configured station IDs to refresh."
+          "description": "Optional list of configured Osservaprezzi station IDs to refresh."
         }
       }
     },

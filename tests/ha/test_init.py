@@ -588,6 +588,8 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     assert hass.states.get(market_id).state == "unavailable"
     assert registry.async_get(market_id).config_entry_id == entry.entry_id
     descriptions = (await service.async_get_all_descriptions(hass))[DOMAIN]
+    for action in (SERVICE_FORCE_CSV_UPDATE, SERVICE_CLEAR_CACHE):
+        assert descriptions[action] == {"fields": {}}
     for action in (SERVICE_COMPARE_STATIONS, SERVICE_SEARCH_REGISTRY):
         assert descriptions[action]["fields"]["location"]["selector"] == {
             "location": {"radius": False}

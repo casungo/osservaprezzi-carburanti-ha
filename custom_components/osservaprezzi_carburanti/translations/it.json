@@ -562,7 +562,7 @@
       "fields": {
         "fuel_type": {
           "name": "Tipo di carburante",
-          "description": "Filtra facoltativamente per nome o chiave del carburante."
+          "description": "Filtra facoltativamente per nome o chiave del carburante, senza distinguere tra maiuscole e minuscole."
         },
         "service_mode": {
           "name": "Modalità di servizio",
@@ -600,7 +600,7 @@
       "fields": {
         "station_ids": {
           "name": "ID delle stazioni",
-          "description": "Elenco facoltativo degli ID delle stazioni configurate da aggiornare."
+          "description": "Elenco facoltativo degli ID Osservaprezzi delle stazioni configurate da aggiornare."
         }
       }
     },

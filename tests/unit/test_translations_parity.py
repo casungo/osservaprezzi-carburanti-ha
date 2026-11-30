@@ -103,9 +103,17 @@ def test_service_field_parity() -> None:
         import yaml
     except ImportError:
         services = parse_service_names(text)
+        assert not re.search(r"^ {2}(?: {4})?(?:name|description)\s*:", text, re.MULTILINE)
     else:
         service_specs = yaml.safe_load(text)
-        services = {name: set(spec.get("fields", {})) for name, spec in service_specs.items()}
+        services = {}
+        for name, spec in service_specs.items():
+            spec = spec or {}
+            fields = spec.get("fields", {})
+            services[name] = set(fields)
+            assert {"name", "description"}.isdisjoint(spec), name
+            for field, field_spec in fields.items():
+                assert {"name", "description"}.isdisjoint(field_spec or {}), (name, field)
         compare_mode = service_specs["compare_stations"]["fields"]["service_mode"]
         assert compare_mode["selector"]["select"]["translation_key"] == "service_mode"
         assert parse_service_names(text) == services
@@ -120,6 +128,16 @@ def test_service_field_parity() -> None:
     assert services.keys() == translated.keys()
     for name, fields in services.items():
         assert fields == set(translated[name].get("fields", {})), name
+
+
+def test_icon_translation_keys() -> None:
+    strings = translations()[0]
+    icons = json.loads((ROOT / "icons.json").read_text(encoding="utf-8"))
+    assert icons["services"].keys() == strings["services"].keys()
+    for platform, entities in icons["entity"].items():
+        assert platform in strings["entity"]
+        orphaned = entities.keys() - strings["entity"][platform].keys()
+        assert not orphaned, f"Orphaned {platform} icons: {sorted(orphaned)}"
 
 
 def test_static_translation_keys() -> None:

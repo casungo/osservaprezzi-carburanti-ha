@@ -1,25 +1,15 @@
 force_csv_update:
-  name: Force CSV update
-  description: Forces an immediate download and refresh of the CSV station database for all configured stations.
 clear_cache:
-  name: Clear CSV cache
-  description: Clears the cached CSV station data and re-downloads a fresh copy.
 compare_stations:
-  name: Compare station prices
-  description: Compares fuel prices across the selected stations. If no target is set, compares all loaded stations.
   target:
     entity:
       integration: osservaprezzi_carburanti
   fields:
     fuel_type:
-      name: Fuel type
-      description: Optional fuel name or key filter (case-insensitive).
       required: false
       selector:
         text:
     service_mode:
-      name: Service mode
-      description: Filter by self-service or served prices.
       required: false
       default: any
       selector:
@@ -30,20 +20,16 @@ compare_stations:
             - self
             - served
     exclude_stale:
-      name: Exclude stale prices
       required: false
       default: false
       selector:
         boolean:
     only_open:
-      name: Only open stations
       required: false
       default: false
       selector:
         boolean:
     quantity:
-      name: Quantity
-      description: Optional quantity in liters or kilograms, depending on the fuel. Savings are calculated per unit.
       required: false
       default: 0
       selector:
@@ -53,7 +39,6 @@ compare_stations:
           step: any
           mode: box
     sort_by:
-      name: Sort by
       required: false
       default: price
       selector:
@@ -63,29 +48,22 @@ compare_stations:
             - price
             - distance
     location:
-      name: Location
-      description: Select the starting point on the map.
       required: false
       selector:
         location:
           radius: false
     zone:
-      name: Zone
       required: false
       selector:
         entity:
           filter:
             domain: zone
 refresh_prices:
-  name: Refresh fuel prices
-  description: Refreshes prices for stations selected by target or station ID. If neither is set, refreshes all active stations.
   target:
     entity:
       integration: osservaprezzi_carburanti
   fields:
     station_ids:
-      name: Station IDs
-      description: Optional list of configured Osservaprezzi station IDs to refresh.
       required: false
       example:
         - "54233"
@@ -94,36 +72,24 @@ refresh_prices:
         text:
           multiple: true
 search_registry:
-  name: Search station registry
-  description: Searches the locally cached official registry and returns matching stations.
   fields:
     query:
-      name: Text
-      description: Optional text found in the name, brand, address, operator, municipality, or province.
       required: false
       selector:
         text:
     municipality:
-      name: Municipality
-      description: Optional municipality name or fragment.
       required: false
       selector:
         text:
     province:
-      name: Province
-      description: Optional province name, abbreviation, or fragment.
       required: false
       selector:
         text:
     station_type:
-      name: Station type
-      description: Optional station type or fragment.
       required: false
       selector:
         text:
     limit:
-      name: Maximum results
-      description: Maximum number of stations to return.
       required: false
       default: 20
       selector:
@@ -132,14 +98,11 @@ search_registry:
           max: 50
           mode: box
     location:
-      name: Location
-      description: Select the starting point on the map.
       required: false
       selector:
         location:
           radius: false
     radius_km:
-      name: Radius (km)
       default: 5.0
       selector:
         number:
@@ -149,7 +112,6 @@ search_registry:
           unit_of_measurement: km
           mode: box
     zone:
-      name: Zone
       selector:
         entity:
           filter:

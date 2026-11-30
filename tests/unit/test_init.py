@@ -2398,6 +2398,13 @@ def test_migration_consolidates_station_entry(
     )
     if first:
         station.options[init_module.CONF_TRACKED_SERVICE_MODES] = ["servito", "self"]
+    elif not duplicate:
+        station.options = {
+            init_module.CONF_CRON_EXPRESSION: init_module.DEFAULT_CRON_EXPRESSION,
+            init_module.CONF_PRICE_STALE_HOURS: init_module.DEFAULT_PRICE_STALE_HOURS,
+            init_module.CONF_TRACKED_FUELS: [],
+            init_module.CONF_TRACKED_SERVICE_MODES: [],
+        }
     existing_subentry = init_module.ConfigSubentry(
         data={"station_id": "123"}, title="Station", unique_id="123", subentry_type="station"
     )
@@ -2483,11 +2490,18 @@ def test_migration_consolidates_station_entry(
 
     asyncio.run(migrate())
     assert station.version == 3
+    subentry = next(iter(hub.subentries.values()))
     if first:
         assert station.unique_id == "hub"
-        subentry = next(iter(station.subentries.values()))
-        assert subentry.data[init_module.CONF_TRACKED_SERVICE_MODES] == ["served", "self"]
+        assert subentry.data == {
+            "station_id": "123",
+            "tracked_fuels": ["Benzina"],
+            "cron_expression": "0 6 * * *",
+            "price_stale_hours": 48,
+            "tracked_service_modes": ["served", "self"],
+        }
     else:
+        assert subentry.data == {"station_id": "123"}
         assert station.data == {init_module.CONF_MIGRATED_TO_HUB: True}
         if hub_loaded:
             hass.config_entries.async_schedule_reload.assert_called_once_with(hub.entry_id)

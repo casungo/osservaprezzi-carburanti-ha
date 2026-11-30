@@ -195,6 +195,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             except aiohttp.ClientResponseError as err:
                 if err.status == 404:
                     self.station_not_found = True
+                    self._in_outage_fallback = False
                     raise UpdateFailed(f"Station with ID {station_id} not found") from err
                 last_err = err
             except (TimeoutError, aiohttp.ClientError) as err:

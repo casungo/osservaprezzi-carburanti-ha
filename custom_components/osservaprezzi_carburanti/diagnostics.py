@@ -29,6 +29,7 @@ from .const import (
     DOMAIN,
     HUB_UNIQUE_ID,
     MARKET_SUMMARY_FUELS,
+    SUBENTRY_TYPE_STATION,
 )
 from .cron_helper import get_next_run_time
 from .csv_manager import get_shared_csv_manager
@@ -182,8 +183,9 @@ async def async_get_config_entry_diagnostics(
     return {
         **_hub_diagnostics(hass, entry, stations, loaded=runtime is not None),
         "stations": {
-            subentry_id: _station_diagnostics(entry, entry.subentries[subentry_id].data, station)
-            for subentry_id, station in stations.items()
+            subentry_id: _station_diagnostics(entry, subentry.data, stations.get(subentry_id))
+            for subentry_id, subentry in entry.subentries.items()
+            if subentry.subentry_type == SUBENTRY_TYPE_STATION
         },
     }
 

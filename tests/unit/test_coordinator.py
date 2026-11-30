@@ -563,6 +563,7 @@ class TestCoordinatorUpdates:
     ) -> None:
         coordinator = _make_coordinator()
         coordinator.data = {"last": "known"}
+        coordinator._in_outage_fallback = True
         error = _make_response_error(404)
         fetch_mock = AsyncMock(side_effect=error)
         sleep_mock = AsyncMock()
@@ -580,6 +581,7 @@ class TestCoordinatorUpdates:
 
         assert raised.value.__cause__ is error
         assert coordinator.station_not_found is True
+        assert coordinator._in_outage_fallback is False
         assert coordinator.data == {"last": "known"}
         assert fetch_mock.await_count == 1
         sleep_mock.assert_not_awaited()

@@ -15,6 +15,7 @@ from custom_components.osservaprezzi_carburanti.const import (
     CONF_STATION_ID,
     DOMAIN,
     HUB_UNIQUE_ID,
+    SUBENTRY_TYPE_STATION,
 )
 
 
@@ -54,8 +55,10 @@ def _entry(coordinator=None) -> SimpleNamespace:
         else None,
         subentries={
             "sub": SimpleNamespace(
-                data={CONF_STATION_ID: "12345", CONF_CRON_EXPRESSION: "0 6 * * *"}
-            )
+                subentry_type=SUBENTRY_TYPE_STATION,
+                data={CONF_STATION_ID: "12345", CONF_CRON_EXPRESSION: "0 6 * * *"},
+            ),
+            "other": SimpleNamespace(subentry_type="other", data={}),
         },
         entry_id="entry-1",
         data={CONF_STATION_ID: "12345"},
@@ -72,8 +75,10 @@ def test_diagnostics_redacts_station_and_omits_location(monkeypatch, registry_st
     entry.options[CONF_STATION_ID] = "12345"
     entry.data["address"] = "Private address"
     entry.subentries["sub"].data["latitude"] = 41.9
-    entry.subentries["other"] = SimpleNamespace(data={CONF_STATION_ID: "67890"})
-    entry.runtime_data.stations["other"] = SimpleNamespace(coordinator=coordinator)
+    entry.subentries["second"] = SimpleNamespace(
+        subentry_type=SUBENTRY_TYPE_STATION, data={CONF_STATION_ID: "67890"}
+    )
+    entry.runtime_data.stations["second"] = SimpleNamespace(coordinator=coordinator)
     coordinator.data["fuels"]["benzina_servito"] = {"price": 1.9}
     result = asyncio.run(diagnostics.async_get_config_entry_diagnostics(hass, entry))
 
@@ -122,7 +127,15 @@ def test_diagnostics_handles_unloaded_entry() -> None:
             "options": {CONF_CRON_EXPRESSION: "0 6 * * *"},
         },
         "loaded": False,
-        "stations": {},
+        "stations": {
+            "sub": {
+                "data": {
+                    CONF_STATION_ID: "**REDACTED**",
+                    CONF_CRON_EXPRESSION: "0 6 * * *",
+                },
+                "coordinator": None,
+            },
+        },
         "station_count": 0,
         "market_summary": {
             "enabled": True,

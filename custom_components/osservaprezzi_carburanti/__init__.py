@@ -33,6 +33,7 @@ from .const import (
     CSV_UPDATE_INTERVAL,
     DEFAULT_CRON_EXPRESSION,
     DEFAULT_MARKET_SUMMARY_ENABLED,
+    DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     HUB_UNIQUE_ID,
     MARKET_SUMMARY_FUELS,
@@ -578,6 +579,14 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
             station_data[CONF_TRACKED_SERVICE_MODES] = [
                 normalize_service_mode(mode) for mode in station_data[CONF_TRACKED_SERVICE_MODES]
             ]
+        for key, default in (
+            (CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION),
+            (CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS),
+            (CONF_TRACKED_FUELS, []),
+            (CONF_TRACKED_SERVICE_MODES, []),
+        ):
+            if station_data.get(key) == default:
+                del station_data[key]
 
         hub = next(
             (

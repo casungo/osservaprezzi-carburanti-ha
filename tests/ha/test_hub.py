@@ -31,9 +31,12 @@ from custom_components.osservaprezzi_carburanti.const import (
     CONF_CRON_EXPRESSION,
     CONF_PRICE_STALE_HOURS,
     CONF_STATION_ID,
+    CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
     CSV_REGISTRY_STALE_ISSUE,
     CSV_URL,
+    DEFAULT_CRON_EXPRESSION,
+    DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     HUB_UNIQUE_ID,
     SERVICE_COMPARE_STATIONS,
@@ -64,6 +67,19 @@ def hub(*stations: str) -> MockConfigEntry:
         data={},
         subentries_data=[station(value) for value in stations],
     )
+
+
+async def test_unloaded_hub_diagnostics_includes_configured_stations(hass):
+    entry = hub("123", "456")
+    entry.add_to_hass(hass)
+
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+
+    assert result["loaded"] is False
+    assert result["stations"] == {
+        subentry_id: {"data": {CONF_STATION_ID: "**REDACTED**"}, "coordinator": None}
+        for subentry_id in entry.subentries
+    }
 
 
 @pytest.mark.parametrize(
@@ -193,9 +209,15 @@ async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch
                 CONF_TRACKED_SERVICE_MODES: ["servito"],
                 CONF_CRON_EXPRESSION: "15 7 * * *",
                 CONF_PRICE_STALE_HOURS: 48,
+                CONF_TRACKED_FUELS: ["Benzina"],
             }
             if value == "123"
-            else {},
+            else {
+                CONF_CRON_EXPRESSION: DEFAULT_CRON_EXPRESSION,
+                CONF_PRICE_STALE_HOURS: DEFAULT_PRICE_STALE_HOURS,
+                CONF_TRACKED_FUELS: [],
+                CONF_TRACKED_SERVICE_MODES: [],
+            },
             title=f"Station {value}",
         )
         for value in ("123", "456")
@@ -268,17 +290,21 @@ async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch
     assert hub_device is not None
     assert migrated_summary.device_id == hub_device.id
     assert len(entries[0].subentries) == 2
-    assert first_station.data[CONF_CRON_EXPRESSION] == "15 7 * * *"
-    assert first_station.data[CONF_PRICE_STALE_HOURS] == 48
+    assert first_station.data == {
+        CONF_STATION_ID: "123",
+        CONF_CRON_EXPRESSION: "15 7 * * *",
+        CONF_PRICE_STALE_HOURS: 48,
+        CONF_TRACKED_FUELS: ["Benzina"],
+        CONF_TRACKED_SERVICE_MODES: ["served"],
+    }
+    second_station = next(s for s in entries[0].subentries.values() if s.unique_id == "456")
+    assert second_station.data == {CONF_STATION_ID: "456"}
     assert await hass.config_entries.async_setup(entries[0].entry_id)
     await hass.async_block_till_done()
     coordinator = entries[0].runtime_data.stations[first_station.subentry_id].coordinator
     assert coordinator.data["fuels"]["Benzina_servito"]["price_history"] == history
     for value, (device_id, entity_id) in zip(("123", "456"), original, strict=True):
         subentry = next(s for s in entries[0].subentries.values() if s.unique_id == value)
-        assert subentry.data[CONF_TRACKED_SERVICE_MODES] == (
-            ["served"] if value == "123" else ["served", "self"]
-        )
         entity = registry.async_get(entity_id)
         assert entity.config_entry_id == entries[0].entry_id
         assert entity.config_subentry_id == subentry.subentry_id

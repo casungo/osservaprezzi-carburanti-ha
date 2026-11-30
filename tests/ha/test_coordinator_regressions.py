@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import ConfigSubentry
@@ -66,7 +67,10 @@ async def test_restore_accepts_numeric_station_id_and_rejects_mismatch(
     assert coordinator.data is None
 
 
-async def test_refresh_keeps_last_data_and_logs_recovery(hass, monkeypatch, caplog):
+@pytest.mark.parametrize("station_disappears", [False, True])
+async def test_refresh_keeps_last_data_and_logs_recovery(
+    hass, monkeypatch, caplog, station_disappears
+):
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
     subentry = ConfigSubentry(
@@ -81,7 +85,14 @@ async def test_refresh_keeps_last_data_and_logs_recovery(hass, monkeypatch, capl
     coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, csv_manager)
     error = aiohttp.ClientConnectionError("temporary")
     live = {"id": 123, "name": "Station", "fuels": []}
-    fetch = AsyncMock(side_effect=[live, error, error, live, live])
+    not_found = aiohttp.ClientResponseError(
+        request_info=SimpleNamespace(real_url="https://example.test"),
+        history=(),
+        status=404,
+    )
+    fetch = AsyncMock(
+        side_effect=[live, error, not_found if station_disappears else error, live, live]
+    )
     monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
     monkeypatch.setattr(coordinator_module, "RETRY_DELAYS", ())
     caplog.set_level(logging.DEBUG, logger=coordinator_module.__name__)
@@ -89,16 +100,35 @@ async def test_refresh_keeps_last_data_and_logs_recovery(hass, monkeypatch, capl
     await coordinator.async_refresh()
     original = coordinator.data
     assert original is not None
-    for from_cache in (True, True, False, False):
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.last_refresh_from_cache
+    assert coordinator.data is original
+
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success is not station_disappears
+    assert coordinator.station_not_found is station_disappears
+    assert coordinator.data is original
+    if not station_disappears:
+        assert coordinator.last_refresh_from_cache
+
+    for _ in range(2):
         await coordinator.async_refresh()
         assert coordinator.last_update_success
-        assert coordinator.last_refresh_from_cache is from_cache
-        assert (coordinator.data is original) is from_cache
+        assert not coordinator.last_refresh_from_cache
+        assert not coordinator.station_not_found
+        assert coordinator.data is not original
     assert fetch.await_count == 5
 
     transitions = [
         record.levelno
         for record in caplog.records
         if record.getMessage().startswith(("Keeping last known data", "Recovered live price"))
+        or record.getMessage().endswith("data recovered")
     ]
-    assert transitions == [logging.WARNING, logging.DEBUG, logging.INFO]
+    if station_disappears:
+        assert transitions == [logging.WARNING, logging.INFO]
+        assert "data recovered" in caplog.text
+        assert "Recovered live price" not in caplog.text
+    else:
+        assert transitions == [logging.WARNING, logging.DEBUG, logging.INFO]

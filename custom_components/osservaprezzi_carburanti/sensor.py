@@ -270,6 +270,7 @@ class MarketSummaryState:
 class MarketSummarySensor(SensorEntity):
     """Base sensor for prices across configured stations."""
 
+    _unrecorded_attributes = frozenset({MATCH_ALL})
     _attr_has_entity_name = True
     _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT

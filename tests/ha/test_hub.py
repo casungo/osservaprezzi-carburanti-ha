@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.components.config import device_registry as device_registry_commands
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
+from homeassistant.const import MATCH_ALL, STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
@@ -635,8 +635,15 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     data["fuels"] = {"Benzina_self": {"price": 1.2}, "GPL_servito": {"price": 0.8}}
     second.coordinator.async_set_updated_data(data)
     await hass.async_block_till_done()
-    assert float(hass.states.get(cheapest).state) == 1.2
-    assert float(hass.states.get(average).state) == 1.499
+    for entity_id, expected_price in ((cheapest, 1.2), (average, 1.499)):
+        entity = entities[entity_id]
+        assert MATCH_ALL in entity._unrecorded_attributes
+        state = hass.states.get(entity_id)
+        assert float(state.state) == expected_price
+        assert state.attributes["state_class"] == "measurement"
+        assert entity.extra_state_attributes
+        for name, value in entity.extra_state_attributes.items():
+            assert state.attributes[name] == value
     assert registry.async_get(cheapest).config_subentry_id is None
     assert first.coordinator is not second.coordinator
     count_id = registry.async_get_entity_id("sensor", DOMAIN, f"{HUB_UNIQUE_ID}_monitored_stations")

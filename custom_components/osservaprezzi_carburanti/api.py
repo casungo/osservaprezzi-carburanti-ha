@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from math import ceil, isfinite
-from typing import Any, cast
+from typing import cast
 from urllib.parse import quote
 
 import aiohttp
@@ -25,10 +25,10 @@ from .const import (
     API_REQUEST_INTERVAL_SECONDS,
     BASE_URL,
     DEFAULT_HEADERS,
-    DOMAIN,
     STATION_ENDPOINT,
 )
 from .models import StationPayload
+from .runtime import get_domain_data
 
 _LOGGER = logging.getLogger(__name__)
 MAX_RETRY_AFTER_SECONDS = 300
@@ -222,12 +222,10 @@ class _RequestLimit:
 
 
 def _request_limit(hass: HomeAssistant) -> _RequestLimit:
-    data: Any = getattr(hass, "data", None)
-    if not isinstance(data, dict):
-        data = {}
-        hass.data = data
-    domain_data = data.setdefault(DOMAIN, {})
-    return cast(_RequestLimit, domain_data.setdefault("api_request_limit", _RequestLimit()))
+    domain_data = get_domain_data(hass)
+    if domain_data.api_request_limit is None:
+        domain_data.api_request_limit = _RequestLimit()
+    return domain_data.api_request_limit
 
 
 async def _apply_rate_limit_backoff(hass: HomeAssistant, delay_seconds: float) -> None:

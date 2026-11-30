@@ -28,11 +28,11 @@ from homeassistant.util.json import json_loads_object
 from .const import CSV_UPDATE_INTERVAL, CSV_URL, DEFAULT_HEADERS, DOMAIN
 from .data_helpers import parse_coordinate
 from .models import _MISSING, StationRecord
+from .runtime import get_domain_data
 
 _LOGGER = logging.getLogger(__name__)
 
 CACHE_VERSION = "2.0"
-CSV_MANAGER_DATA_KEY = "csv_manager"
 CSV_INIT_RETRY_COOLDOWN_SECONDS = 300
 CSV_CONNECT_TIMEOUT_SECONDS = 15
 CSV_IDLE_EVICTION_SECONDS = 300
@@ -837,9 +837,9 @@ class CSVStationManager:
 
 def get_shared_csv_manager(hass: HomeAssistant) -> CSVStationManager:
     """Return the integration-wide station registry manager."""
-    domain_data = hass.data.setdefault(DOMAIN, {})
-    csv_manager = domain_data.get(CSV_MANAGER_DATA_KEY)
+    domain_data = get_domain_data(hass)
+    csv_manager = domain_data.csv_manager
     if not isinstance(csv_manager, CSVStationManager):
         csv_manager = CSVStationManager(hass)
-        domain_data[CSV_MANAGER_DATA_KEY] = csv_manager
+        domain_data.csv_manager = csv_manager
     return csv_manager

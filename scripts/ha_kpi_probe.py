@@ -169,14 +169,15 @@ def _station_count(hass: HomeAssistant) -> int:
 
 def _coordinators(hass: HomeAssistant) -> list[Any]:
     coordinators: list[Any] = []
+    domain_data = hass.data.get(DOMAIN)
     for entry in _entries(hass):
         runtime = getattr(entry, "runtime_data", None)
         if runtime is not None and hasattr(runtime, "stations"):
             coordinators.extend(station.coordinator for station in runtime.stations.values())
         elif runtime is not None and hasattr(runtime, "coordinator"):
             coordinators.append(runtime.coordinator)
-        else:
-            data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+        elif isinstance(domain_data, dict):
+            data = domain_data.get(entry.entry_id, {})
             if isinstance(data, dict) and "coordinator" in data:
                 coordinators.append(data["coordinator"])
     return coordinators
@@ -197,11 +198,14 @@ async def _ready(hass: HomeAssistant, station_count: int) -> None:
             and enabled_entity_ids
             and all(hass.states.get(eid) for eid in enabled_entity_ids)
         ):
-            tasks = [
-                d.get("initial_refresh_task")
-                for d in hass.data.get(DOMAIN, {}).values()
-                if isinstance(d, dict)
-            ]
+            domain_data = hass.data.get(DOMAIN)
+            tasks: list[object] = []
+            if isinstance(domain_data, dict):
+                tasks.extend(
+                    d.get("initial_refresh_task")
+                    for d in domain_data.values()
+                    if isinstance(d, dict)
+                )
             for entry in _entries(hass):
                 runtime = getattr(entry, "runtime_data", None)
                 if runtime is not None and hasattr(runtime, "stations"):

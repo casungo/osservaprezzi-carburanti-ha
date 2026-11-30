@@ -13,6 +13,7 @@ import aiohttp
 import pytest
 
 from custom_components.osservaprezzi_carburanti.models import StationRecord
+from custom_components.osservaprezzi_carburanti.runtime import DATA_KEY
 
 sys.path.insert(0, ".")
 
@@ -931,7 +932,7 @@ class TestCSVParsing:
         second = get_shared_csv_manager(hass)
 
         assert second is first
-        assert hass.data[csv_module.DOMAIN][csv_module.CSV_MANAGER_DATA_KEY] is first
+        assert hass.data[DATA_KEY].csv_manager is first
 
     def test_initialize_updates_stale_cache(self, csv_manager, monkeypatch):
         monkeypatch.setattr(

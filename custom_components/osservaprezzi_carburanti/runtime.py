@@ -6,9 +6,39 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.util.hass_dict import HassDict, HassKey
+
+from .const import DOMAIN
 
 if TYPE_CHECKING:
+    from .api import _RequestLimit
     from .coordinator import CarburantiDataUpdateCoordinator
+    from .csv_manager import CSVStationManager
+
+
+@dataclass
+class OsservaprezziDomainData:
+    """Resources shared across config entries."""
+
+    csv_manager: CSVStationManager | None = None
+    csv_update_listener: Callable[[], None] | None = None
+    api_request_limit: _RequestLimit | None = None
+    services_registered: tuple[str, ...] = ()
+
+
+DATA_KEY: HassKey[OsservaprezziDomainData] = HassKey(DOMAIN)
+
+
+def get_domain_data(hass: HomeAssistant) -> OsservaprezziDomainData:
+    """Return the resources shared by this Home Assistant instance."""
+    if not isinstance(getattr(hass, "data", None), dict):
+        hass.data = HassDict()
+    domain_data = hass.data.get(DATA_KEY)
+    if domain_data is None:
+        domain_data = OsservaprezziDomainData()
+        hass.data[DATA_KEY] = domain_data
+    return domain_data
 
 
 @dataclass

@@ -16,6 +16,11 @@ from custom_components.osservaprezzi_carburanti.csv_manager import (
     RegistrySnapshot,
     RegistryUnavailableError,
 )
+from custom_components.osservaprezzi_carburanti.runtime import (
+    DATA_KEY,
+    OsservaprezziDomainData,
+    get_domain_data,
+)
 
 init_module = importlib.import_module("custom_components.osservaprezzi_carburanti")
 services_module = importlib.import_module("custom_components.osservaprezzi_carburanti.services")
@@ -181,13 +186,14 @@ def _build_hass_with_services() -> tuple[MagicMock, dict[str, object]]:
     hass.async_add_executor_job = AsyncMock(
         side_effect=lambda job, *args: job(*args) if job is csv_module._load_json_file_sync else []
     )
+    hass.data = {}
     hass.configured_entries = []
+    hass.service_coordinators = {}
 
     def entries(domain):
         stations = {
-            key: SimpleNamespace(coordinator=value["coordinator"])
-            for key, value in hass.data.get(domain, {}).items()
-            if isinstance(value, dict) and value.get("coordinator") is not None
+            key: SimpleNamespace(coordinator=coordinator)
+            for key, coordinator in hass.service_coordinators.items()
         }
         return hass.configured_entries + (
             [
@@ -234,11 +240,9 @@ def test_force_csv_update_service_updates_shared_csv_once(monkeypatch) -> None:
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator()
     second = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -257,11 +261,9 @@ def test_force_csv_update_service_does_not_refresh_when_shared_update_fails(monk
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator(update_result=False)
     second = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -283,11 +285,9 @@ def test_force_csv_update_service_does_not_reload_shared_manager(monkeypatch) ->
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator()
     second = FakeCoordinator(load_result=False)
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -305,11 +305,9 @@ def test_force_csv_update_service_refreshes_all_with_shared_manager(monkeypatch)
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator()
     second = FakeCoordinator(load_result=False, initialize_result=False)
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -327,11 +325,9 @@ def test_clear_cache_service_clears_shared_csv_once(monkeypatch) -> None:
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator()
     second = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -352,11 +348,9 @@ def test_clear_cache_service_does_not_refresh_when_clear_fails(monkeypatch) -> N
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator(clear_result=False)
     second = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -376,11 +370,9 @@ def test_clear_cache_service_does_not_refresh_when_primary_initialize_fails(monk
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator(initialize_result=False)
     second = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -400,11 +392,9 @@ def test_clear_cache_service_does_not_reload_shared_manager(monkeypatch) -> None
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator()
     second = FakeCoordinator(load_result=False)
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -424,11 +414,9 @@ def test_clear_cache_service_refreshes_all_with_shared_manager(monkeypatch) -> N
     hass, registered_services = _build_hass_with_services()
     first = FakeCoordinator()
     second = FakeCoordinator(load_result=False, initialize_result=False)
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -456,7 +444,9 @@ def test_async_setup_registers_global_services_without_entries() -> None:
 
 def test_register_services_is_idempotent() -> None:
     hass, registered_services = _build_hass_with_services()
-    hass.data = {init_module.DOMAIN: {services_module._SERVICES_REGISTERED: True}}
+    init_module._async_register_services(hass)
+    assert hass.data[DATA_KEY].services_registered == tuple(registered_services)
+    registered_services.clear()
 
     init_module._async_register_services(hass)
 
@@ -465,7 +455,6 @@ def test_register_services_is_idempotent() -> None:
 
 def test_cache_services_raise_when_no_coordinators(monkeypatch) -> None:
     hass, registered_services = _build_hass_with_services()
-    hass.data = {init_module.DOMAIN: {"other": object()}}
 
     init_module._async_register_services(hass)
 
@@ -494,7 +483,7 @@ def test_force_csv_update_translates_manager_exception(monkeypatch) -> None:
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     hass, registered_services = _build_hass_with_services()
     coordinator = FakeCoordinator(force_error=RuntimeError("private path: /tmp/cache.csv"))
-    hass.data = {init_module.DOMAIN: {"entry_1": {"coordinator": coordinator}}}
+    hass.service_coordinators = {"entry_1": coordinator}
     init_module._async_register_services(hass)
 
     with pytest.raises(services_module.HomeAssistantError, match="Unable to update") as exc_info:
@@ -511,7 +500,7 @@ def test_clear_cache_translates_manager_exception(monkeypatch) -> None:
     hass, registered_services = _build_hass_with_services()
     coordinator = FakeCoordinator()
     coordinator.csv_manager.async_clear_cache = AsyncMock(side_effect=RuntimeError("private data"))
-    hass.data = {init_module.DOMAIN: {"entry_1": {"coordinator": coordinator}}}
+    hass.service_coordinators = {"entry_1": coordinator}
     init_module._async_register_services(hass)
 
     with pytest.raises(services_module.HomeAssistantError, match="Unable to reset") as exc_info:
@@ -527,12 +516,10 @@ def test_force_csv_update_attempts_all_refreshes_before_raising(monkeypatch) -> 
     first = FakeCoordinator(refresh_error=RuntimeError("first failed"))
     second = FakeCoordinator(refresh_error=RuntimeError("second failed"))
     third = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-            "entry_3": {"coordinator": third},
-        }
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
+        "entry_3": third,
     }
     init_module._async_register_services(hass)
 
@@ -549,7 +536,7 @@ def test_force_csv_update_propagates_cancellation(monkeypatch) -> None:
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     hass, registered_services = _build_hass_with_services()
     coordinator = FakeCoordinator(force_error=asyncio.CancelledError())
-    hass.data = {init_module.DOMAIN: {"entry_1": {"coordinator": coordinator}}}
+    hass.service_coordinators = {"entry_1": coordinator}
     init_module._async_register_services(hass)
 
     with pytest.raises(asyncio.CancelledError):
@@ -588,11 +575,9 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
     }
     second = FakeCoordinator()
     second.data = {}
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        },
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
 
     init_module._async_register_services(hass)
@@ -648,11 +633,9 @@ def test_refresh_prices_service_supports_all_and_station_subset(monkeypatch) -> 
     second = FakeCoordinator()
     second.station_id = "456"
     second.subentry = SimpleNamespace(data={init_module.CONF_STATION_ID: "456"})
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": first},
-            "entry_2": {"coordinator": second},
-        }
+    hass.service_coordinators = {
+        "entry_1": first,
+        "entry_2": second,
     }
     init_module._async_register_services(hass)
 
@@ -684,10 +667,8 @@ def test_refresh_prices_service_rejects_unknown_station(monkeypatch) -> None:
     coordinator = FakeCoordinator()
     coordinator.station_id = "123"
     coordinator.subentry = SimpleNamespace(data={init_module.CONF_STATION_ID: "123"})
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": coordinator},
-        }
+    hass.service_coordinators = {
+        "entry_1": coordinator,
     }
     init_module._async_register_services(hass)
 
@@ -707,10 +688,8 @@ def test_search_registry_service_returns_public_matches(monkeypatch) -> None:
     coordinator = FakeCoordinator()
     coordinator.station_id = "123"
     coordinator.subentry = SimpleNamespace(data={init_module.CONF_STATION_ID: "123"})
-    hass.data = {
-        init_module.DOMAIN: {
-            "entry_1": {"coordinator": coordinator},
-        }
+    hass.service_coordinators = {
+        "entry_1": coordinator,
     }
     manager = MagicMock()
     manager.async_ensure_registry = AsyncMock(
@@ -864,8 +843,8 @@ def test_two_entries_share_one_manager_and_registry_timer(monkeypatch) -> None:
     assert asyncio.run(init_module.async_setup_entry(hass, first)) is True
     assert asyncio.run(init_module.async_setup_entry(hass, second)) is True
 
-    domain_data = hass.data[init_module.DOMAIN]
-    shared_manager = domain_data[init_module._CSV_MANAGER]
+    domain_data = hass.data[DATA_KEY]
+    shared_manager = domain_data.csv_manager
     assert (
         next(iter(first.runtime_data.stations.values())).coordinator.csv_manager is shared_manager
     )
@@ -893,13 +872,13 @@ def test_two_entries_share_one_manager_and_registry_timer(monkeypatch) -> None:
     assert asyncio.run(init_module.async_unload_entry(hass, second)) is True
     registry_listener.assert_not_called()
     shared_manager.async_close.assert_not_called()
-    assert domain_data[init_module._CSV_MANAGER] is shared_manager
+    assert domain_data.csv_manager is shared_manager
 
     assert asyncio.run(init_module.async_unload_entry(hass, first)) is True
     registry_listener.assert_called_once()
     shared_manager.async_close.assert_called_once()
-    assert init_module._CSV_MANAGER not in domain_data
-    assert init_module._CSV_UPDATE_LISTENER not in domain_data
+    assert domain_data.csv_manager is None
+    assert domain_data.csv_update_listener is None
 
 
 @pytest.mark.parametrize(
@@ -927,7 +906,7 @@ def test_setup_entry_rolls_back_when_platform_forwarding_fails(
     cron_listeners = []
 
     def get_shared_manager(hass):
-        hass.data.setdefault(init_module.DOMAIN, {})[init_module._CSV_MANAGER] = shared_manager
+        get_domain_data(hass).csv_manager = shared_manager
         return shared_manager
 
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", TrackingCoordinator)
@@ -1011,8 +990,8 @@ def test_setup_entry_rolls_back_when_platform_forwarding_fails(
         with pytest.raises(RuntimeError, match="platform setup failed"):
             asyncio.run(init_module.async_setup_entry(hass, _as_hub(failed_entry)))
 
-    domain_data = hass.data[init_module.DOMAIN]
-    assert failed_entry_id not in domain_data
+    domain_data = hass.data[DATA_KEY]
+    assert not hasattr(failed_entry, "runtime_data")
     failed_coordinator_index = 1 if other_entry_loaded else 0
     failed_coordinator = created_coordinators[failed_coordinator_index]
     assert failed_coordinator.shutdown_calls == 1
@@ -1030,14 +1009,14 @@ def test_setup_entry_rolls_back_when_platform_forwarding_fails(
         assert (
             next(iter(first_entry.runtime_data.stations.values())).coordinator is first_coordinator
         )
-        assert domain_data[init_module._CSV_MANAGER] is shared_manager
-        assert domain_data[init_module._CSV_UPDATE_LISTENER] is registry_listeners[0]
+        assert domain_data.csv_manager is shared_manager
+        assert domain_data.csv_update_listener is registry_listeners[0]
         assert first_coordinator.shutdown_calls == 0
         first_cron_listener.assert_not_called()
         registry_listeners[0].assert_not_called()
     else:
-        assert init_module._CSV_MANAGER not in domain_data
-        assert init_module._CSV_UPDATE_LISTENER not in domain_data
+        assert domain_data.csv_manager is None
+        assert domain_data.csv_update_listener is None
         registry_listeners[0].assert_called_once()
 
     hass.config_entries.async_forward_entry_setups.side_effect = None
@@ -1073,7 +1052,7 @@ def test_setup_entry_releases_csv_owner_when_restore_is_cancelled(monkeypatch) -
     registry_listener = MagicMock()
 
     def get_shared_manager(hass):
-        hass.data.setdefault(init_module.DOMAIN, {})[init_module._CSV_MANAGER] = shared_manager
+        get_domain_data(hass).csv_manager = shared_manager
         return shared_manager
 
     monkeypatch.setattr(
@@ -1097,7 +1076,7 @@ def test_setup_entry_releases_csv_owner_when_restore_is_cancelled(monkeypatch) -
 
     assert created_coordinators[0].shutdown_calls == 1
     registry_listener.assert_called_once()
-    assert hass.data[init_module.DOMAIN] == {}
+    assert hass.data[DATA_KEY] == OsservaprezziDomainData()
 
 
 def test_cancelled_restore_preserves_shared_resources_for_another_restoring_entry(
@@ -1146,11 +1125,11 @@ def test_cancelled_restore_preserves_shared_resources_for_another_restoring_entr
         hass.configured_entries = [pending]
         task = asyncio.create_task(init_module.async_setup_entry(hass, _as_hub(pending)))
         await restore_started.wait()
-        manager = hass.data[init_module.DOMAIN][init_module._CSV_MANAGER]
+        manager = hass.data[DATA_KEY].csv_manager
         try:
             with pytest.raises(asyncio.CancelledError):
                 await init_module.async_setup_entry(hass, _as_hub(entry("cancelled")))
-            assert hass.data[init_module.DOMAIN][init_module._CSV_MANAGER] is manager
+            assert hass.data[DATA_KEY].csv_manager is manager
             registry_listener.assert_not_called()
         finally:
             release_restore.set()
@@ -1176,11 +1155,7 @@ def test_setup_entry_adds_registry_timer_to_manager_created_by_config_flow(
 
     hass, _ = _build_hass_with_services()
     shared_manager = FakeCSVManager()
-    hass.data = {
-        init_module.DOMAIN: {
-            init_module._CSV_MANAGER: shared_manager,
-        }
-    }
+    hass.data[DATA_KEY] = OsservaprezziDomainData(csv_manager=shared_manager)
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     entry = SimpleNamespace(
         entry_id="entry_1",
@@ -1194,9 +1169,9 @@ def test_setup_entry_adds_registry_timer_to_manager_created_by_config_flow(
 
     assert asyncio.run(init_module.async_setup_entry(hass, _as_hub(entry))) is True
 
-    assert hass.data[init_module.DOMAIN][init_module._CSV_MANAGER] is shared_manager
+    assert hass.data[DATA_KEY].csv_manager is shared_manager
     track_registry.assert_called_once()
-    assert hass.data[init_module.DOMAIN][init_module._CSV_UPDATE_LISTENER] is registry_listener
+    assert hass.data[DATA_KEY].csv_update_listener is registry_listener
 
 
 def test_cleanup_legacy_entity_registry_clears_old_default_name(monkeypatch) -> None:
@@ -1619,17 +1594,21 @@ def test_old_scheduled_refresh_does_not_overwrite_reload_listener(monkeypatch) -
         await started.wait()
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
         assert await init_module.async_unload_entry(hass, entry)
-        hass.data[init_module.DOMAIN][entry.entry_id] = {
-            "coordinator": replacement,
-            "listener": replacement_listener,
-        }
+        subentry_id = next(iter(entry.subentries))
+        entry.runtime_data = init_module.OsservaprezziRuntimeData(
+            stations={
+                subentry_id: init_module.StationRuntimeData(
+                    subentry_id, replacement.station_id, replacement, listener=replacement_listener
+                )
+            }
+        )
         release.set()
         await refresh
 
     asyncio.run(run_race())
 
     assert len(callbacks) == 1
-    assert hass.data[init_module.DOMAIN][entry.entry_id]["listener"] is replacement_listener
+    assert next(iter(entry.runtime_data.stations.values())).listener is replacement_listener
 
 
 def test_setup_entry_returns_false_when_cron_schedule_fails(monkeypatch) -> None:
@@ -1648,7 +1627,7 @@ def test_setup_entry_returns_false_when_cron_schedule_fails(monkeypatch) -> None
 
     with pytest.raises(ValueError, match="bad"):
         asyncio.run(init_module.async_setup_entry(hass, _as_hub(entry)))
-    assert "entry_1" not in hass.data.get(init_module.DOMAIN, {})
+    assert not hasattr(entry, "runtime_data")
 
 
 def test_setup_entry_runs_refresh_in_background(monkeypatch) -> None:
@@ -1974,24 +1953,9 @@ def test_unload_entry_cancels_initial_refresh_task() -> None:
         hass, _ = _build_hass_with_services()
         coordinator = FakeCoordinator()
         pending_task = asyncio.create_task(asyncio.Event().wait())
-        hass.data = {
-            init_module.DOMAIN: {
-                init_module._CSV_MANAGER: coordinator.csv_manager,
-                init_module._CSV_UPDATE_LISTENER: MagicMock(),
-                "entry_1": {
-                    "listener": MagicMock(),
-                    "coordinator": coordinator,
-                    "initial_refresh_task": pending_task,
-                },
-                services_module._SERVICES_REGISTERED: (
-                    services_module.SERVICE_FORCE_CSV_UPDATE,
-                    services_module.SERVICE_CLEAR_CACHE,
-                    services_module.SERVICE_COMPARE_STATIONS,
-                    services_module.SERVICE_REFRESH_PRICES,
-                    services_module.SERVICE_SEARCH_REGISTRY,
-                ),
-            },
-        }
+        hass.data[DATA_KEY] = OsservaprezziDomainData(
+            csv_manager=coordinator.csv_manager, csv_update_listener=MagicMock()
+        )
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
         entry = SimpleNamespace(
             entry_id="entry_1",
@@ -2002,7 +1966,7 @@ def test_unload_entry_cancels_initial_refresh_task() -> None:
                         "sub",
                         "123",
                         coordinator,
-                        listener=hass.data[init_module.DOMAIN]["entry_1"]["listener"],
+                        listener=MagicMock(),
                         initial_refresh_task=pending_task,
                     )
                 }
@@ -2094,19 +2058,11 @@ def test_unload_entry_releases_station_and_keeps_services() -> None:
     hass, _ = _build_hass_with_services()
     listener = MagicMock()
     coordinator = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {
-            init_module._CSV_MANAGER: coordinator.csv_manager,
-            init_module._CSV_UPDATE_LISTENER: MagicMock(),
-            services_module._SERVICES_REGISTERED: (
-                services_module.SERVICE_FORCE_CSV_UPDATE,
-                services_module.SERVICE_CLEAR_CACHE,
-                services_module.SERVICE_COMPARE_STATIONS,
-                services_module.SERVICE_REFRESH_PRICES,
-                services_module.SERVICE_SEARCH_REGISTRY,
-            ),
-        },
-    }
+    init_module._async_register_services(hass)
+    domain_data = hass.data[DATA_KEY]
+    registered_services = domain_data.services_registered
+    domain_data.csv_manager = coordinator.csv_manager
+    domain_data.csv_update_listener = MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
     entry = SimpleNamespace(
         entry_id="entry_1",
@@ -2124,16 +2080,13 @@ def test_unload_entry_releases_station_and_keeps_services() -> None:
     listener.assert_called_once()
     assert coordinator.shutdown_calls == 1
     hass.services.async_remove.assert_not_called()
-    assert services_module._SERVICES_REGISTERED in hass.data[init_module.DOMAIN]
+    assert domain_data.services_registered == registered_services
 
 
 def test_unload_entry_returns_false_without_cleanup() -> None:
     hass, _ = _build_hass_with_services()
     listener = MagicMock()
     coordinator = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {"entry_1": {"listener": listener, "coordinator": coordinator}}
-    }
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=False)
     entry = SimpleNamespace(
         entry_id="entry_1",
@@ -2148,7 +2101,7 @@ def test_unload_entry_returns_false_without_cleanup() -> None:
     )
 
     assert asyncio.run(init_module.async_unload_entry(hass, entry)) is False
-    assert "entry_1" in hass.data[init_module.DOMAIN]
+    assert entry.runtime_data.stations["sub"].coordinator is coordinator
     listener.assert_not_called()
     assert coordinator.shutdown_calls == 0
 
@@ -2188,7 +2141,6 @@ def test_failed_unload_keeps_running_initial_refresh() -> None:
             data={},
             runtime_data=init_module.OsservaprezziRuntimeData({"sub": station}),
         )
-        hass.data = {init_module.DOMAIN: {"entry_1": {"stations": entry.runtime_data.stations}}}
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=False)
         assert await init_module.async_unload_entry(hass, entry) is False
         assert not task.done()
@@ -2238,11 +2190,9 @@ def test_refresh_service_reports_coordinator_failure_without_exception(monkeypat
     hass, registered = _build_hass_with_services()
     failed = UnsuccessfulCoordinator()
     successful = FakeCoordinator()
-    hass.data = {
-        init_module.DOMAIN: {
-            "failed": {"coordinator": failed},
-            "successful": {"coordinator": successful},
-        }
+    hass.service_coordinators = {
+        "failed": failed,
+        "successful": successful,
     }
     init_module._async_register_services(hass)
     with pytest.raises(services_module.HomeAssistantError, match="1 station refresh") as error:
@@ -2544,7 +2494,7 @@ def test_migrated_setup_does_not_reserve_resources():
     hass = MagicMock()
     entry = SimpleNamespace(data={init_module.CONF_MIGRATED_TO_HUB: True})
     assert asyncio.run(init_module.async_setup_entry(hass, entry)) is True
-    assert not hass.data.setdefault.called
+    assert DATA_KEY not in hass.data
 
 
 def test_setup_ignores_other_subentry_types(monkeypatch):

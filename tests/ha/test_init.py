@@ -43,6 +43,7 @@ from custom_components.osservaprezzi_carburanti.const import (
 )
 from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
 from custom_components.osservaprezzi_carburanti.models import StationRecord
+from custom_components.osservaprezzi_carburanti.runtime import DATA_KEY
 
 STATION_ID = "54233"
 _REAL_STORE_REMOVE = Store.async_remove
@@ -171,7 +172,7 @@ async def test_cancelled_setup_unloads_forwarded_platforms_and_can_retry(
         release_binary_setup.set()
         release_platform_unload.set()
 
-    assert entry.entry_id not in hass.data.get(DOMAIN, {})
+    assert not hasattr(entry, "runtime_data")
     sensor_state = hass.states.get(sensor_entity_id)
     assert sensor_state is None or sensor_state.attributes.get("restored") is True
     owned_platforms = [
@@ -247,8 +248,8 @@ async def test_cancelled_restore_keeps_resources_owned_by_concurrent_setup(
     monkeypatch.setattr(CarburantiDataUpdateCoordinator, "async_restore", blocked_restore)
     pending_task = hass.async_create_task(hass.config_entries.async_setup(pending.entry_id))
     await asyncio.wait_for(started[STATION_ID].wait(), timeout=10)
-    manager = hass.data[DOMAIN]["csv_manager"]
-    timer = hass.data[DOMAIN]["csv_update_listener"]
+    manager = hass.data[DATA_KEY].csv_manager
+    timer = hass.data[DATA_KEY].csv_update_listener
     cancelled_task = hass.async_create_task(hass.config_entries.async_setup(cancelled.entry_id))
     try:
         await asyncio.wait_for(started["54234"].wait(), timeout=10)
@@ -259,9 +260,9 @@ async def test_cancelled_restore_keeps_resources_owned_by_concurrent_setup(
         cancelled_task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cancelled_task
-        assert cancelled.entry_id not in hass.data[DOMAIN]
-        assert hass.data[DOMAIN]["csv_manager"] is manager
-        assert hass.data[DOMAIN]["csv_update_listener"] is timer
+        assert not hasattr(cancelled, "runtime_data")
+        assert hass.data[DATA_KEY].csv_manager is manager
+        assert hass.data[DATA_KEY].csv_update_listener is timer
     finally:
         if not cancelled_task.done():
             cancelled_task.cancel()
@@ -271,8 +272,8 @@ async def test_cancelled_restore_keeps_resources_owned_by_concurrent_setup(
         assert await pending_task
         await hass.async_block_till_done()
         assert await hass.config_entries.async_unload(pending.entry_id)
-    assert "csv_manager" not in hass.data[DOMAIN]
-    assert "csv_update_listener" not in hass.data[DOMAIN]
+    assert hass.data[DATA_KEY].csv_manager is None
+    assert hass.data[DATA_KEY].csv_update_listener is None
 
 
 async def test_cache_services_work_without_active_entries(hass: HomeAssistant, monkeypatch) -> None:
@@ -579,7 +580,6 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
         if entity.config_entry_id == entry.entry_id
     }
     assert entity_ids_after_reload == entity_ids_before_reload
-    assert entry.entry_id not in hass.data[DOMAIN]
     assert (
         next(iter(entry.runtime_data.stations.values())).coordinator
         is not coordinator_before_reload
@@ -604,10 +604,10 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     assert len(entry.runtime_data.stations) == 2
     assert hass.states.get(count_id).state == "2"
     assert all(
-        station.coordinator.csv_manager is hass.data[DOMAIN]["csv_manager"]
+        station.coordinator.csv_manager is hass.data[DATA_KEY].csv_manager
         for station in entry.runtime_data.stations.values()
     )
-    assert hass.data[DOMAIN]["csv_update_listener"] is not None
+    assert hass.data[DATA_KEY].csv_update_listener is not None
     market_id = registry.async_get_entity_id("sensor", DOMAIN, "market_cheapest_benzina")
     assert market_id is not None
     assert hass.states.get(market_id).state == "unavailable"
@@ -706,8 +706,8 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
-    assert "csv_manager" not in hass.data[DOMAIN]
-    assert "csv_update_listener" not in hass.data[DOMAIN]
+    assert hass.data[DATA_KEY].csv_manager is None
+    assert hass.data[DATA_KEY].csv_update_listener is None
     assert hass.services.has_service(DOMAIN, SERVICE_FORCE_CSV_UPDATE)
     assert hass.services.has_service(DOMAIN, SERVICE_CLEAR_CACHE)
     assert hass.services.has_service(DOMAIN, SERVICE_COMPARE_STATIONS)

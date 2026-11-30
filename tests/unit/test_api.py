@@ -22,6 +22,7 @@ from custom_components.osservaprezzi_carburanti.api import (
     fetch_station_data,
     normalize_station_data,
 )
+from custom_components.osservaprezzi_carburanti.runtime import DATA_KEY
 
 
 class _ResponseContext:
@@ -494,7 +495,8 @@ def test_request_limits_are_isolated():
     second = SimpleNamespace(data={})
     assert api._request_limit(first) is api._request_limit(first)
     assert api._request_limit(first) is not api._request_limit(second)
-    assert api._request_limit(SimpleNamespace()) is not None
+    without_data = SimpleNamespace()
+    assert api._request_limit(without_data) is without_data.data[DATA_KEY].api_request_limit
 
 
 def test_http_io_does_not_hold_request_lock(monkeypatch):

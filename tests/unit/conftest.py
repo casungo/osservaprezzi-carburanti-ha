@@ -237,6 +237,7 @@ def _mock_ha_modules():
         "homeassistant.util.json",
         "homeassistant.util",
         "homeassistant.util.dt",
+        "homeassistant.util.hass_dict",
         "homeassistant.const",
         "homeassistant.exceptions",
         "homeassistant.data_entry_flow",
@@ -340,6 +341,12 @@ def _mock_ha_modules():
     sys.modules["homeassistant"].const = sys.modules["homeassistant.const"]
     sys.modules["homeassistant"].util = sys.modules["homeassistant.util"]
     sys.modules["homeassistant.util"].dt = sys.modules["homeassistant.util.dt"]
+
+    class HassKey(str):
+        __class_getitem__ = classmethod(lambda cls, _item: cls)
+
+    sys.modules["homeassistant.util.hass_dict"].HassKey = HassKey
+    sys.modules["homeassistant.util.hass_dict"].HassDict = dict
     # Explicit attributes let monkeypatch restore shared mocks between tests.
     for name in ("now", "as_local", "as_utc", "parse_datetime", "get_default_time_zone"):
         setattr(sys.modules["homeassistant.util.dt"], name, MagicMock())

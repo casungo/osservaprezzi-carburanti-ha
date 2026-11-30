@@ -41,13 +41,15 @@ from .const import (
 )
 from .coordinator import CarburantiDataUpdateCoordinator
 from .cron_helper import get_next_run_time
-from .csv_manager import (
-    CSV_MANAGER_DATA_KEY,
-    get_shared_csv_manager,
-)
+from .csv_manager import get_shared_csv_manager
 from .data_helpers import fuel_display_name, market_fuel_slug, normalize_service_mode
 from .entity import hub_device_info
-from .runtime import OsservaprezziConfigEntry, OsservaprezziRuntimeData, StationRuntimeData
+from .runtime import (
+    OsservaprezziConfigEntry,
+    OsservaprezziRuntimeData,
+    StationRuntimeData,
+    get_domain_data,
+)
 from .services import async_register_services as _async_register_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,8 +61,6 @@ PLATFORMS: list[Platform] = [
 ]
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
-_CSV_MANAGER = CSV_MANAGER_DATA_KEY
-_CSV_UPDATE_LISTENER = "csv_update_listener"
 RECENT_RESTORE_SKIP_REFRESH = timedelta(minutes=15)
 INITIAL_REFRESH_RETRY_INTERVAL = timedelta(minutes=30)
 STATION_NOT_FOUND_ISSUE = "station_not_found"
@@ -233,9 +233,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
     """Set up a hub and its station coordinators."""
     if entry.data.get(CONF_MIGRATED_TO_HUB):
         return True
-    domain_data = hass.data.setdefault(DOMAIN, {})
+    domain_data = get_domain_data(hass)
     csv_manager = get_shared_csv_manager(hass)
-    if domain_data.get(_CSV_UPDATE_LISTENER) is None:
+    if domain_data.csv_update_listener is None:
 
         async def _async_csv_update_callback(now: datetime) -> None:
             if not await csv_manager.async_periodic_update():
@@ -254,7 +254,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
             else:
                 issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
 
-        domain_data[_CSV_UPDATE_LISTENER] = async_track_time_interval(
+        domain_data.csv_update_listener = async_track_time_interval(
             hass,
             _async_csv_update_callback,
             timedelta(hours=CSV_UPDATE_INTERVAL),
@@ -503,17 +503,19 @@ def _async_move_market_summary(
 
 def _async_remove_csv_owner_if_unused(hass: HomeAssistant) -> None:
     """Remove registry-wide resources when no config entries remain."""
-    domain_data = hass.data.get(DOMAIN, {})
     if any(
         getattr(entry, "runtime_data", None) is not None
         for entry in hass.config_entries.async_entries(DOMAIN)
     ):
         return
 
-    listener = domain_data.pop(_CSV_UPDATE_LISTENER, None)
+    domain_data = get_domain_data(hass)
+    listener = domain_data.csv_update_listener
+    domain_data.csv_update_listener = None
     if listener is not None:
         listener()
-    csv_manager = domain_data.pop(_CSV_MANAGER, None)
+    csv_manager = domain_data.csv_manager
+    domain_data.csv_manager = None
     if csv_manager is not None:
         csv_manager.async_close()
 

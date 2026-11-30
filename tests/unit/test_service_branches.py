@@ -42,13 +42,9 @@ class _ServiceRegistry:
         self.handlers[(domain, service)] = handler
 
 
-def _add_hub(hass):
+def _add_hub(hass, **coordinators):
     stations = {
-        key: SimpleNamespace(coordinator=value["coordinator"])
-        for key, value in hass.data.get(DOMAIN, {}).items()
-        if isinstance(value, dict)
-        and "coordinator" in value
-        and (hasattr(value["coordinator"], "data") or hasattr(value["coordinator"], "station_id"))
+        key: SimpleNamespace(coordinator=coordinator) for key, coordinator in coordinators.items()
     }
     entry = SimpleNamespace(
         state=services_module.ConfigEntryState.LOADED,
@@ -57,21 +53,14 @@ def _add_hub(hass):
     hass.config_entries = SimpleNamespace(async_entries=lambda domain: [entry])
 
 
-def test_compare_stations_skips_invalid_coordinator_entries(monkeypatch) -> None:
+def test_compare_stations_skips_coordinators_without_prices(monkeypatch) -> None:
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", _Coordinator)
     service_registry = _ServiceRegistry()
     hass = SimpleNamespace(
-        data={
-            DOMAIN: {
-                "valid": {"coordinator": _Coordinator()},
-                "invalid": {"coordinator": object()},
-                "not_entry_data": object(),
-            }
-        },
         services=service_registry,
     )
 
-    _add_hub(hass)
+    _add_hub(hass, valid=_Coordinator(), empty=SimpleNamespace(data={}))
     services_module.async_register_services(hass)
     handler = service_registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
     result = asyncio.run(handler(SimpleNamespace(data={})))
@@ -92,10 +81,9 @@ def test_refresh_prices_with_blank_station_ids_raises_error() -> None:
 
     service_registry = _ServiceRegistry()
     hass = SimpleNamespace(
-        data={DOMAIN: {"entry_1": {"coordinator": SimpleNamespace(station_id="123")}}},
         services=service_registry,
     )
-    _add_hub(hass)
+    _add_hub(hass, entry_1=SimpleNamespace(station_id="123"))
     services_module.async_register_services(hass)
     handler = service_registry.handlers[(DOMAIN, services_module.SERVICE_REFRESH_PRICES)]
     with pytest.raises(services_module.ServiceValidationError) as error:
@@ -261,17 +249,10 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", _FakeCoord)
     registry = _ServiceRegistry()
     hass = SimpleNamespace(
-        data={
-            DOMAIN: {
-                "e1": {"coordinator": coord_open},
-                "e2": {"coordinator": coord_closed},
-                "e3": {"coordinator": coord_no_hours},
-            }
-        },
         services=registry,
         states=SimpleNamespace(get=lambda _z: None),
     )
-    _add_hub(hass)
+    _add_hub(hass, e1=coord_open, e2=coord_closed, e3=coord_no_hours)
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
 
@@ -424,17 +405,9 @@ def test_station_services_support_device_and_entity_targets(
 
     registry = _ServiceRegistry()
     hass = SimpleNamespace(
-        data={
-            DOMAIN: {
-                "e1": {"coordinator": c1},
-                "e2": {"coordinator": c2},
-                "hub": {"coordinator": hub_target},
-                "legacy": {"coordinator": legacy_target},
-            }
-        },
         services=registry,
     )
-    _add_hub(hass)
+    _add_hub(hass, e1=c1, e2=c2, hub=hub_target, legacy=legacy_target)
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, services_module.SERVICE_REFRESH_PRICES)]
 

@@ -370,7 +370,7 @@ def _mock_ha_modules():
     sys.modules["homeassistant.helpers.device_registry"].async_entries_for_config_entry = MagicMock(
         return_value=[]
     )
-    sys.modules["homeassistant.helpers.target"].TargetSelection = MagicMock()
+    sys.modules["homeassistant.helpers.target"].TargetSelection = dict
     sys.modules["homeassistant.helpers.target"].async_extract_referenced_entity_ids = MagicMock()
     sys.modules["homeassistant.helpers.entity_registry"].async_get = MagicMock()
     sys.modules["homeassistant.helpers.entity_registry"].async_entries_for_config_entry = (

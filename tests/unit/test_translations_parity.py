@@ -116,6 +116,10 @@ def test_service_field_parity() -> None:
                 assert {"name", "description"}.isdisjoint(field_spec or {}), (name, field)
         compare_mode = service_specs["compare_stations"]["fields"]["service_mode"]
         assert compare_mode["selector"]["select"]["translation_key"] == "service_mode"
+        for action in ("compare_stations", "refresh_prices"):
+            assert service_specs[action]["target"] == {
+                "entity": {"integration": "osservaprezzi_carburanti"}
+            }
         assert parse_service_names(text) == services
     for action in ("compare_stations", "search_registry"):
         assert {"location", "zone"} <= services[action]

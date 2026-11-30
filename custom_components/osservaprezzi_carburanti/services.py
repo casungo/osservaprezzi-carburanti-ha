@@ -17,7 +17,11 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry
 from homeassistant.helpers.service import async_register_admin_service
-from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
+from homeassistant.helpers.target import (
+    SelectedEntities,
+    TargetSelection,
+    async_extract_referenced_entity_ids,
+)
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -51,7 +55,15 @@ _LOGGER = logging.getLogger(__name__)
 
 _STATION_TARGET_KEYS = ("area_id", "device_id", "entity_id", "floor_id", "label_id")
 _STATION_TARGET_FIELDS = {
-    vol.Optional(key): vol.All(cv.ensure_list, [cv.string]) for key in _STATION_TARGET_KEYS
+    **{
+        vol.Optional(key): vol.Any("none", vol.All(cv.ensure_list, [cv.string]))
+        for key in _STATION_TARGET_KEYS
+        if key != "entity_id"
+    },
+    vol.Optional("entity_id"): vol.Any("all", "none", vol.All(cv.ensure_list, [cv.string])),
+    vol.Optional("exclude"): vol.Schema(
+        {vol.Optional(key): vol.All(cv.ensure_list, [cv.string]) for key in _STATION_TARGET_KEYS}
+    ),
 }
 
 
@@ -182,52 +194,76 @@ def async_register_services(hass: HomeAssistant) -> None:
                 coordinators.append((subentry_id, station.coordinator))
         return coordinators
 
+    def _station_targets(
+        selected: SelectedEntities,
+    ) -> tuple[set[str], set[str], set[str | None]]:
+        """Map resolved Home Assistant references to stations and Hubs."""
+        station_ids: set[str] = set()
+        subentry_ids: set[str] = set()
+        hub_entry_ids: set[str | None] = set()
+        devices = dr.async_get(hass)
+        for device_id in selected.referenced_devices:
+            if (device := devices.async_get(device_id)) is not None:
+                if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers:
+                    config_entry_id: str | None = getattr(device, "config_entry_id", None)
+                    if config_entry_id is None:
+                        hub_entry_ids.update(device.config_entries)
+                    else:
+                        hub_entry_ids.add(config_entry_id)
+                station_ids.update(
+                    identifier
+                    for domain, identifier in device.identifiers
+                    if domain == DOMAIN and identifier not in {HUB_UNIQUE_ID, "market_summary"}
+                )
+        entities = er.async_get(hass)
+        for entity_id in selected.referenced | selected.indirectly_referenced:
+            entity = entities.async_get(entity_id)
+            if entity is not None and entity.platform == DOMAIN:
+                if entity.config_subentry_id is None:
+                    hub_entry_ids.add(entity.config_entry_id)
+                else:
+                    subentry_ids.add(entity.config_subentry_id)
+        return station_ids, subentry_ids, hub_entry_ids
+
     def _targeted_coordinators(
         call: ServiceCall,
     ) -> list[tuple[str, CarburantiDataUpdateCoordinator]]:
         """Select loaded stations by Home Assistant target or explicit station ID."""
         data = call.data
-        coordinators = _iter_coordinators()
         has_target = any(key in data for key in _STATION_TARGET_KEYS)
-        if not has_target and "station_ids" not in data:
-            return coordinators
-
-        station_ids = {
-            station_id.strip() for station_id in data.get("station_ids", []) if station_id.strip()
-        }
+        all_stations = data.get("entity_id") == "all" or (
+            not has_target and "station_ids" not in data
+        )
+        station_ids: set[str] = set()
         subentry_ids: set[str] = set()
         hub_entry_ids: set[str | None] = set()
         if has_target:
             selected = async_extract_referenced_entity_ids(hass, TargetSelection(data))
-            devices = dr.async_get(hass)
-            for device_id in selected.referenced_devices:
-                if (device := devices.async_get(device_id)) is not None:
-                    if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers:
-                        config_entry_id: str | None = getattr(device, "config_entry_id", None)
-                        if config_entry_id is None:
-                            hub_entry_ids.update(device.config_entries)
-                        else:
-                            hub_entry_ids.add(config_entry_id)
-                    station_ids.update(
-                        identifier
-                        for domain, identifier in device.identifiers
-                        if domain == DOMAIN and identifier not in {HUB_UNIQUE_ID, "market_summary"}
-                    )
-            entities = er.async_get(hass)
-            for entity_id in selected.referenced | selected.indirectly_referenced:
-                entity = entities.async_get(entity_id)
-                if entity is not None and entity.platform == DOMAIN:
-                    if entity.config_subentry_id is None:
-                        hub_entry_ids.add(entity.config_entry_id)
-                    else:
-                        subentry_ids.add(entity.config_subentry_id)
+            station_ids, subentry_ids, hub_entry_ids = _station_targets(selected)
+        station_ids.update(
+            station_id.strip() for station_id in data.get("station_ids", []) if station_id.strip()
+        )
+
+        excluded_stations: set[str] = set()
+        excluded_subentries: set[str] = set()
+        if exclude := data.get("exclude"):
+            # Translate exclusions to stations as well, including stations selected via the Hub.
+            excluded = async_extract_referenced_entity_ids(
+                hass, TargetSelection(exclude), primary_entities_only=False
+            )
+            excluded_stations, excluded_subentries, _ = _station_targets(excluded)
 
         return [
             (subentry_id, coordinator)
-            for subentry_id, coordinator in coordinators
-            if subentry_id in subentry_ids
-            or coordinator.station_id in station_ids
-            or (hub_entry_ids and coordinator.config_entry.entry_id in hub_entry_ids)
+            for subentry_id, coordinator in _iter_coordinators()
+            if (
+                all_stations
+                or subentry_id in subentry_ids
+                or coordinator.station_id in station_ids
+                or (hub_entry_ids and coordinator.config_entry.entry_id in hub_entry_ids)
+            )
+            and subentry_id not in excluded_subentries
+            and (not excluded_stations or coordinator.station_id not in excluded_stations)
         ]
 
     async def _handle_force_csv_update(call: ServiceCall) -> None:

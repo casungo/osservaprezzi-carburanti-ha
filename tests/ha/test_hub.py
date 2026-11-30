@@ -749,6 +749,40 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     await hass.services.async_call("button", "press", {"entity_id": refresh_id}, blocking=True)
     for refresh in refreshes:
         refresh.assert_awaited_once()
+    first_device = devices.async_get_device_by_identifier((DOMAIN, "123"), entry.entry_id)
+    first_sensor = registry.async_get_entity_id("sensor", DOMAIN, "123_Benzina_self")
+    assert first_sensor is not None
+    for target in (
+        {"device_id": hub_device.id, "exclude": {"device_id": first_device.id}},
+        {"entity_id": count_id, "exclude": {"entity_id": first_sensor}},
+        {"entity_id": "all", "exclude": {"entity_id": first_sensor}},
+        {"exclude": {"device_id": first_device.id}},
+        {"device_id": [first_device.id, station_device.id], "exclude": {"entity_id": first_sensor}},
+    ):
+        comparison = await hass.services.async_call(
+            DOMAIN, SERVICE_COMPARE_STATIONS, target=target, blocking=True, return_response=True
+        )
+        assert set(comparison["stations"]) == {
+            subentry.subentry_id
+            for subentry in entry.subentries.values()
+            if subentry.unique_id == "456"
+        }
+        for refresh in refreshes:
+            refresh.reset_mock()
+        refreshed = await hass.services.async_call(
+            DOMAIN, SERVICE_REFRESH_PRICES, target=target, blocking=True, return_response=True
+        )
+        assert refreshed["refreshed_station_ids"] == ["456"]
+        refreshes[0].assert_not_awaited()
+        refreshes[1].assert_awaited_once()
+    comparison = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_COMPARE_STATIONS,
+        target={"entity_id": "none"},
+        blocking=True,
+        return_response=True,
+    )
+    assert comparison["stations"] == {}
     for target in (
         {"device_id": hub_device.id},
         {"entity_id": count_id},

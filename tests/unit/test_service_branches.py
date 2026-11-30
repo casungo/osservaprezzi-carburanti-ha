@@ -376,20 +376,40 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
 
 
 @pytest.mark.parametrize(
-    ("device_ids", "entity_ids", "hub_entry_id"),
+    ("target", "hub_entry_id", "expected"),
     [
         (
-            {"dev1", "legacy", "missing_dev"},
-            {"sensor.s2", "sensor.missing", "sensor.foreign"},
+            {
+                "device_id": ["dev1", "legacy", "missing_dev"],
+                "entity_id": ["sensor.s2", "sensor.missing", "sensor.foreign"],
+            },
             None,
+            {"101", "202"},
         ),
-        ({"hub"}, set(), None),
-        ({"hub"}, set(), "active_hub"),
-        (set(), {"sensor.summary"}, None),
+        ({"device_id": ["hub"]}, None, {"101", "202"}),
+        ({"device_id": ["hub"]}, "active_hub", {"101", "202"}),
+        ({"entity_id": ["sensor.summary"]}, None, {"101", "202"}),
+        ({"device_id": ["hub"], "exclude": {"device_id": ["dev1"]}}, None, {"202"}),
+        (
+            {"entity_id": ["sensor.summary"], "exclude": {"entity_id": ["sensor.s2"]}},
+            None,
+            {"101"},
+        ),
+        (
+            {"entity_id": "all", "exclude": {"device_id": ["dev1"]}},
+            None,
+            {"202", HUB_UNIQUE_ID, "market_summary"},
+        ),
+        (
+            {"exclude": {"entity_id": ["sensor.s2"]}},
+            None,
+            {"101", HUB_UNIQUE_ID, "market_summary"},
+        ),
+        ({"entity_id": "none"}, None, set()),
     ],
 )
 def test_station_services_support_device_and_entity_targets(
-    monkeypatch, device_ids, entity_ids, hub_entry_id
+    monkeypatch, target, hub_entry_id, expected
 ) -> None:
     class _RefreshCoord(_Coordinator):
         def __init__(self, station_id: str) -> None:
@@ -422,15 +442,17 @@ def test_station_services_support_device_and_entity_targets(
         "legacy": SimpleNamespace(identifiers={(DOMAIN, "market_summary")}),
     }
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", _RefreshCoord)
-    monkeypatch.setattr(
-        services_module,
-        "async_extract_referenced_entity_ids",
-        lambda hass, target: SimpleNamespace(
-            referenced_devices=device_ids,
-            referenced=entity_ids,
+
+    def resolve_target(_hass, target, *, primary_entities_only=True):
+        if not primary_entities_only:
+            assert "exclude" not in target
+        return SimpleNamespace(
+            referenced_devices=set(target.get("device_id", [])),
+            referenced=set(target.get("entity_id", [])),
             indirectly_referenced=set(),
-        ),
-    )
+        )
+
+    monkeypatch.setattr(services_module, "async_extract_referenced_entity_ids", resolve_target)
     monkeypatch.setattr(
         services_module.dr,
         "async_get",
@@ -455,16 +477,25 @@ def test_station_services_support_device_and_entity_targets(
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, services_module.SERVICE_REFRESH_PRICES)]
 
-    call = SimpleNamespace(data={"device_id": sorted(device_ids), "entity_id": sorted(entity_ids)})
+    call = SimpleNamespace(data=target)
     compare = registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
-    assert set(asyncio.run(compare(call))["stations"]) == {"e1", "e2"}
+    coordinators = {"e1": c1, "e2": c2, "hub": hub_target, "legacy": legacy_target}
+    assert set(asyncio.run(compare(call))["stations"]) == {
+        subentry_id
+        for subentry_id, coordinator in coordinators.items()
+        if coordinator.station_id in expected
+    }
 
-    result = asyncio.run(handler(call))
-    assert set(result["refreshed_station_ids"]) == {"101", "202"}
-    c1.async_request_manual_refresh.assert_awaited_once()
-    c2.async_request_manual_refresh.assert_awaited_once()
-    hub_target.async_request_manual_refresh.assert_not_awaited()
-    legacy_target.async_request_manual_refresh.assert_not_awaited()
+    if expected:
+        result = asyncio.run(handler(call))
+        assert set(result["refreshed_station_ids"]) == expected
+    else:
+        with pytest.raises(services_module.ServiceValidationError):
+            asyncio.run(handler(call))
+    for coordinator in coordinators.values():
+        assert coordinator.async_request_manual_refresh.await_count == (
+            coordinator.station_id in expected
+        )
 
 
 def test_services_ignore_unloaded_and_missing_runtime_entries():

@@ -69,12 +69,19 @@ blueprint:
           options: [price, distance]
     zone:
       name: Zone for distance calculation (optional)
-      description: Select a zone when Sort by is set to distance.
+      description: Select a zone or a location when Sort by is set to distance.
       default: ''
       selector:
         entity:
           filter:
             domain: zone
+    location:
+      name: Location for distance calculation (optional)
+      description: Pick a location in place of a zone to calculate distances and sort by distance.
+      default: {}
+      selector:
+        location:
+          radius: false
     target_stations:
       name: Stations (optional)
       default: {}
@@ -100,12 +107,15 @@ actions:
       top_n: !input top_n
       sort_by: !input sort_by
       zone: !input zone
+      location: !input location
   - action: osservaprezzi_carburanti.compare_stations
     target: !input target_stations
     data: >-
       {{ dict(fuel_type=fuel_type, service_mode=service_mode, only_open=only_open,
               exclude_stale=exclude_stale, quantity=quantity | float(0), sort_by=sort_by,
-              **({'zone': zone} if zone else {})) }}
+              **({'zone': zone} if zone
+                 else {'location': location} if location is mapping and 'latitude' in location and 'longitude' in location
+                 else {})) }}
     response_variable: response
   - variables:
       message: |-

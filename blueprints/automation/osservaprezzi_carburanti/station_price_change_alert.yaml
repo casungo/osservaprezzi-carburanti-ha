@@ -1,0 +1,104 @@
+blueprint:
+  name: Station price change alert
+  description: Notify when a selected fuel station changes its prices.
+  domain: automation
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    price_event_entity:
+      name: Station price change event
+      selector:
+        entity:
+          filter:
+            domain: event
+            integration: osservaprezzi_carburanti
+    event_types:
+      name: Price changes
+      default: [price_down]
+      selector:
+        select:
+          multiple: true
+          options: [price_down, price_up]
+    fuel:
+      name: Fuel name (empty for all)
+      default: ''
+      selector:
+        select:
+          custom_value: true
+          options: [Benzina, Gasolio, GPL, Metano]
+    service_mode:
+      name: Service mode
+      default: any
+      selector:
+        select:
+          options: [any, self, served]
+    target_price:
+      name: Target price (€/L or €/kg)
+      description: Match drops below or increases above this price. Set to 0 to disable this threshold.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.001
+          mode: box
+    minimum_change:
+      name: Minimum price change (€/L or €/kg)
+      description: Match changes of at least this amount in either direction. If both thresholds are 0, all selected changes match.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.001
+          mode: box
+    notify_action:
+      name: Notification action
+      description: Use {{ message }} as the notification message.
+      selector:
+        action: {}
+variables:
+  event_types: !input event_types
+  fuel: !input fuel
+  service_mode: !input service_mode
+  target_price: !input target_price
+  minimum_change: !input minimum_change
+triggers:
+  - trigger: state
+    entity_id: !input price_event_entity
+    not_to: [unknown, unavailable]
+conditions:
+  - condition: template
+    # An EventEntity can restore its last event when added or when it becomes available.
+    value_template: >-
+      {% set event = trigger.to_state.attributes if trigger.to_state is not none else {} %}
+      {% set event_type = event.get('event_type') %}
+      {% set selected_fuel = fuel | trim | lower %}
+      {% set target = target_price | float(0) %}
+      {% set minimum = minimum_change | float(0) %}
+      {% set new_price = event.get('new_price') | float(none) %}
+      {% set previous = trigger.from_state %}
+      {{ event_type is not none and event_type != '' and event_type in event_types
+         and previous is not none
+         and (previous.state != 'unavailable'
+              or (as_timestamp(trigger.to_state.state, 0) * 1000) | round | int >=
+                 (as_timestamp(previous.last_changed) * 1000) | int)
+         and (selected_fuel == '' or selected_fuel in
+              [event.get('fuel', '') | lower, event.get('fuel_name', '') | lower])
+         and (service_mode == 'any' or service_mode == event.get('service_mode'))
+         and ((target == 0 and minimum == 0)
+              or (target > 0 and new_price is not none and
+                  ((event_type == 'price_down' and new_price < target)
+                   or (event_type == 'price_up' and new_price > target)))
+              or (minimum > 0 and event.get('delta') | float(0) | abs >= minimum)) }}
+actions:
+  - variables:
+      message: >-
+        {% set event = trigger.to_state.attributes %}
+        {% set unit = event.unit | default('€/L') %}
+        {{ event.station_name }}: {{ event.fuel_name | default(event.fuel) }} ({{ event.service_mode | title }})
+        {{ '%.3f' | format(event.old_price | float) }} → {{ '%.3f' | format(event.new_price | float) }} {{ unit }}
+        ({{ '%.3f' | format(event.delta | float) }} {{ unit }}).
+  - choose: []
+    default: !input notify_action
+mode: queued

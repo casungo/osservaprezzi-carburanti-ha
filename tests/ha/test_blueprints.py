@@ -229,6 +229,9 @@ async def test_digest_passes_optional_station_target(hass, inputs, expected_targ
 
     path = BLUEPRINT_DIR / "cheapest_station_digest.yaml"
     raw = load_yaml(str(path))
+    assert raw["blueprint"]["input"]["zone"]["description"] == (
+        "Select a zone when Sort by is set to distance."
+    )
     assert raw["blueprint"]["input"]["zone"]["selector"] == {
         "entity": {"filter": {"domain": "zone"}}
     }
@@ -409,9 +412,10 @@ async def test_price_drop_alert_matches_and_displays_fuel(
 
 
 @pytest.mark.parametrize(
-    ("attributes", "expected"),
+    ("price_state", "attributes", "expected"),
     [
         (
+            "1.6",
             {
                 "friendly_name": "Cheapest Metano",
                 "unit_of_measurement": "€/kg",
@@ -419,15 +423,16 @@ async def test_price_drop_alert_matches_and_displays_fuel(
                 "brand": "Brand",
                 "service_mode": "self",
             },
-            "Cheapest Metano: 1.6 €/kg (Station, Brand, Self).",
+            "Cheapest Metano: 1.600 €/kg (Station, Brand, Self).",
         ),
-        ({"service_mode": "served"}, "market summary: 1.6 (Served)."),
-        ({"unit_of_measurement": "€/L"}, "market summary: 1.6 €/L."),
-        ({"brand": "Brand", "station_name": None}, "market summary: 1.6 (Brand)."),
-        ({}, "market summary: 1.6."),
+        ("1.6", {"service_mode": "served"}, "market summary: 1.600 (Served)."),
+        ("1.6", {"unit_of_measurement": "€/L"}, "market summary: 1.600 €/L."),
+        ("1.6", {"brand": "Brand", "station_name": None}, "market summary: 1.600 (Brand)."),
+        ("1.6", {}, "market summary: 1.600."),
+        ("unavailable", {}, "market summary: unavailable."),
     ],
 )
-async def test_market_summary_price_alert(hass, attributes, expected) -> None:
+async def test_market_summary_price_alert(hass, price_state, attributes, expected) -> None:
     from homeassistant.core import State
 
     path = BLUEPRINT_DIR / "market_summary_price_alert.yaml"
@@ -441,5 +446,5 @@ async def test_market_summary_price_alert(hass, attributes, expected) -> None:
     ]
     assert blueprint["actions"][1]["default"] == InputReference("notify_action")
     message = Template(blueprint["actions"][0]["variables"]["message"], hass)
-    state = State("sensor.market_summary", "1.6", attributes)
+    state = State("sensor.market_summary", price_state, attributes)
     assert message.async_render({"trigger": {"to_state": state}}) == expected

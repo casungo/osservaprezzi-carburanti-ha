@@ -37,7 +37,7 @@ actions:
         {% set attributes = price.attributes %}
         {% set service_mode = attributes.get('service_mode') %}
         {% set station_details = [attributes.get('station_name'), attributes.get('brand'), service_mode | title if service_mode else none] | select | list %}
-        {{ price.name | default('Market Summary price', true) }}: {{ price.state }}
+        {{ price.name | default('Market Summary price', true) }}: {{ '%.3f' | format(price.state | float) if is_number(price.state) else price.state }}
         {%- if attributes.get('unit_of_measurement') %} {{ attributes.unit_of_measurement }}{% endif %}
         {%- if station_details %} ({{ station_details | join(', ') }}){% endif %}.
   - choose: []

@@ -69,6 +69,7 @@ blueprint:
           options: [price, distance]
     zone:
       name: Zone for distance calculation (optional)
+      description: Select a zone when Sort by is set to distance.
       default: ''
       selector:
         entity:

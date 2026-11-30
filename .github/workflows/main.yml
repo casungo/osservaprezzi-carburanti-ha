@@ -183,6 +183,9 @@ jobs:
         with:
           enable-cache: false
 
+      - name: Pull Home Assistant Docker image
+        run: docker pull ghcr.io/home-assistant/home-assistant:stable
+
       - name: Run real Home Assistant Docker regression
         run: uv run --no-project --python "$(cat .python-version)" scripts/ha_docker_regression.py
 

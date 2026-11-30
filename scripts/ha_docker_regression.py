@@ -587,6 +587,7 @@ def _checkpoint_recorder_database(config_dir: Path) -> None:
 
 def _restore_config_ownership(
     mount_path: str,
+    image: str,
     docker_env: dict[str, str],
 ) -> None:
     """Make root-written test files readable by the host-side runner."""
@@ -597,10 +598,11 @@ def _restore_config_ownership(
             "docker",
             "run",
             "--rm",
+            "--entrypoint",
+            "chown",
             "-v",
             f"{mount_path}:/config",
-            "alpine:latest",
-            "chown",
+            image,
             "-R",
             f"{os.getuid()}:{os.getgid()}",
             "/config",
@@ -673,7 +675,7 @@ def _build_lived_profile(
     for cycle in range(LIVED_BOOT_COUNT):
         last_result = _run_builder_cycle(builder_dir, image, timeout, cycle, docker_env)
 
-    _restore_config_ownership(str(builder_dir), docker_env)
+    _restore_config_ownership(str(builder_dir), image, docker_env)
     _checkpoint_recorder_database(builder_dir)
     persisted_summary = _assert_persisted_profile(builder_dir)
     aged_summary = _assert_aged_profile(builder_dir)
@@ -827,7 +829,7 @@ def run_regression(
             )
             _replace_integration(repo_root, upgrade_dir)
             _copy_probe(repo_root, upgrade_dir)
-            _restore_config_ownership(str(upgrade_dir), docker_env)
+            _restore_config_ownership(str(upgrade_dir), image, docker_env)
             _assert_persisted_profile(upgrade_dir)
             _assert_aged_profile(upgrade_dir)
             print(f"Upgrade profile: {previous_version} -> {current_version}")
@@ -854,13 +856,13 @@ def run_regression(
             lived_dir, persisted_summary, aged_summary = _build_lived_profile(
                 repo_root, temp_dir, image, timeout, station_ids, docker_env
             )
-            _restore_config_ownership(str(lived_dir), docker_env)
+            _restore_config_ownership(str(lived_dir), image, docker_env)
             _assert_persisted_profile(lived_dir)
             _assert_aged_profile(lived_dir)
             _run_profile(
                 lived_dir, "lived", image, timeout, station_ids, docker_env, container_names, keep
             )
-            _restore_config_ownership(str(lived_dir), docker_env)
+            _restore_config_ownership(str(lived_dir), image, docker_env)
             _checkpoint_recorder_database(lived_dir)
             outage_dir = temp_dir / "outage"
             shutil.copytree(lived_dir, outage_dir)
@@ -877,7 +879,7 @@ def run_regression(
                 keep,
                 blocked_hosts=["carburanti.mise.gov.it", "www.mimit.gov.it"],
             )
-            _restore_config_ownership(str(outage_dir), docker_env)
+            _restore_config_ownership(str(outage_dir), image, docker_env)
             _assert_persisted_profile(outage_dir)
             _assert_aged_profile(outage_dir)
             _run_profile(
@@ -910,9 +912,8 @@ def run_regression(
             # ponytail: HA runs as root and writes root-owned files into the bind-mounted config dir
             # that the host user can't delete. ignore_errors keeps a passing regression from being
             # reported as a cleanup failure. Ceiling: root-owned temp dirs linger in /tmp when run
-            # locally (CI runners are ephemeral). Reclaim with
-            # `docker run --rm -v <dir>:/c alpine chown -R $(id -u):$(id -g) /c` if that matters.
-            _restore_config_ownership(str(temp_dir), docker_env)
+            # locally (CI runners are ephemeral).
+            _restore_config_ownership(str(temp_dir), image, docker_env)
             shutil.rmtree(temp_dir, ignore_errors=True)
 
 

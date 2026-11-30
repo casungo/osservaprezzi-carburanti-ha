@@ -9,10 +9,11 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
-from homeassistant.config_entries import SOURCE_USER
+from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import LocationSelector
 
@@ -134,6 +135,7 @@ async def _exercise_profile(
     if not configured_ids:
         raise AssertionError("No configured stations after exercising the flows")
     state_summary = await _wait_for_station_states(hass, configured_ids)
+    _assert_v3_hub_and_entities(hass, configured_ids)
     await _exercise_services(hass, configured_ids[0])
     reload_summary = await _exercise_reload(hass, configured_ids[0])
     return {
@@ -557,6 +559,58 @@ async def _wait_for_station_states(
     raise AssertionError(f"Stations did not expose live states: {summary}")
 
 
+def _assert_v3_hub_and_entities(hass: HomeAssistant, configured_ids: list[str]) -> None:
+    """Verify the v3 Hub, station subentries, and their registered entities."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    legacy_entries = [
+        entry.entry_id
+        for entry in entries
+        if entry.version < 3 or entry.data.get("_migrated_to_hub")
+    ]
+    _assert(not legacy_entries, f"Legacy entries remain after migration: {legacy_entries}")
+    active_entries = [entry for entry in entries if entry.state is ConfigEntryState.LOADED]
+    _assert(len(active_entries) == 1, f"Expected one loaded entry, got {active_entries}")
+    hub = active_entries[0]
+    _assert(hub.version == 3 and hub.unique_id == "hub", f"Invalid v3 Hub entry: {hub}")
+    station_ids = {
+        str(subentry.data[CONF_STATION_ID])
+        for subentry in hub.subentries.values()
+        if subentry.subentry_type == "station"
+    }
+    _assert(station_ids == set(configured_ids), f"Unexpected Hub station subentries: {station_ids}")
+
+    entities = [
+        entity
+        for entity in er.async_entries_for_config_entry(er.async_get(hass), hub.entry_id)
+        if entity.platform == DOMAIN
+    ]
+    hub_entities = {
+        (entity.domain, entity.unique_id): entity.entity_id
+        for entity in entities
+        if entity.config_subentry_id is None
+    }
+    for key in (
+        ("sensor", "hub_csv_registry_last_update"),
+        ("sensor", "hub_monitored_stations"),
+        ("button", "hub_refresh_all_prices"),
+        ("button", "hub_update_station_registry"),
+    ):
+        _assert(key in hub_entities, f"Missing Hub entity: {key}")
+    monitored = hass.states.get(hub_entities["sensor", "hub_monitored_stations"])
+    _assert(
+        monitored is not None and monitored.state == str(len(configured_ids)),
+        f"Expected Hub to monitor {len(configured_ids)} stations, got {monitored}",
+    )
+    event_ids = {entity.unique_id for entity in entities if entity.domain == "event"}
+    missing_events = {f"{station_id}_price_changed" for station_id in configured_ids} - event_ids
+    _assert(not missing_events, f"Missing station event entities: {missing_events}")
+    for prefix in ("market_cheapest_", "market_average_"):
+        _assert(
+            any(domain == "sensor" and uid.startswith(prefix) for domain, uid in hub_entities),
+            f"Missing Hub Market Summary sensor with prefix {prefix}",
+        )
+
+
 async def _exercise_services(hass: HomeAssistant, station_id: str) -> None:
     """Call real integration services and verify JSON responses/state refresh."""
     for service in (SERVICE_COMPARE_STATIONS, SERVICE_SEARCH_REGISTRY, SERVICE_REFRESH_PRICES):
@@ -580,6 +634,52 @@ async def _exercise_services(hass: HomeAssistant, station_id: str) -> None:
         f"Station missing from comparison: {comparison}",
     )
 
+    located_comparison = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_COMPARE_STATIONS,
+        {"quantity": 10, "location": ROME},
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(located_comparison, dict), f"Invalid comparison: {located_comparison}"
+    ranking = located_comparison.get("ranking")
+    assert isinstance(ranking, list), f"Invalid comparison ranking: {ranking}"
+    if ranking:
+        _assert(
+            all(isinstance(row, dict) and "estimated_total_eur" in row for row in ranking)
+            and any(isinstance(row, dict) and "distance_km" in row for row in ranking),
+            f"Comparison ranking missing estimated totals or distances: {ranking}",
+        )
+
+    hub = hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, "hub")
+    assert hub is not None, "Missing Hub config entry"
+    hub_device = next(
+        (
+            device
+            for device in dr.async_entries_for_config_entry(dr.async_get(hass), hub.entry_id)
+            if (DOMAIN, "hub") in device.identifiers
+        ),
+        None,
+    )
+    assert hub_device is not None, "Missing Hub device"
+    hub_comparison = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_COMPARE_STATIONS,
+        target={"device_id": hub_device.id},
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(hub_comparison, dict), f"Invalid Hub comparison: {hub_comparison}"
+    hub_stations = hub_comparison.get("stations")
+    assert isinstance(hub_stations, dict), f"Invalid Hub comparison stations: {hub_stations}"
+    hub_station_ids = {
+        str(data.get("station_id")) for data in hub_stations.values() if isinstance(data, dict)
+    }
+    _assert(
+        hub_station_ids == _configured_station_ids(hass),
+        f"Hub comparison did not return all configured stations: {hub_station_ids}",
+    )
+
     search: Any = await hass.services.async_call(
         DOMAIN,
         SERVICE_SEARCH_REGISTRY,
@@ -589,6 +689,24 @@ async def _exercise_services(hass: HomeAssistant, station_id: str) -> None:
     )
     _assert(isinstance(search, dict), f"Invalid registry response: {search}")
     _assert(search.get("result_count", 0) <= 1, f"Registry limit failed: {search}")
+
+    nearby_search = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SEARCH_REGISTRY,
+        {"location": ROME, "radius_km": 20, "limit": 1},
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(nearby_search, dict), f"Invalid nearby registry response: {nearby_search}"
+    results = nearby_search.get("results")
+    _assert(
+        nearby_search.get("result_count") == 1
+        and isinstance(results, list)
+        and len(results) == 1
+        and isinstance(results[0], dict)
+        and "distance_km" in results[0],
+        f"Invalid nearby registry result: {nearby_search}",
+    )
 
     refresh = await hass.services.async_call(
         DOMAIN,
@@ -627,6 +745,17 @@ async def _exercise_reload(hass: HomeAssistant, station_id: str) -> dict[str, An
         for subentry in getattr(entry, "subentries", {}).values()
         if subentry.subentry_type == "station" and subentry.data.get(CONF_STATION_ID)
     ]
+
+    def hub_entity_ids() -> dict[tuple[str, str], str]:
+        return {
+            (entity.domain, entity.unique_id): entity.entity_id
+            for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+            if entity.platform == DOMAIN
+            and entity.config_subentry_id is None
+            and entity.unique_id.startswith(("hub_", "market_"))
+        }
+
+    hub_before = hub_entity_ids()
     _assert(await hass.config_entries.async_reload(entry.entry_id), "Config entry reload failed")
     await _wait_for_station_states(hass, station_ids or [station_id])
     after = sorted(
@@ -635,6 +764,8 @@ async def _exercise_reload(hass: HomeAssistant, station_id: str) -> dict[str, An
         if entity.platform == DOMAIN and str(entity.unique_id).startswith(f"{station_id}_")
     )
     _assert(before == after, f"Entity IDs changed after reload: {before} -> {after}")
+    hub_after = hub_entity_ids()
+    _assert(hub_before == hub_after, f"Hub entity IDs changed: {hub_before} -> {hub_after}")
     return {"station_id": station_id, "entity_count": len(after)}
 
 

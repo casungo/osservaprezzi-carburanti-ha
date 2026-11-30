@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import sqlite3
 import time
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import Mock
 
 import pytest
 
@@ -21,6 +23,37 @@ def regression_script() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_restore_config_ownership_uses_selected_image(
+    regression_script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(os, "getuid", lambda: 123, raising=False)
+    monkeypatch.setattr(os, "getgid", lambda: 456, raising=False)
+    run = Mock()
+    monkeypatch.setattr(regression_script, "_run", run)
+    image = "ghcr.io/home-assistant/home-assistant:test"
+    docker_env = {"DOCKER_API_VERSION": "1.44"}
+
+    regression_script._restore_config_ownership(str(tmp_path), image, docker_env)
+
+    run.assert_called_once_with(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--entrypoint",
+            "chown",
+            "-v",
+            f"{tmp_path}:/config",
+            image,
+            "-R",
+            "123:456",
+            "/config",
+        ],
+        timeout=120,
+        env=docker_env,
+    )
 
 
 @pytest.mark.parametrize(

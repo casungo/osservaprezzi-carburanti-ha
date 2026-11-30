@@ -373,7 +373,7 @@ class TestStationProcessing:
         result = coordinator._process_station_data(payload)
 
         assert result["station_info"] == {
-            "id": 123,
+            "id": "123",
             "name": "Station",
             "nomeImpianto": "Plant",
             "address": "Street",

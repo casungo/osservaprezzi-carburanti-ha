@@ -465,8 +465,9 @@ async def test_config_entry_lifecycle_and_services(hass: HomeAssistant, monkeypa
     assert hass.states.get(open_entity_id).state == "on"
     assert comparison["ranking"][0]["distance_km"] == 0
     for row in comparison["ranking"]:
+        assert row["station_id"] == STATION_ID
         assert row["estimated_total_eur"] == round(row["price"] * 2.5, 2)
-    assert comparison["stations"][next(iter(entry.subentries))]["station_id"] == int(STATION_ID)
+    assert comparison["stations"][next(iter(entry.subentries))]["station_id"] == STATION_ID
     json.dumps(comparison)
     refresh = await hass.services.async_call(
         DOMAIN,

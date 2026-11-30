@@ -1298,17 +1298,18 @@ def _market_state(coordinators, **options):
     )
 
 
-def test_market_summary_prices_across_stations(monkeypatch):
+@pytest.mark.parametrize(("station_id", "expected_id"), [(2, "2"), ("2", "2"), (None, None)])
+def test_market_summary_prices_across_stations(monkeypatch, station_id, expected_id):
     monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: None)
     hass = SimpleNamespace(data={DOMAIN: {}})
     coordinators = [
         SimpleNamespace(
             data={
-                "station_info": {"id": name, "name": name, "brand": "brand"},
+                "station_info": {"id": raw_id, "name": name, "brand": "brand"},
                 "fuels": {"benzina_self": {"price": price, "last_update": "today"}},
             }
         )
-        for name, price in (("one", 1.8), ("two", 1.6))
+        for raw_id, name, price in (("1", "one", 1.8), (station_id, "two", 1.6))
     ]
     state = _market_state(coordinators)
     state.refresh()
@@ -1317,7 +1318,7 @@ def test_market_summary_prices_across_stations(monkeypatch):
     assert average.available
     assert cheapest.native_value == 1.6
     assert cheapest.extra_state_attributes == {
-        "station_id": "two",
+        "station_id": expected_id,
         "station_name": "two",
         "brand": "brand",
         "service_mode": "self",

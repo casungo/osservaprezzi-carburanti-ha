@@ -307,8 +307,9 @@ class OsservaprezziCheapestFuelSensor(MarketSummarySensor):
         if summary is None:
             return {"stations_compared": 0}
         cheapest = summary.cheapest
+        raw_id = cheapest.station.get("id")
         return {
-            "station_id": cheapest.station.get("id"),
+            "station_id": str(raw_id) if raw_id is not None else None,
             "station_name": station_display_name(cheapest.station),
             "brand": cheapest.station.get("brand"),
             "service_mode": cheapest.mode,

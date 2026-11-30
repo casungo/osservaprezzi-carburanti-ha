@@ -123,7 +123,7 @@ class StationPayload(TypedDict):
 class ProcessedStationInfo(TypedDict, total=False):
     """Station information exposed to Home Assistant entities."""
 
-    id: int | str
+    id: str | None
     name: str | None
     nomeImpianto: str | None
     address: str | None

@@ -322,7 +322,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         history_cutoff = (now.date() - timedelta(days=29)).isoformat()
 
         station_info: ProcessedStationInfo = {
-            "id": station_id,
+            "id": station_id_str,
             "name": data.get("name"),
             "nomeImpianto": data.get("nomeImpianto"),
             "address": data.get("address"),

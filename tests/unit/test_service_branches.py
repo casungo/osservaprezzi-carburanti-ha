@@ -178,7 +178,7 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
     coord_open = _FakeCoord(
         {
             "station_info": {
-                "id": "1",
+                "id": 1,
                 "name": "Near Open",
                 "brand": "Brand A",
                 "address": "Via 1",
@@ -244,7 +244,7 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
     )
     coord_no_hours = _FakeCoord(
         {
-            "station_info": {"id": "3", "name": "No Hours"},
+            "station_info": {"name": "No Hours"},
             "opening_hours": [],
             "fuels": {},
         }
@@ -273,6 +273,13 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
             SimpleNamespace(data={"fuel_type": "benzina", "service_mode": "self", "quantity": 50})
         )
     )
+    assert {
+        station["station_name"]: station["station_id"] for station in res["stations"].values()
+    } == {
+        "Near Open": "1",
+        "Far Closed": "2",
+        "No Hours": None,
+    }
     assert [item["station_id"] for item in res["ranking"]] == ["2", "1"]
     assert res["ranking"][0]["estimated_total_eur"] == 85.0
     assert res["ranking"][0]["savings_eur"] == 5.0

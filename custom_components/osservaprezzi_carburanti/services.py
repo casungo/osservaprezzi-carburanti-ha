@@ -303,6 +303,8 @@ def async_register_services(hass: HomeAssistant) -> None:
             if not coordinator.data:
                 continue
             station_info = coordinator.data.get("station_info", {})
+            raw_id = station_info.get("id")
+            station_id = str(raw_id) if raw_id is not None else None
             station_name = station_display_name(station_info, subentry_id)
             station_options = {
                 **getattr(getattr(coordinator, "config_entry", None), "options", {}),
@@ -334,7 +336,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 }
             comparison[subentry_id] = {
                 "station_name": station_name,
-                "station_id": station_info.get("id"),
+                "station_id": station_id,
                 "brand": station_info.get("brand"),
                 "address": station_info.get("address"),
                 "fuels": fuels,
@@ -374,7 +376,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                     continue
                 row: dict[str, Any] = {
                     "subentry_id": subentry_id,
-                    "station_id": station_info.get("id"),
+                    "station_id": station_id,
                     "station_name": station_name,
                     "brand": station_info.get("brand"),
                     "address": station_info.get("address"),

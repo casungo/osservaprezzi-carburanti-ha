@@ -93,7 +93,7 @@ def test_real_station_payload_snapshot_maps_expected_coordinator_output() -> Non
 
     processed = coordinator._process_station_data(station_payload)
 
-    assert processed["station_info"]["id"] == 54233
+    assert processed["station_info"]["id"] == "54233"
     assert processed["station_info"]["name"] == "UNION - BORGHESANO LUCCHESE"
     assert processed["station_info"]["latitude"] == 41.8947
     assert processed["station_info"]["longitude"] == 12.49348

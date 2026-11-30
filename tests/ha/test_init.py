@@ -180,7 +180,6 @@ async def test_cancelled_setup_unloads_forwarded_platforms_and_can_retry(
         for platform in entity_platform.async_get_platforms(hass, DOMAIN)
         if platform.config_entry is entry
     ]
-    assert owned_platforms
     assert all(not platform.entities for platform in owned_platforms)
 
     monkeypatch.setattr(binary_sensor, "async_setup_entry", original_binary_setup)

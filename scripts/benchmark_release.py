@@ -9,6 +9,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import sqlite3
 import statistics
@@ -26,6 +27,10 @@ DOMAIN = "osservaprezzi_carburanti"
 CSV_URL = "https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv"
 API_URL = "https://carburanti.mise.gov.it/ospzApi/registry/servicearea/"
 DEFAULT_IMAGE = "ghcr.io/home-assistant/home-assistant:stable"
+LOG_ERROR_PATTERNS = (
+    re.compile(rf"Detected that custom integration '?{DOMAIN}\b'?", re.IGNORECASE),
+    re.compile(r"Traceback \(most recent call last\)", re.IGNORECASE),
+)
 
 
 def run(command: list[str], *, timeout: int = 120) -> str:
@@ -248,6 +253,15 @@ def recorder_counts(profile: Path) -> dict[str, int]:
     return {entity_id: count for entity_id, count in rows if entity_id in identities.values()}
 
 
+def _log_errors(log_text: str) -> list[str]:
+    """Return container log lines reporting integration deprecations or tracebacks."""
+    return [
+        line
+        for line in log_text.splitlines()
+        if any(pattern.search(line) for pattern in LOG_ERROR_PATTERNS)
+    ]
+
+
 def measure(
     image_id: str,
     source: Path,
@@ -301,21 +315,25 @@ def measure(
             raise TimeoutError(f"No KPI result within {args.timeout}s")
         result["boot_to_report_seconds"] = time.monotonic() - boot_started
     finally:
-        # Docker writes HA logs to stderr; capture both streams for diagnosis.
-        logged = subprocess.run(
-            ["docker", "logs", name], capture_output=True, text=True, check=True
-        )
-        (profile.parent / f"{profile.name}.log").write_text(
-            logged.stdout + logged.stderr, encoding="utf-8"
-        )
         stopped = subprocess.run(
             ["docker", "stop", "--time", "30", name], capture_output=True, text=True, timeout=45
         )
         inspection = json.loads(run(["docker", "inspect", name]))[0]["State"]
-        if stopped.returncode != 0 or inspection["ExitCode"] != 0 or inspection["OOMKilled"]:
-            run(["docker", "rm", "-f", name])
+        clean_shutdown = (
+            stopped.returncode == 0 and inspection["ExitCode"] == 0 and not inspection["OOMKilled"]
+        )
+        try:
+            # Capture both streams after shutdown so unload warnings are included.
+            logged = subprocess.run(
+                ["docker", "logs", name], capture_output=True, text=True, check=True
+            )
+            log_text = logged.stdout + logged.stderr
+            (profile.parent / f"{profile.name}.log").write_text(log_text, encoding="utf-8")
+        finally:
+            run(["docker", "rm", name] if clean_shutdown else ["docker", "rm", "-f", name])
+        if not clean_shutdown:
             raise RuntimeError(f"HA did not shut down cleanly: {inspection}")
-        run(["docker", "rm", name])
+    result["log_errors"] = _log_errors(log_text)
     run(
         [
             "docker",
@@ -440,7 +458,9 @@ def compare(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
-def guardrails(result: dict[str, Any], repeats: int, stations: int, reloads: int) -> list[str]:
+def guardrails(
+    result: dict[str, Any], repeats: int, stations: int, reloads: int, *, role: str = "candidate"
+) -> list[str]:
     """Validate correctness independently from noisy performance observations."""
     failures = [
         key
@@ -454,6 +474,8 @@ def guardrails(result: dict[str, Any], repeats: int, stations: int, reloads: int
         )
         if key not in result or result[key]
     ]
+    if role != "baseline" and result.get("log_errors"):
+        failures.append("log_errors")
     if result.get("fuel_availability_end_fraction") != 1:
         failures.append("fuel_availability_end_fraction")
     if result.get("refresh_station_requests") != repeats * stations:
@@ -628,7 +650,7 @@ def main() -> None:
             )
             report["runs"].append({"role": role, "round": round_index + 1, "result": result})
             report["guardrail_failures"][name] = guardrails(
-                result, args.repeats, len(args.station_ids), args.reloads
+                result, args.repeats, len(args.station_ids), args.reloads, role=role
             )
             (output / "partial-results.json").write_text(
                 json.dumps(report, indent=2), encoding="utf-8"
@@ -645,7 +667,7 @@ def main() -> None:
     )
     report["upgrade"] = upgraded
     report["guardrail_failures"]["upgrade"] = guardrails(
-        upgraded, args.repeats, len(args.station_ids), args.reloads
+        upgraded, args.repeats, len(args.station_ids), args.reloads, role="upgrade"
     )
     baseline_identities = report["runs"][0]["result"]["identities"]
     legacy_removed = tuple(upgraded.get("legacy_removed_suffixes", ()))

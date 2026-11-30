@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from datetime import UTC, datetime
+from importlib.util import module_from_spec, spec_from_file_location
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
@@ -829,6 +830,20 @@ def test_config_flow_coordinates_rejects_invalid_radius(monkeypatch, radius):
 
     assert result["errors"] == {"base": "invalid_radius"}
     flow.hass.async_add_executor_job.assert_not_awaited()
+
+
+def test_config_flow_uses_probatio_on_ha_2026_10(monkeypatch):
+    probatio = SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "probatio", probatio)
+    monkeypatch.setattr(sys.modules["homeassistant.const"], "MINOR_VERSION", 10)
+    spec = spec_from_file_location(
+        f"{config_flow.__package__}._probatio_flow", config_flow.__file__
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    flow_module = module_from_spec(spec)
+    spec.loader.exec_module(flow_module)
+    assert flow_module.vol is probatio
 
 
 def test_config_flow_coordinates_schema(monkeypatch):

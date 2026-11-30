@@ -9,7 +9,6 @@ from math import isfinite
 from typing import Any, cast
 
 import aiohttp
-import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.config_entries import (
@@ -18,6 +17,7 @@ from homeassistant.config_entries import (
     SubentryFlowContext,
     SubentryFlowResult,
 )
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowContext, FlowHandler, FlowResult
 from homeassistant.exceptions import HomeAssistantError
@@ -71,6 +71,12 @@ from .data_helpers import (
 )
 from .discovery import StationCandidate, find_nearby_stations, find_stations_by_area
 from .runtime import OsservaprezziConfigEntry, StationRuntimeData
+
+# HA 2026.10 switched its config flow schemas to Probatio.
+if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 10):
+    import probatio as vol
+else:
+    import voluptuous as vol  # type: ignore[no-redef]
 
 _LOGGER = logging.getLogger(__name__)
 

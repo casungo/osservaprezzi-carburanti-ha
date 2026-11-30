@@ -140,6 +140,30 @@ def test_flags_require_absolute_relative_and_noise_thresholds(benchmark):
     assert row([100, 100], [70, 70])["delta_percent"] == -30
 
 
+def test_log_errors_detect_frame_warnings_and_tracebacks(benchmark):
+    quoted = "Detected that custom integration 'osservaprezzi_carburanti' calls a deprecated API"
+    unquoted = "Detected that custom integration osservaprezzi_carburanti calls a deprecated API"
+    traceback = "Traceback (most recent call last):"
+    lines = [
+        "Detected that custom integration osservaprezzi_carburanti_other calls a deprecated API",
+        "Detected that custom integration another_integration calls a deprecated API",
+        quoted,
+        unquoted,
+        traceback,
+    ]
+    assert benchmark._log_errors("\n".join(lines)) == [quoted, unquoted, traceback]
+    assert benchmark._log_errors("Home Assistant started") == []
+
+
+@pytest.mark.parametrize("role", ["baseline", "candidate", "upgrade"])
+def test_log_errors_guardrail_gates_candidate_and_upgrade(benchmark, role):
+    result = {"log_errors": ["Traceback (most recent call last):"]}
+    failures = benchmark.guardrails(result, 2, 4, 1, role=role)
+    assert ("log_errors" in failures) == (role != "baseline")
+    result["log_errors"] = []
+    assert "log_errors" not in benchmark.guardrails(result, 2, 4, 1, role=role)
+
+
 def test_correctness_guardrails_do_not_accept_hidden_cache_success(benchmark):
     result = {
         "fuel_availability_end_fraction": 1,

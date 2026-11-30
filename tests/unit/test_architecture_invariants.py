@@ -280,6 +280,9 @@ def test_global_services_only_registered_in_services_module() -> None:
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 _, attr = _call_name(node)
+                assert attr != "async_register_admin_service", (
+                    f"Register admin services only in services.py, not {path.name}:{node.lineno}"
+                )
                 assert attr not in {"async_register", "async_remove"} or (
                     isinstance(node.func, ast.Attribute)
                     and not (

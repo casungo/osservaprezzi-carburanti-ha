@@ -16,6 +16,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
 
@@ -519,9 +520,14 @@ def async_register_services(hass: HomeAssistant) -> None:
             "registry_is_stale": snapshot.is_stale,
         }
 
+    admin_registrations = (
+        (SERVICE_FORCE_CSV_UPDATE, _handle_force_csv_update),
+        (SERVICE_CLEAR_CACHE, _handle_clear_cache),
+    )
+    for name, handler in admin_registrations:
+        async_register_admin_service(hass, DOMAIN, name, handler)
+
     registrations: tuple[tuple[str, Callable[..., Any], dict[str, Any]], ...] = (
-        (SERVICE_FORCE_CSV_UPDATE, _handle_force_csv_update, {}),
-        (SERVICE_CLEAR_CACHE, _handle_clear_cache, {}),
         (
             SERVICE_COMPARE_STATIONS,
             _handle_compare_stations,
@@ -540,4 +546,7 @@ def async_register_services(hass: HomeAssistant) -> None:
     )
     for name, handler, options in registrations:
         hass.services.async_register(DOMAIN, name, handler, **options)
-    domain_data.services_registered = tuple(name for name, _, _ in registrations)
+    domain_data.services_registered = (
+        *(name for name, _ in admin_registrations),
+        *(name for name, _, _ in registrations),
+    )

@@ -215,6 +215,10 @@ def _json_loads_object(raw):
     return value
 
 
+def _async_register_admin_service(hass, domain, service, handler):
+    hass.services.async_register(domain, service, handler, admin_only=True)
+
+
 def _mock_ha_modules():
     ha_modules = [
         "homeassistant",
@@ -235,6 +239,7 @@ def _mock_ha_modules():
         "homeassistant.helpers.entity_platform",
         "homeassistant.helpers.selector",
         "homeassistant.helpers.issue_registry",
+        "homeassistant.helpers.service",
         "homeassistant.helpers.storage",
         "homeassistant.helpers.target",
         "homeassistant.helpers.update_coordinator",
@@ -284,6 +289,9 @@ def _mock_ha_modules():
         "homeassistant.helpers.update_coordinator"
     ].DataUpdateCoordinator = _MockCoordinatorEntity
     sys.modules["homeassistant.helpers.update_coordinator"].UpdateFailed = _SentinelUpdateFailed
+    sys.modules[
+        "homeassistant.helpers.service"
+    ].async_register_admin_service = _async_register_admin_service
     sys.modules["homeassistant.helpers.issue_registry"].IssueSeverity = MagicMock(
         ERROR="error", WARNING="warning"
     )

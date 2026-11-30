@@ -15,12 +15,14 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from homeassistant.components.config import device_registry as device_registry_commands
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import MATCH_ALL, STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
+from homeassistant.core import Context
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_platform, issue_registry
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from custom_components.osservaprezzi_carburanti import (
@@ -40,7 +42,9 @@ from custom_components.osservaprezzi_carburanti.const import (
     DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     HUB_UNIQUE_ID,
+    SERVICE_CLEAR_CACHE,
     SERVICE_COMPARE_STATIONS,
+    SERVICE_FORCE_CSV_UPDATE,
     SERVICE_REFRESH_PRICES,
 )
 from custom_components.osservaprezzi_carburanti.csv_manager import (
@@ -82,6 +86,40 @@ async def test_unloaded_hub_diagnostics_includes_configured_stations(hass):
         subentry_id: {"data": {CONF_STATION_ID: "**REDACTED**"}, "coordinator": None}
         for subentry_id in entry.subentries
     }
+
+
+@pytest.mark.parametrize("service", [SERVICE_CLEAR_CACHE, SERVICE_FORCE_CSV_UPDATE])
+async def test_maintenance_service_permissions(
+    hass, monkeypatch, hass_read_only_user, hass_admin_user, service
+):
+    assert await async_setup_component(hass, DOMAIN, {})
+    manager = get_shared_csv_manager(hass)
+    clear_cache = AsyncMock(return_value=True)
+    initialize = AsyncMock(return_value=True)
+    update_csv = AsyncMock(return_value=True)
+    monkeypatch.setattr(manager, "async_clear_cache", clear_cache)
+    monkeypatch.setattr(manager, "async_initialize", initialize)
+    monkeypatch.setattr(manager, "async_update_csv_data", update_csv)
+
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN, service, blocking=True, context=Context(user_id=hass_read_only_user.id)
+        )
+    clear_cache.assert_not_awaited()
+    initialize.assert_not_awaited()
+    update_csv.assert_not_awaited()
+
+    for context in (Context(user_id=hass_admin_user.id), Context()):
+        await hass.services.async_call(DOMAIN, service, blocking=True, context=context)
+
+    if service == SERVICE_CLEAR_CACHE:
+        assert clear_cache.await_count == initialize.await_count == 2
+        update_csv.assert_not_awaited()
+    else:
+        assert update_csv.await_count == 2
+        update_csv.assert_awaited_with(force_update=True)
+        clear_cache.assert_not_awaited()
+        initialize.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

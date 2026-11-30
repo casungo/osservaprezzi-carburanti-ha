@@ -19,7 +19,10 @@ from custom_components.osservaprezzi_carburanti.const import (
     SERVICE_CLEAR_CACHE,
     SERVICE_COMPARE_STATIONS,
     SERVICE_FORCE_CSV_UPDATE,
+    SERVICE_REFRESH_PRICES,
+    SERVICE_SEARCH_REGISTRY,
 )
+from custom_components.osservaprezzi_carburanti.runtime import get_domain_data
 
 
 class _Coordinator:
@@ -37,9 +40,12 @@ class _ServiceRegistry:
 
     def __init__(self) -> None:
         self.handlers = {}
+        self.admin_services = set()
 
-    def async_register(self, domain, service, handler, **kwargs) -> None:
+    def async_register(self, domain, service, handler, *, admin_only=False, **kwargs) -> None:
         self.handlers[(domain, service)] = handler
+        if admin_only:
+            self.admin_services.add((domain, service))
 
 
 def _add_hub(hass, **coordinators):
@@ -51,6 +57,26 @@ def _add_hub(hass, **coordinators):
         runtime_data=SimpleNamespace(stations=stations),
     )
     hass.config_entries = SimpleNamespace(async_entries=lambda domain: [entry])
+
+
+def test_maintenance_services_require_admin() -> None:
+    registry = _ServiceRegistry()
+    hass = SimpleNamespace(services=registry)
+
+    services_module.async_register_services(hass)
+
+    assert registry.admin_services == {
+        (DOMAIN, SERVICE_CLEAR_CACHE),
+        (DOMAIN, SERVICE_FORCE_CSV_UPDATE),
+    }
+    assert registry.handlers.keys() - registry.admin_services == {
+        (DOMAIN, SERVICE_COMPARE_STATIONS),
+        (DOMAIN, SERVICE_REFRESH_PRICES),
+        (DOMAIN, SERVICE_SEARCH_REGISTRY),
+    }
+    assert get_domain_data(hass).services_registered == tuple(
+        service for _, service in registry.handlers
+    )
 
 
 def test_compare_stations_skips_coordinators_without_prices(monkeypatch) -> None:

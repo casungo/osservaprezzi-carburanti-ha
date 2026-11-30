@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import sys
 from datetime import UTC, datetime, timedelta
@@ -1354,7 +1355,7 @@ def test_absent_station_survives_eviction_and_reload_until_cache_clear(
 
 @pytest.mark.parametrize(
     ("version", "cache_version"),
-    [("2.0", "3.0"), ("3.0", "2.0"), ("3.0", "3.0")],
+    [("1.0", "3.0"), ("3.0", "1.0"), ("3.0", "3.0")],
 )
 def test_metadata_version_is_checked_before_loading_registry(
     csv_manager, tmp_path, version, cache_version
@@ -1609,7 +1610,7 @@ def test_load_cache_with_extra_fields(csv_manager, tmp_path):
 
 
 @pytest.mark.parametrize("has_sidecar", [False, True])
-def test_v2_cache_initialization_downloads_and_replaces_registry(
+def test_initialize_migrates_v2_cache_without_csv_download(
     csv_manager, tmp_path, monkeypatch, has_sidecar
 ):
     cache = tmp_path / "cache.json"
@@ -1617,19 +1618,107 @@ def test_v2_cache_initialization_downloads_and_replaces_registry(
     csv_manager._cache_path = str(cache)
     csv_manager._metadata_path = str(metadata)
     now = datetime(2026, 6, 1, tzinfo=UTC)
+    monkeypatch.setattr(csv_module.dt_util, "parse_datetime", datetime.fromisoformat)
     monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
-    old_metadata = {"version": "2.0", "last_update": now.isoformat(), "csv_etag": '"old"'}
-    cache.write_text(json.dumps({**old_metadata, "stations": {"old": {"id": "old"}}}))
+    old_metadata = {
+        "version": "2.0",
+        "last_update": now.isoformat(),
+        "station_count": 2,
+        "station_types": ["Stradale"],
+        "csv_separator": ";",
+        "csv_etag": '"old"',
+        "csv_last_modified": "Mon, 01 Jun 2026 00:00:00 GMT",
+    }
+    expected = {
+        "1": {"id": "1", "brand": None, "station_type": "Stradale", "custom": ["È"]},
+        "2": {"id": "2", "latitude": 42.5},
+    }
+    cache.write_text(
+        json.dumps({**old_metadata, "stations": {"1": expected["1"], "2": {"latitude": 42.5}}})
+    )
     if has_sidecar:
         metadata.write_text(json.dumps(old_metadata))
-    session = FakeCSVSession(FakeCSVResponse(text="\n".join(PIPE_CSV_LINES)))
+        assert asyncio.run(csv_manager.async_load_metadata())
+        assert not csv_manager._stations_cache
+        assert csv_manager.last_update == now
+        assert csv_manager.registry_status()["station_count"] == 2
+        assert csv_manager.registry_station_types() == ("Stradale",)
+        assert csv_manager._csv_etag == old_metadata["csv_etag"]
+        assert csv_manager._csv_last_modified == old_metadata["csv_last_modified"]
+    session = FakeCSVSession(AssertionError("Registry must load without a network request"))
     csv_manager.session = session
 
+    def registry_hash(stations):
+        return hashlib.sha256(
+            json.dumps(stations, sort_keys=True, ensure_ascii=False, default=dict).encode()
+        ).hexdigest()
+
     assert asyncio.run(csv_manager.async_initialize())
-    assert set(csv_manager._stations_cache) == {"12345", "67890"}
-    assert len(session.calls) == 1
-    assert "If-None-Match" not in session.calls[0][1]["headers"]
+    assert not session.calls
+    assert csv_manager._stations_cache == expected
+    assert registry_hash(csv_manager._stations_cache) == registry_hash(expected)
     payload = json.loads(cache.read_text())
-    assert payload["version"] == json.loads(metadata.read_text())["version"] == "3.0"
+    expected_metadata = {**old_metadata, "version": "3.0"}
+    assert json.loads(metadata.read_text()) == expected_metadata
+    assert {key: payload[key] for key in expected_metadata} == expected_metadata
     assert len(payload["stations"]) == 2
-    assert "missing_fields" not in payload
+    assert all(isinstance(row, list) for row in payload["stations"])
+    fields = payload["fields"]
+    assert fields.index("brand") not in payload["missing_fields"]["1"]
+    assert fields.index("brand") in payload["missing_fields"]["2"]
+    assert fields.index("custom") in payload["missing_fields"]["2"]
+
+    csv_manager._stations_cache.clear()
+    assert asyncio.run(csv_manager.async_load_cached_data())
+    assert csv_manager._stations_cache == expected
+    assert registry_hash(csv_manager._stations_cache) == registry_hash(expected)
+
+
+@pytest.mark.parametrize(
+    "stations", [None, [], {"": {}}, {"1": []}, {"1": {"id": "2"}}, {"1": {"id": 1}}]
+)
+def test_invalid_v2_cache_is_rejected(csv_manager, tmp_path, caplog, stations):
+    cache = tmp_path / "cache.json"
+    csv_manager._cache_path = str(cache)
+    csv_manager._metadata_path = str(tmp_path / "metadata.json")
+    payload = {"version": "2.0", "stations": stations}
+    cache.write_text(json.dumps(payload))
+
+    assert not asyncio.run(csv_manager.async_load_cached_data())
+    assert not csv_manager._stations_cache
+    assert json.loads(cache.read_text()) == payload
+    assert "Error loading cached data" in caplog.text
+
+
+@pytest.mark.parametrize("failed_file", ["cache.json", "metadata.json"])
+def test_v2_cache_load_survives_failed_rewrite(
+    csv_manager, tmp_path, monkeypatch, caplog, failed_file
+):
+    monkeypatch.setattr(csv_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    cache = tmp_path / "cache.json"
+    metadata = tmp_path / "metadata.json"
+    csv_manager._cache_path = str(cache)
+    csv_manager._metadata_path = str(metadata)
+    legacy_metadata = {"version": "2.0", "last_update": "2026-06-01T00:00:00+00:00"}
+    stations = {"1": {"id": "1"}}
+    cache.write_text(json.dumps({**legacy_metadata, "stations": stations}))
+    metadata.write_text(json.dumps(legacy_metadata))
+    write = csv_module._write_json_file_atomic_sync
+
+    def fail_write(path, data):
+        if Path(path).name == failed_file:
+            raise OSError("read-only")
+        write(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(csv_module, "_write_json_file_atomic_sync", fail_write)
+        assert asyncio.run(csv_manager.async_load_cached_data())
+        assert csv_manager._stations_cache == stations
+        assert "Could not rewrite v2 station cache" in caplog.text
+        assert json.loads((tmp_path / failed_file).read_text())["version"] == "2.0"
+
+    csv_manager._stations_cache.clear()
+    assert asyncio.run(csv_manager.async_load_cached_data())
+    assert csv_manager._stations_cache == stations
+    assert json.loads(cache.read_text())["version"] == "3.0"
+    assert json.loads(metadata.read_text())["version"] == "3.0"

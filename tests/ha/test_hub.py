@@ -1253,3 +1253,65 @@ async def test_device_removal_protects_hub_and_configured_station(
             assert not response["success"]
             assert "rejected by integration" in response["error"]["message"]
             assert registry.async_get(device.id) is not None
+
+
+async def test_hub_boots_offline_with_v2_registry_cache(hass, aioclient_mock):
+    entry = hub("123")
+    entry.add_to_hass(hass)
+    subentry_id = next(iter(entry.subentries))
+    now = dt_util.utcnow()
+    restored_station = {"id": "123", "name": "Station 123"}
+    await Store(hass, 1, f"{DOMAIN}.{subentry_id}.data").async_save(
+        {
+            "station_info": restored_station,
+            "fuels": {},
+            "services": [],
+            "opening_hours": [],
+            "last_update": now.isoformat(),
+        }
+    )
+
+    cache = Path(hass.config.path(".storage", f"{DOMAIN}_cache.json"))
+    sidecar = Path(hass.config.path(".storage", f"{DOMAIN}_cache_metadata.json"))
+    cached_station = {**restored_station, "brand": None, "station_type": "Stradale"}
+    registry_updated_at = now - timedelta(hours=1)
+    metadata = {
+        "version": "2.0",
+        "last_update": registry_updated_at.isoformat(),
+        "station_count": 1,
+        "station_types": ["Stradale"],
+        "csv_etag": '"legacy"',
+        "csv_last_modified": "Mon, 01 Jun 2026 00:00:00 GMT",
+    }
+
+    def write_cache():
+        cache.parent.mkdir(exist_ok=True)
+        cache.write_text(json.dumps({**metadata, "stations": {"123": cached_station}}))
+        sidecar.write_text(json.dumps(metadata))
+
+    def read_cache():
+        return json.loads(cache.read_text()), json.loads(sidecar.read_text())
+
+    await hass.async_add_executor_job(write_cache)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data.stations[subentry_id].coordinator
+    assert coordinator.data["station_info"] == restored_station
+
+    manager = get_shared_csv_manager(hass)
+    assert not manager._stations_cache
+    assert manager.last_update == registry_updated_at
+    assert manager.registry_status()["station_count"] == 1
+    assert manager.registry_station_types() == ("Stradale",)
+
+    snapshot = await manager.async_ensure_registry()
+    assert [dict(station) for station in snapshot.stations] == [cached_station]
+    payload, migrated_metadata = await hass.async_add_executor_job(read_cache)
+    assert payload["version"] == migrated_metadata["version"] == CACHE_VERSION
+    assert migrated_metadata == {**metadata, "version": CACHE_VERSION, "csv_separator": "|"}
+    row = payload["stations"][0]
+    assert isinstance(row, list)
+    assert row[payload["fields"].index("id")] == "123"
+    assert payload["fields"].index("operator") in payload["missing_fields"]["123"]
+    assert not aioclient_mock.mock_calls
+    assert await hass.config_entries.async_unload(entry.entry_id)

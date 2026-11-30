@@ -33,6 +33,7 @@ from .runtime import get_domain_data
 _LOGGER = logging.getLogger(__name__)
 
 CACHE_VERSION = "3.0"
+_LEGACY_CACHE_VERSION = "2.0"
 CSV_INIT_RETRY_COOLDOWN_SECONDS = 300
 CSV_CONNECT_TIMEOUT_SECONDS = 15
 CSV_IDLE_EVICTION_SECONDS = 300
@@ -68,6 +69,22 @@ def _load_json_file_sync(path: str) -> dict[str, Any]:
     """Read and decode a JSON document synchronously."""
     with open(path, "rb") as file_handle:
         return json_loads_object(file_handle.read())
+
+
+def _decode_v2_stations(cache_data: dict[str, Any]) -> dict[str, StationRecord]:
+    """Validate and decode station mappings from a v2 cache."""
+    records = cache_data.get("stations")
+    if not isinstance(records, dict):
+        raise ValueError("Cache stations must be an object of station objects")
+
+    stations: dict[str, StationRecord] = {}
+    for station_id, record in records.items():
+        if not isinstance(station_id, str) or not station_id or not isinstance(record, dict):
+            raise ValueError("Cache station must have a non-empty string key and an object record")
+        if record.get("id", station_id) != station_id:
+            raise ValueError("Cache station id must match its key")
+        stations[station_id] = StationRecord.from_mapping({**record, "id": station_id})
+    return stations
 
 
 def _decode_station_rows(cache_data: dict[str, Any]) -> dict[str, StationRecord]:
@@ -500,7 +517,7 @@ class CSVStationManager:
                 metadata = await self.hass.async_add_executor_job(
                     _load_json_file_sync, self._metadata_path
                 )
-                if metadata.get("version") != CACHE_VERSION:
+                if metadata.get("version") not in (CACHE_VERSION, _LEGACY_CACHE_VERSION):
                     return False
                 last_update = self._restore_cache_metadata(metadata, require_timestamp=True)
             except OSError, TypeError, ValueError:
@@ -532,7 +549,7 @@ class CSVStationManager:
             cache_version = metadata.get("version", "1.0")
             if not isinstance(cache_version, str):
                 raise ValueError("Cache version must be a string")
-            if cache_version != CACHE_VERSION:
+            if cache_version not in (CACHE_VERSION, _LEGACY_CACHE_VERSION):
                 _LOGGER.info(
                     "Cache version %s is outdated (expected %s), forcing update",
                     cache_version,
@@ -544,15 +561,31 @@ class CSVStationManager:
                 cache_data = await self.hass.async_add_executor_job(
                     _load_json_file_sync, self._cache_path
                 )
-            if cache_data.get("version") != CACHE_VERSION:
+            station_version = cache_data.get("version")
+            if station_version == _LEGACY_CACHE_VERSION:
+                stations_cache = _decode_v2_stations(cache_data)
+            elif station_version == CACHE_VERSION:
+                stations_cache = _decode_station_rows(cache_data)
+            else:
                 return False
-            stations_cache = _decode_station_rows(cache_data)
             parsed_last_update = self._restore_cache_metadata(metadata, len(stations_cache))
             self._stations_cache = stations_cache
             self._station_types = self._collect_station_types(stations_cache)
             self._snapshot_cache = None
             self._snapshot_source = None
             self._async_set_last_update(parsed_last_update)
+            if _LEGACY_CACHE_VERSION in (station_version, cache_version):
+                data = self._build_cache_data(
+                    stations_cache=stations_cache,
+                    last_update=parsed_last_update,
+                    separator=self._detected_separator,
+                    csv_etag=self._csv_etag,
+                    csv_last_modified=self._csv_last_modified,
+                )
+                if not await self._async_save_cache_data(data):
+                    _LOGGER.warning(
+                        "Could not rewrite v2 station cache to version %s", CACHE_VERSION
+                    )
             _LOGGER.info(
                 "Loaded %d stations from cache (version %s, separator: %s)",
                 len(self._stations_cache),
@@ -647,10 +680,15 @@ class CSVStationManager:
         csv_last_modified: str | None,
     ) -> dict[str, Any]:
         """Build a complete cache document from staged values."""
+        extra_fields = dict.fromkeys(
+            field for station in stations_cache.values() for field, _ in station._extra
+        )
+        fields = [*_STATION_FIELD_NAMES, *extra_fields]
         rows: list[list[Any]] = []
         missing_fields: dict[str, list[int]] = {}
         for station in stations_cache.values():
             row = [getattr(station, field) for field in _STATION_FIELD_NAMES]
+            row.extend(station.get(field, _MISSING) for field in extra_fields)
             for index, value in enumerate(row):
                 if value is _MISSING:
                     missing_fields.setdefault(station.id, []).append(index)
@@ -658,7 +696,7 @@ class CSVStationManager:
             rows.append(row)
 
         return {
-            "fields": list(_STATION_FIELD_NAMES),
+            "fields": fields,
             "stations": rows,
             # Absent CSV columns and empty cells both use null in the row.
             **({"missing_fields": missing_fields} if missing_fields else {}),

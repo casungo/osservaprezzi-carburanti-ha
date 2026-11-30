@@ -13,6 +13,7 @@ import voluptuous as vol
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.components.config import device_registry as device_registry_commands
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -321,7 +322,12 @@ async def test_subentry_add_and_reconfigure(hass, monkeypatch):
     monkeypatch.setattr(
         config_flow, "_validate_station", AsyncMock(return_value={"name": "Station"})
     )
-    monkeypatch.setattr(hass.config_entries, "async_reload", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(side_effect=lambda hass, station_id: _station_payload(station_id)),
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, "station"), context={"source": "user"}
     )
@@ -333,9 +339,14 @@ async def test_subentry_add_and_reconfigure(hass, monkeypatch):
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     subentry = next(s for s in entry.subentries.values() if s.unique_id == "456")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.update_listeners
+    previous_runtime = entry.runtime_data
+    context = {"source": "reconfigure", "subentry_id": subentry.subentry_id}
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, "station"),
-        context={"source": "reconfigure", "subentry_id": subentry.subentry_id},
+        context=context.copy(),
     )
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "station_settings"}
@@ -350,8 +361,48 @@ async def test_subentry_add_and_reconfigure(hass, monkeypatch):
         },
     )
     assert result["type"] is FlowResultType.ABORT
-    assert subentry.data["price_stale_hours"] == 48
-    assert subentry.data["cron_expression"] == "0 */6 * * *"
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data is not previous_runtime
+    coordinator = entry.runtime_data.stations[subentry.subentry_id].coordinator
+    assert coordinator.subentry.data[CONF_PRICE_STALE_HOURS] == 48
+    assert coordinator.subentry.data[CONF_CRON_EXPRESSION] == "0 */6 * * *"
+
+    assert entry.update_listeners
+    previous_runtime = entry.runtime_data
+    issue_id = f"station_not_found_{subentry.subentry_id}"
+    issue_registry.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=True,
+        severity=issue_registry.IssueSeverity.ERROR,
+        translation_key="station_not_found",
+    )
+    repairs = issue_registry.async_get(hass)
+    assert repairs.async_get_issue(DOMAIN, issue_id) is not None
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "station"), context=context.copy()
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "change_station"}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "station_id"}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_STATION_ID: "789"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert repairs.async_get_issue(DOMAIN, issue_id) is None
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data is not previous_runtime
+    replacement = entry.runtime_data.stations[subentry.subentry_id]
+    assert replacement.station_id == "789"
+    assert replacement.coordinator.subentry.data[CONF_PRICE_STALE_HOURS] == 48
 
 
 async def test_beta_1_hub_upgrades_to_beta_2(hass, monkeypatch, caplog):

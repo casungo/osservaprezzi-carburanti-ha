@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
-from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -23,10 +23,13 @@ from custom_components.osservaprezzi_carburanti.config_flow import (
     CONF_MUNICIPALITY,
     CONF_PROVINCE,
     CONF_RADIUS_KM,
+    CONF_REFRESH_SCHEDULE,
     CONF_RESULT_LIMIT,
 )
 from custom_components.osservaprezzi_carburanti.const import (
+    CONF_PRICE_STALE_HOURS,
     CONF_STATION_ID,
+    DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     SERVICE_COMPARE_STATIONS,
     SERVICE_REFRESH_PRICES,
@@ -135,6 +138,7 @@ async def _exercise_profile(
     if not configured_ids:
         raise AssertionError("No configured stations after exercising the flows")
     state_summary = await _wait_for_station_states(hass, configured_ids)
+    await _exercise_station_settings(hass, configured_ids[0])
     _assert_v3_hub_and_entities(hass, configured_ids)
     await _exercise_services(hass, configured_ids[0])
     reload_summary = await _exercise_reload(hass, configured_ids[0])
@@ -143,6 +147,51 @@ async def _exercise_profile(
         "state_summary": state_summary,
         "reload": reload_summary,
     }
+
+
+async def _exercise_station_settings(hass: HomeAssistant, station_id: str) -> None:
+    """Change and restore the stale-price threshold through a loaded Hub's flow."""
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    subentry = next(s for s in entry.subentries.values() if s.unique_id == station_id)
+    original_data = dict(subentry.data)
+    hub_hours = entry.options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS)
+    original_hours = original_data.get(CONF_PRICE_STALE_HOURS, hub_hours)
+    changed_hours = 48 if original_hours != 48 else 24
+    flows = hass.config_entries.subentries
+    for stale_hours in (changed_hours, original_hours):
+        _assert(entry.state is ConfigEntryState.LOADED, "Hub is not loaded for reconfiguration")
+        runtime = entry.runtime_data
+        result = await flows.async_init(
+            (entry.entry_id, subentry.subentry_type),
+            context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry.subentry_id},
+        )
+        flow_id = result["flow_id"]
+        result = await flows.async_configure(flow_id, {"next_step_id": "station_settings"})
+        _assert(result.get("step_id") == "station_settings", f"Station settings form: {result}")
+        schema = result["data_schema"]
+        assert schema is not None
+        settings = schema({CONF_PRICE_STALE_HOURS: str(stale_hours)})
+        result = await flows.async_configure(flow_id, settings)
+        if settings[CONF_REFRESH_SCHEDULE] == "custom":
+            _assert(result.get("step_id") == "custom_cron", f"Custom cron form: {result}")
+            schema = result["data_schema"]
+            assert schema is not None
+            result = await flows.async_configure(flow_id, schema({}))
+        _assert(
+            result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful",
+            f"Station settings reconfigure: {result}",
+        )
+        await hass.async_block_till_done()
+        _assert(
+            entry.state is ConfigEntryState.LOADED and entry.runtime_data is not runtime,
+            "Hub did not reload after reconfiguring station settings",
+        )
+        current_data = entry.subentries[subentry.subentry_id].data
+        _assert(
+            current_data.get(CONF_PRICE_STALE_HOURS, hub_hours) == stale_hours,
+            "Station threshold did not update",
+        )
+    _assert(current_data == original_data, "Original station settings were not restored")
 
 
 async def _build_lived_profile(hass: HomeAssistant, station_ids: list[str]) -> dict[str, Any]:

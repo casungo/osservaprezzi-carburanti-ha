@@ -1222,7 +1222,7 @@ def _make_station_flow(monkeypatch):
     flow.async_show_menu = MagicMock(side_effect=lambda **kwargs: {"type": "menu", **kwargs})
     flow.async_show_form = MagicMock(side_effect=lambda **kwargs: {"type": "form", **kwargs})
     flow.async_abort = MagicMock(side_effect=lambda **kwargs: {"type": "abort", **kwargs})
-    flow.async_update_reload_and_abort = MagicMock(
+    flow.async_update_and_abort = MagicMock(
         side_effect=lambda *args, **kwargs: {"type": "abort", **kwargs}
     )
     monkeypatch.setattr(
@@ -1291,7 +1291,7 @@ def test_station_subentry_reconfigure(monkeypatch):
         CONF_TRACKED_FUELS: ["HVO"],
         CONF_TRACKED_SERVICE_MODES: ["served", "self"],
     }
-    assert flow.async_update_reload_and_abort.call_args.args == (entry, station)
+    flow.async_update_and_abort.assert_called_once_with(entry, station, data=result["data"])
 
 
 @pytest.mark.parametrize(
@@ -1384,6 +1384,8 @@ def test_station_fuel_options(monkeypatch, data):
 def test_station_replacement_updates_existing_subentry(monkeypatch):
     flow, entry, station = _make_station_flow(monkeypatch)
     flow.context = {"source": "reconfigure"}
+    delete_issue = MagicMock()
+    monkeypatch.setattr(config_flow.issue_registry, "async_delete_issue", delete_issue)
     result = asyncio.run(
         flow._async_create_selected_stations(["456"], {"456": {"name": "New Station"}})
     )
@@ -1393,7 +1395,14 @@ def test_station_replacement_updates_existing_subentry(monkeypatch):
         "unique_id": "456",
         "data_updates": {CONF_STATION_ID: "456"},
     }
-    assert flow.async_update_reload_and_abort.call_args.args == (entry, station)
+    flow.async_update_and_abort.assert_called_once_with(
+        entry,
+        station,
+        title="New Station",
+        unique_id="456",
+        data_updates={CONF_STATION_ID: "456"},
+    )
+    delete_issue.assert_called_once_with(flow.hass, config_flow.DOMAIN, "station_not_found_sub")
 
 
 def test_hub_flow_reports_supported_station_type(monkeypatch):

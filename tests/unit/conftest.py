@@ -170,11 +170,11 @@ class _MockConfigSubentryFlow(_MockConfigFlow):
     def async_create_entry(self, **kwargs):
         return {"type": "create_entry", **kwargs}
 
-    def async_update_reload_and_abort(self, entry, subentry, **kwargs):
+    def async_update_and_abort(self, entry, subentry, **kwargs):
         self.hass.config_entries.async_update_subentry(
             entry,
             subentry,
-            data={**subentry.data, **kwargs.get("data_updates", {})},
+            data=kwargs.get("data", {**subentry.data, **kwargs.get("data_updates", {})}),
             title=kwargs.get("title", subentry.title),
             unique_id=kwargs.get("unique_id", subentry.unique_id),
         )

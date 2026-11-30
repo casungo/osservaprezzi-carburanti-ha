@@ -21,6 +21,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowContext, FlowHandler, FlowResult
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry
 from homeassistant.helpers.selector import (
     BooleanSelector,
     EntitySelector,
@@ -966,13 +967,18 @@ class StationSubentryFlow(
         if station_id in self._configured_station_ids():
             return self.async_abort(reason="already_configured")
         if self.context.get("source") == config_entries.SOURCE_RECONFIGURE:
-            return self.async_update_reload_and_abort(
+            subentry = self._get_reconfigure_subentry()
+            result = self.async_update_and_abort(
                 self._get_entry(),
-                self._get_reconfigure_subentry(),
+                subentry,
                 title=station_info[station_id]["name"],
                 unique_id=station_id,
                 data_updates={CONF_STATION_ID: station_id},
             )
+            issue_registry.async_delete_issue(
+                self.hass, DOMAIN, f"station_not_found_{subentry.subentry_id}"
+            )
+            return result
         return self.async_create_entry(
             title=station_info[station_id]["name"],
             data={CONF_STATION_ID: station_id},
@@ -1128,7 +1134,7 @@ class StationSubentryFlow(
                 differs = value != hub_value
             if differs:
                 data[key] = value
-        return self.async_update_reload_and_abort(entry, subentry, data=data)
+        return self.async_update_and_abort(entry, subentry, data=data)
 
     def _fuel_options(self, tracked_fuels: list[str]) -> list[str]:
         """Combine common fuels, current prices and the saved selection."""

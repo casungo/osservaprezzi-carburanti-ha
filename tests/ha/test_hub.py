@@ -76,6 +76,7 @@ async def test_unloaded_hub_diagnostics_includes_configured_stations(hass):
     result = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
 
     assert result["loaded"] is False
+    assert result["station_count"] == len(result["stations"]) == 2
     assert result["stations"] == {
         subentry_id: {"data": {CONF_STATION_ID: "**REDACTED**"}, "coordinator": None}
         for subentry_id in entry.subentries

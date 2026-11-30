@@ -17,6 +17,7 @@ from custom_components.osservaprezzi_carburanti.const import (
     HUB_UNIQUE_ID,
     SUBENTRY_TYPE_STATION,
 )
+from custom_components.osservaprezzi_carburanti.cron_helper import CronSimError
 
 
 class _Coordinator:
@@ -136,7 +137,7 @@ def test_diagnostics_handles_unloaded_entry() -> None:
                 "coordinator": None,
             },
         },
-        "station_count": 0,
+        "station_count": 1,
         "market_summary": {
             "enabled": True,
             "selected_fuels": [],
@@ -164,9 +165,10 @@ def test_diagnostics_handles_unexpected_payload_shapes(monkeypatch) -> None:
     assert result["stations"]["sub"]["coordinator"]["opening_hours_count"] == 0
 
 
-def test_diagnostics_reports_stale_fuels_and_invalid_schedule(monkeypatch) -> None:
+@pytest.mark.parametrize("error", [CronSimError, StopIteration, ValueError])
+def test_diagnostics_reports_stale_fuels_and_invalid_schedule(monkeypatch, error) -> None:
     def invalid_schedule(_):
-        raise ValueError("invalid schedule")
+        raise error("invalid schedule")
 
     monkeypatch.setattr(diagnostics, "get_next_run_time", invalid_schedule)
     monkeypatch.setattr(

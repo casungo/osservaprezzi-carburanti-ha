@@ -1466,10 +1466,20 @@ def test_platforms_include_sensor_and_binary_sensor() -> None:
     assert init_module.PLATFORMS == ["sensor", "binary_sensor", "button", "event"]
 
 
-def test_setup_entry_scheduled_refresh_reschedules(monkeypatch) -> None:
+@pytest.mark.parametrize("schedule_error", [None, init_module.CronSimError, StopIteration])
+def test_setup_entry_scheduled_refresh_reschedules(monkeypatch, caplog, schedule_error) -> None:
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    cron = "invalid cron" if schedule_error else "0 6 * * *"
+    next_run = datetime(2026, 1, 1)
+
+    def get_next_run_time(expression):
+        if schedule_error and expression == cron:
+            raise schedule_error()
+        return next_run
+
+    next_run_time = MagicMock(side_effect=get_next_run_time)
+    monkeypatch.setattr(init_module, "get_next_run_time", next_run_time)
     monkeypatch.setattr(
         init_module.er,
         "async_get",
@@ -1479,6 +1489,7 @@ def test_setup_entry_scheduled_refresh_reschedules(monkeypatch) -> None:
 
     def fake_track(hass, callback, when):
         callbacks.append(callback)
+        assert when == next_run
         return lambda: None
 
     monkeypatch.setattr(init_module, "async_track_point_in_utc_time", fake_track)
@@ -1491,7 +1502,7 @@ def test_setup_entry_scheduled_refresh_reschedules(monkeypatch) -> None:
         entry_id="entry_1",
         title="Test Station",
         unique_id="station_1",
-        options={},
+        options={init_module.CONF_CRON_EXPRESSION: cron},
         async_on_unload=MagicMock(),
         add_update_listener=MagicMock(return_value=lambda: None),
     )
@@ -1502,6 +1513,13 @@ def test_setup_entry_scheduled_refresh_reschedules(monkeypatch) -> None:
 
     assert coordinator.refresh_calls == 1
     assert len(callbacks) == 2
+    expected_expressions = [cron]
+    if schedule_error:
+        expected_expressions.append(init_module.DEFAULT_CRON_EXPRESSION)
+        assert (
+            f"Invalid cron expression {cron!r} for station {coordinator.station_id}" in caplog.text
+        )
+    assert [call.args[0] for call in next_run_time.call_args_list] == expected_expressions * 2
 
 
 def test_scheduled_refresh_does_not_rearm_after_unload(monkeypatch) -> None:
@@ -1611,7 +1629,7 @@ def test_old_scheduled_refresh_does_not_overwrite_reload_listener(monkeypatch) -
     assert next(iter(entry.runtime_data.stations.values())).listener is replacement_listener
 
 
-def test_setup_entry_returns_false_when_cron_schedule_fails(monkeypatch) -> None:
+def test_setup_entry_cleans_up_when_default_cron_schedule_fails(monkeypatch) -> None:
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(init_module, "get_next_run_time", MagicMock(side_effect=ValueError("bad")))

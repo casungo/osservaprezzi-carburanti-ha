@@ -40,7 +40,7 @@ from .const import (
     SUBENTRY_TYPE_STATION,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
-from .cron_helper import get_next_run_time
+from .cron_helper import CronSimError, get_next_run_time
 from .csv_manager import get_shared_csv_manager
 from .data_helpers import fuel_display_name, market_fuel_slug, normalize_service_mode
 from .entity import hub_device_info
@@ -274,7 +274,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
         def schedule() -> None:
             if subentry.subentry_id not in stations:
                 return
-            next_run = get_next_run_time(cron)
+            try:
+                next_run = get_next_run_time(cron)
+            except CronSimError, StopIteration, TypeError, ValueError:
+                _LOGGER.warning(
+                    "Invalid cron expression %r for station %s; using default %r",
+                    cron,
+                    station.station_id,
+                    DEFAULT_CRON_EXPRESSION,
+                )
+                next_run = get_next_run_time(DEFAULT_CRON_EXPRESSION)
             station.listener = async_track_point_in_utc_time(
                 hass, refresh, dt_util.as_utc(next_run)
             )

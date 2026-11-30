@@ -31,7 +31,7 @@ from .const import (
     MARKET_SUMMARY_FUELS,
     SUBENTRY_TYPE_STATION,
 )
-from .cron_helper import get_next_run_time
+from .cron_helper import CronSimError, get_next_run_time
 from .csv_manager import get_shared_csv_manager
 from .data_helpers import fuel_display_name, market_fuel_slug, normalize_service_mode
 from .price_metadata import _finite_price, price_metadata
@@ -104,7 +104,10 @@ def _hub_diagnostics(
     return {
         "entry": {"data": _redact_config(entry.data), "options": _redact_config(options)},
         "loaded": loaded,
-        "station_count": len(stations),
+        "station_count": sum(
+            subentry.subentry_type == SUBENTRY_TYPE_STATION
+            for subentry in entry.subentries.values()
+        ),
         "market_summary": {
             "enabled": options.get(CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED),
             "selected_fuels": selected_fuels,
@@ -138,7 +141,7 @@ def _station_diagnostics(
         next_refresh = get_next_run_time(
             station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
         ).isoformat()
-    except ImportError, TypeError, ValueError:
+    except CronSimError, ImportError, StopIteration, TypeError, ValueError:
         next_refresh = None
     stale_hours = int(station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
     stale_count = (

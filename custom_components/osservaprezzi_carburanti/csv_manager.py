@@ -105,6 +105,7 @@ class CSVStationManager:
         self._stations_cache: dict[str, StationRecord] = {}
         self._cached_station_count = 0
         self._pinned_stations: dict[str, StationRecord] = {}
+        self._absent_station_ids: set[str] = set()
         self._station_types: tuple[str, ...] = ()
         self._snapshot_cache: tuple[StationRecord, ...] | None = None
         self._snapshot_source: dict[str, StationRecord] | None = None
@@ -241,6 +242,7 @@ class CSVStationManager:
                         "csv_separator": self._detected_separator,
                         "csv_etag": self._csv_etag,
                         "csv_last_modified": self._csv_last_modified,
+                        "station_types": list(self._station_types),
                     }
                     if not await self._async_save_metadata(metadata):
                         _LOGGER.error("Failed to persist CSV 304 refresh metadata")
@@ -285,8 +287,9 @@ class CSVStationManager:
             self._detected_separator = separator
             self._stations_cache = stations_cache
             self._cached_station_count = len(stations_cache)
+            self._absent_station_ids.clear()
             self._refresh_pinned_stations()
-            self._update_station_types()
+            self._station_types = tuple(data["station_types"])
             self._snapshot_cache = None
             self._snapshot_source = None
             self._last_failed_init_at = None
@@ -494,7 +497,7 @@ class CSVStationManager:
             }
             parsed_last_update = self._restore_cache_metadata(metadata, len(stations_cache))
             self._stations_cache = stations_cache
-            self._update_station_types()
+            self._station_types = self._collect_station_types(stations_cache)
             self._snapshot_cache = None
             self._snapshot_source = None
             self._async_set_last_update(parsed_last_update)
@@ -536,6 +539,11 @@ class CSVStationManager:
         station_count = metadata.get("station_count", fallback_station_count)
         if type(station_count) is not int or station_count < 0:
             raise ValueError("Cache station_count must be a nonnegative integer")
+        station_types = metadata.get("station_types", [])
+        if not isinstance(station_types, list) or not all(
+            isinstance(value, str) for value in station_types
+        ):
+            raise ValueError("Cache station_types must be a list of strings")
         parsed_last_update = self._parse_cached_datetime(last_update, quiet=require_timestamp)
         if require_timestamp and parsed_last_update is None:
             raise ValueError("Cache metadata requires a timestamp")
@@ -543,6 +551,7 @@ class CSVStationManager:
         self._csv_etag = csv_etag
         self._csv_last_modified = csv_last_modified
         self._cached_station_count = station_count or fallback_station_count
+        self._station_types = tuple(value for item in station_types if (value := item.strip()))
         return parsed_last_update
 
     def _parse_cached_datetime(self, value: str | None, *, quiet: bool = False) -> datetime | None:
@@ -589,6 +598,7 @@ class CSVStationManager:
         return {
             "stations": {key: station.to_dict() for key, station in stations_cache.items()},
             "station_count": len(stations_cache),
+            "station_types": list(self._collect_station_types(stations_cache)),
             "last_update": last_update.isoformat() if last_update else None,
             "version": CACHE_VERSION,
             "csv_separator": separator,
@@ -630,15 +640,18 @@ class CSVStationManager:
         """Get station data by ID."""
         station = self._stations_cache.get(station_id) or self._pinned_stations.get(station_id)
         if station is not None:
+            self._absent_station_ids.discard(station_id)
             self._pinned_stations[station_id] = station
+        elif self._stations_cache:
+            self._absent_station_ids.add(station_id)
         return station
 
     def is_data_available(self, station_id: str | None = None) -> bool:
-        """Check whether the full registry or the requested pinned station is available."""
+        """Check for registry data or a known result for the requested station."""
         return bool(self._stations_cache) or (
             bool(self._pinned_stations)
             if station_id is None
-            else station_id in self._pinned_stations
+            else station_id in self._pinned_stations or station_id in self._absent_station_ids
         )
 
     def registry_status(self) -> dict[str, Any]:
@@ -692,12 +705,13 @@ class CSVStationManager:
         """Return station types already available in the local registry."""
         return self._station_types
 
-    def _update_station_types(self) -> None:
-        self._station_types = tuple(
+    @staticmethod
+    def _collect_station_types(stations_cache: dict[str, StationRecord]) -> tuple[str, ...]:
+        return tuple(
             sorted(
                 {
                     value.strip()
-                    for station in self._stations_cache.values()
+                    for station in stations_cache.values()
                     if isinstance(value := station.get("station_type"), str) and value.strip()
                 },
                 key=str.casefold,
@@ -796,6 +810,7 @@ class CSVStationManager:
             self._stations_cache = {}
             self._cached_station_count = 0
             self._pinned_stations.clear()
+            self._absent_station_ids.clear()
             self._station_types = ()
             self._snapshot_cache = None
             self._snapshot_source = None

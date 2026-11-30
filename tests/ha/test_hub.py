@@ -883,6 +883,9 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     create_stale_issue()
     await press_csv_update()
     assert repairs.async_get_issue(DOMAIN, CSV_REGISTRY_STALE_ISSUE) is None
+    assert manager.get_station_by_id("999999999") is None
+    await manager.async_evict_full_registry()
+    assert manager.is_data_available("999999999")
     first_timestamp = timestamp_state()
     assert dt_util.parse_datetime(first_timestamp) == manager.last_update
     assert dt_util.parse_datetime(first_timestamp).utcoffset() == timedelta(0)
@@ -894,6 +897,7 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     await press_csv_update()
     assert timestamp_state() != first_timestamp
     assert dt_util.parse_datetime(timestamp_state()) == manager.last_update
+    assert manager.is_data_available("999999999")
 
     aioclient_mock.clear_requests()
     aioclient_mock.get(CSV_URL, status=503)
@@ -909,6 +913,7 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     reloaded_manager = get_shared_csv_manager(hass)
     assert len(reloaded_manager._listeners) == 1
     assert reloaded_manager.last_update == now
+    assert reloaded_manager.registry_station_types() == ("Stradale",)
     assert dt_util.parse_datetime(timestamp_state()) == now
     assert not reloaded_manager._stations_cache
     assert not reloaded_manager._initialized
@@ -918,7 +923,7 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     assert reloaded_manager._listeners == []
 
 
-async def test_hub_startup_restores_csv_timestamp_with_fresh_station_cache(hass, monkeypatch):
+async def test_hub_startup_restores_registry_metadata_with_fresh_station_cache(hass, monkeypatch):
     entry = hub("123")
     entry.add_to_hass(hass)
     subentry_id = next(iter(entry.subentries))
@@ -944,6 +949,7 @@ async def test_hub_startup_restores_csv_timestamp_with_fresh_station_cache(hass,
                     "version": CACHE_VERSION,
                     "last_update": registry_updated_at.isoformat(),
                     "station_count": 22000,
+                    "station_types": ["Autostradale", "Stradale"],
                 }
             )
         )
@@ -962,6 +968,7 @@ async def test_hub_startup_restores_csv_timestamp_with_fresh_station_cache(hass,
     manager = get_shared_csv_manager(hass)
     assert not manager._stations_cache
     assert manager.registry_status()["station_count"] == 22000
+    assert manager.registry_station_types() == ("Autostradale", "Stradale")
     timestamp_id = er.async_get(hass).async_get_entity_id(
         "sensor", DOMAIN, f"{HUB_UNIQUE_ID}_csv_registry_last_update"
     )

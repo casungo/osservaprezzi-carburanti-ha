@@ -11,9 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metano, GNL, CNG and LNG prices use `€/kg` across sensors, action responses and price-change events. Update templates and thresholds that assume `€/L`.
 - Remove the remaining legacy station name sensor and the `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name` and `service_icon` attributes. Use station metadata, `last_update` or `price_is_stale`, and the schedule sensor's timestamp state as applicable.
-- Comparison rankings use `subentry_id` in place of `entry_id`. The Osservaprezzi station ID remains available as `station_id`.
+- Comparison rankings use `subentry_id` in place of `entry_id`.
+- `station_id` is always a string (`str`), including in actions, events, and Market Summary attributes.
+- The `osservaprezzi_carburanti_price_changed` event and `compare_stations` results no longer include `is_self`. Use `service_mode` (`self` or `served`).
 - In `compare_stations`, replace `liters` with `quantity` (liters or kilograms depending on the fuel) and use `served` in place of `servito` for `service_mode`. The total `savings_eur` now uses the highest price in the ranking with the same price unit (`€/L` or `€/kg`) as its reference.
 - In `compare_stations` and `search_registry`, replace the top-level `latitude` and `longitude` fields with `location` or `zone`.
+- In `compare_stations`, `sort_by: distance` requires `location` or `zone`. Omitting both raises `distance_sort_requires_origin`.
 - Update automations based on `cheapest_station_digest.yaml` to use the `quantity` input in place of `liters`.
 
 ### Added
@@ -26,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Accept a `location` map selection in comparison and registry search actions. Search for replacement stations directly from the station-not-found repair.
 - Select the location and search radius up to 200 km directly on the interactive map during coordinate discovery.
 - Add a per-station **Price change** event entity and the **Market Summary alert** automation blueprint.
+- Add `service_mode` to fuel price sensors. Translate the `price_direction` and `service_mode` state attributes on fuel price sensors, and `service_mode` on the Market Summary cheapest sensor and the **Price change** event entity.
+- Set each station device's `DeviceInfo.serial_number` to its Osservaprezzi station ID.
 
 ### Changed
 
@@ -33,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use Home Assistant targets in comparison and refresh actions, and include the canonical `service_mode` in comparison results.
 - Include `subentry_id`, `service_mode` and `fuel_name` in price-change bus events and respect the station's effective fuel and service-mode filters. The **Price change** event entity exposes a public subset of station, fuel, service mode and price attributes, with icons for `price_up` and `price_down`.
 - Localize fuel price entity names and today's schedule status. Use entity descriptions for platform metadata and remove obsolete translation keys.
+- Store the CSV station cache as compact rows in format `3.0`, cache misses for stations absent from the CSV, and persist `station_types` metadata.
+- Refresh `today_schedule` and `today_schedule_status` at local midnight, including across daylight saving time changes.
+- When `radius_km` is omitted, `search_registry` uses a valid `location.radius` if supplied, with a 5 km fallback.
+- Use typed `HassKey` entries for domain storage and `EntityDescription` for `StationInfoSensor` metadata. Keep action descriptions in `strings.json` and remove their duplicates from `services.yaml`.
 - Filter price drops by station and fuel name. In `cheapest_station_digest.yaml`, use `target_stations` to limit the ranking and `quantity` to estimate refuel costs and savings. Choose the result count and sort by price or distance from a zone. Blueprint notifications display fuel or sensor names where available.
 - Reduce Recorder writes from volatile attributes. Release the shared registry from RAM after five idle minutes and skip the initial fetch when a restored station cache is at most 15 minutes old.
 - Move Market Summary sensors from their virtual device to the Hub device while preserving registered entity IDs.
@@ -46,6 +55,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remove excluded fuel price and Market Summary sensors from the entity registry on reload.
 - Apply `municipality` and `province` filters in `search_registry` proximity searches using `location` or `zone`.
 - Share HTTP 429 backoff across all station coordinators and honor the server's `Retry-After` delay when present.
+- Limit interactive requests to a 10-second maximum wait (`max_wait`) during HTTP 429 backoff.
+- Keep selected custom Market Summary fuels available at startup and sanitize custom fuel inputs.
+- Ignore non-positive prices in `compare_stations`, `price_history`, and price-change bus events (`EVENT_PRICE_CHANGED`).
+- Set the `quantity` selector to `step: any` and the `radius_km` selector to 0.1–200 km in `services.yaml`. Report `invalid_radius` for invalid map picker radii.
+- Preserve one line per station in digest notifications and show `distance_km` when available. Display prices to three decimal places and title-case `service_mode` in both the digest and price-drop alert. A `minimum_drop` of 0 allows any price drop.
+- Return diagnostics for unloaded Hubs, reset `_in_outage_fallback` on HTTP 404, and strip station options that match defaults during v2-to-v3 migration.
+- Preserve selected fuels and service modes in Hub options, and compare station filter overrides with Hub defaults using normalized values.
 - Resolve Hub device and entity targets to all stations under that Hub. Clear stale registry repair issues after a successful manual registry update or cache reset.
 - Restore station registry freshness metadata on Hub startup and discard pinned stations that disappear from the registry.
 - Update fuel price staleness at the configured deadline. Show the station name and ID in the station-not-found repair menu and removal confirmation.

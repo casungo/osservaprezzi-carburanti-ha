@@ -111,6 +111,9 @@ Set the global refresh schedule, price staleness threshold, and default tracked 
 - Use Home Assistant's `target:` for device or entity selection in refresh and comparison actions. In templates that read comparison rankings, use `subentry_id` for the Home Assistant station subentry and `station_id` for the Osservaprezzi ID.
 - In `compare_stations`, replace `liters` with `quantity` (liters or kilograms depending on the fuel) and use `served` in place of `servito` in `service_mode`.
 - In `compare_stations` and `search_registry`, replace the top-level `latitude` and `longitude` fields with `location` or `zone`.
+- `station_id` is always a string (`str`) in actions, events, and Market Summary attributes.
+- Use `service_mode` (`self` or `served`) in place of `is_self` in the `osservaprezzi_carburanti_price_changed` event and in `compare_stations` results.
+- In `compare_stations`, `sort_by: distance` requires `location` or `zone`. If both are omitted, the action raises the `distance_sort_requires_origin` validation error.
 
 ---
 
@@ -118,16 +121,18 @@ Set the global refresh schedule, price staleness threshold, and default tracked 
 
 | Platform | Entities | Notes |
 | --- | --- | --- |
-| **Sensor** | Fuel prices (one per fuel & Self/Servito mode) | State in `€/L` or `€/kg` for Metano, GNL, CNG and LNG (3 decimals). Attributes: `fuel_type_name`, `is_self_service`, `last_update`, `validity_date`, `previous_price`, `price_changed_at`, `price_delta`, `price_direction`, `price_is_stale`, `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, plus station metadata. |
+| **Sensor** | Fuel prices (one per fuel & Self/Servito mode) | State in `€/L` or `€/kg` for Metano, GNL, CNG and LNG (3 decimals). Attributes: `fuel_type_name`, `is_self_service`, `service_mode`, `last_update`, `validity_date`, `previous_price`, `price_changed_at`, `price_delta`, `price_direction`, `price_is_stale`, `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, plus station metadata. |
 | **Sensor** | Market Summary (Cheapest and Average per fuel) | On the Hub. The state is in `€/L` or `€/kg` for Metano, GNL, CNG and LNG (3 decimals). The cheapest sensor also identifies the station and service mode. |
 | **Sensor** | `Station registry last update`, `Monitored stations` | Hub diagnostics showing the latest registry update (`TIMESTAMP`) and the number of monitored stations. |
 | **Sensor** | Station info (`Company`, `Phone`, `Email`, `Website`, `Location`) | Diagnostic metadata. `Location` is enabled by default and exposes GPS coordinates for map cards. |
 | **Sensor** | `Next Schedule Change` | Next opening or closing as a Home Assistant timestamp (`TIMESTAMP`), accounting for Italian holidays. If no transition is scheduled, the timestamp has no value. The `change_type` attribute reports `opens_at`, `closes_at`, `always_open`, `no_schedule`, or `no_opening`. |
-| **Binary sensor** | `Open` | Current open/closed status with `today_schedule`, the localized `today_schedule_status`, `self_service_available`, and `served_available` attributes. |
+| **Binary sensor** | `Open` | Current open/closed status with `today_schedule`, the localized `today_schedule_status`, `self_service_available`, and `served_available` attributes. `today_schedule` and `today_schedule_status` refresh automatically at local midnight. |
 | **Binary sensor** | Station services (disabled by default, diagnostic) | Food & Beverage, Workshop, Camper/Truck Parking, Camper Dump Station, Children's Area, ATM, Disabled Services, Wi-Fi, Tire Service, Car Wash, EV Charging. |
 | **Button** | `Refresh prices` | Manually refreshes that station and can retry after transient errors. |
 | **Button** | `Refresh all prices`, `Update station registry` | Hub buttons to refresh all monitored station prices or update the shared station registry. |
 | **Event** | `Price change` | One `event.*` entity per station, with `price_up` and `price_down` event types. |
+
+Each station device uses its Osservaprezzi station ID as its `serial_number`.
 
 ---
 
@@ -137,9 +142,9 @@ All actions are registered globally under `osservaprezzi_carburanti`. Shared CSV
 
 | Action | Response | Description |
 | --- | --- | --- |
-| `compare_stations` | Required (`stations`, `ranking`) | Compares loaded stations and returns a sorted ranking with `subentry_id` and the price `unit`. Use `target:` to limit the comparison by entity, device, area, floor, or label. Supports `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `quantity` (liters or kilograms depending on the fuel, for `estimated_total_eur` and `savings_eur`, comparing prices with the same unit), `sort_by` (`price`/`distance`), and origin (`location` map selector or `zone`). |
+| `compare_stations` | Required (`stations`, `ranking`) | Compares loaded stations and returns a sorted ranking with `subentry_id` and the price `unit`. Use `target:` to limit the comparison by entity, device, area, floor, or label. Supports `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `quantity` (liters or kilograms depending on the fuel, for `estimated_total_eur` and `savings_eur`, comparing prices with the same unit), `sort_by` (`price`/`distance`), and origin (`location` map selector or `zone`). `sort_by: distance` requires `location` or `zone`. |
 | `refresh_prices` | Optional (`refreshed_station_ids`, `refreshed_count`) | Refreshes all active stations, or only the stations selected with `target:` or `data.station_ids`. Fails explicitly if a refresh cannot fetch fresh data. |
-| `search_registry` | Required (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Searches the local cached registry with filters (`municipality`, `province`, `query`, `station_type`) and optional proximity search (`location` map selector or `zone`, with `radius_km`), up to `limit` (1–50), flagging already configured stations. Proximity results include `distance_km`. |
+| `search_registry` | Required (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Searches the local cached registry with filters (`municipality`, `province`, `query`, `station_type`) and optional proximity search (`location` map selector or `zone`, with `radius_km`), up to `limit` (1–50), flagging already configured stations. If you omit `radius_km`, the search uses a valid `location.radius` (in meters) if supplied, or 5 km otherwise. Proximity results include `distance_km`. |
 | `force_csv_update` | None | Downloads the official MIMIT station registry CSV immediately and refreshes all loaded stations. |
 | `clear_cache` | None | Clears the shared CSV cache, downloads a fresh copy, and refreshes all loaded stations. |
 
@@ -194,7 +199,7 @@ response_variable: registry_results
 
 When a tracked fuel price changes during a refresh, the integration fires `osservaprezzi_carburanti_price_changed` with:
 
-`station_id`, `subentry_id`, `station_name`, `fuel`, `fuel_key`, `fuel_name`, `is_self`, `service_mode` (`self` or `served`), `old_price`, `new_price`, `delta`, `unit` (`€/L` or `€/kg`), and `direction` (`up` or `down`).
+`station_id`, `subentry_id`, `station_name`, `fuel`, `fuel_key`, `fuel_name`, `service_mode` (`self` or `served`), `old_price`, `new_price`, `delta`, `unit` (`€/L` or `€/kg`), and `direction` (`up` or `down`).
 
 The bus event and the station's **Price change** event entity respect the effective `tracked_fuels` and `tracked_service_modes` filters. The entity exposes public station, fuel, service mode, and price attributes. Use it to trigger automations on `price_up` or `price_down`.
 

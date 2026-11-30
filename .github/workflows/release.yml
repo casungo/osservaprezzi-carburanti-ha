@@ -65,4 +65,4 @@ jobs:
           else
             COMMIT="$(git rev-parse HEAD)"
           fi
-          python scripts/release_guard.py --channel "$CHANNEL" --version "$VERSION" --tag "$TAG" --commit "$COMMIT" --branch "$BRANCH" "${EXTRA_ARGS[@]}"
+          python scripts/release_guard.py --channel "$CHANNEL" --version "$VERSION" --tag "$TAG" --commit "$COMMIT" --branch "$BRANCH" --require-changelog "${EXTRA_ARGS[@]}"

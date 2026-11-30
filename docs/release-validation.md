@@ -58,7 +58,9 @@ describing it. Save the final description as a UTF-8 Markdown file and supply it
 Run `scripts/release_guard.py` after committing the version bump (`manifest.json`) and
 `CHANGELOG.md`, and after pushing the target branch, before creating a tag. It requires a clean
 worktree and checks that `HEAD` matches the remote branch head and tag/channel naming rules
-(stable `X.Y.Z`; prerelease requires a SemVer suffix such as `X.Y.Z-beta.N`).
+(stable `X.Y.Z`; prerelease requires a SemVer suffix such as `X.Y.Z-beta.N`). With
+`--require-changelog`, the target commit must contain a heading for the release version in
+`CHANGELOG.md`. The release workflow enforces the same check.
 
 Set `RELEASE_TITLE` to the reviewed title and `RELEASE_NOTES_FILE` to the path of the reviewed
 Markdown description before running either command below.
@@ -66,11 +68,11 @@ Markdown description before running either command below.
 Stable release:
 
 ```bash
-VERSION=2.8.0
+VERSION=3.0.0
 TAG="v${VERSION}"
 BRANCH=master
 TARGET_COMMIT="$(git rev-parse HEAD)"
-.venv/bin/python scripts/release_guard.py --channel stable --version "$VERSION" --tag "$TAG" --commit "$TARGET_COMMIT" --branch "$BRANCH"
+.venv/bin/python scripts/release_guard.py --channel stable --version "$VERSION" --tag "$TAG" --commit "$TARGET_COMMIT" --branch "$BRANCH" --require-changelog
 git tag -a "$TAG" "$TARGET_COMMIT" -m "Release $VERSION"
 git push origin "$TAG"
 gh release create "$TAG" --target "$TARGET_COMMIT" --title "$RELEASE_TITLE" --notes-file "$RELEASE_NOTES_FILE"
@@ -79,11 +81,11 @@ gh release create "$TAG" --target "$TARGET_COMMIT" --title "$RELEASE_TITLE" --no
 Prerelease:
 
 ```bash
-VERSION=2.8.0-beta.4
+VERSION=3.0.0-beta.2
 TAG="v${VERSION}"
 BRANCH=master
 TARGET_COMMIT="$(git rev-parse HEAD)"
-.venv/bin/python scripts/release_guard.py --channel prerelease --version "$VERSION" --tag "$TAG" --commit "$TARGET_COMMIT" --branch "$BRANCH"
+.venv/bin/python scripts/release_guard.py --channel prerelease --version "$VERSION" --tag "$TAG" --commit "$TARGET_COMMIT" --branch "$BRANCH" --require-changelog
 git tag -a "$TAG" "$TARGET_COMMIT" -m "Release $VERSION"
 git push origin "$TAG"
 gh release create "$TAG" --target "$TARGET_COMMIT" --title "$RELEASE_TITLE" --notes-file "$RELEASE_NOTES_FILE" --prerelease

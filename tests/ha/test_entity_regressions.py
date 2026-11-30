@@ -150,7 +150,7 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
             attributes = hass.states.get(entity_id).attributes
             assert "icon" not in attributes
             assert attributes["service_mode"] == mode
-            assert attributes["is_self_service"] is (mode == "self")
+            assert "is_self_service" not in attributes
             for direction, expected in zip(
                 ("up", "down", "unchanged", "new"), direction_names, strict=True
             ):
@@ -217,7 +217,6 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
                 "price_delta",
                 "price_direction",
                 "service_mode",
-                "is_self_service",
             },
             {"last_update", "price_is_stale"},
         ),

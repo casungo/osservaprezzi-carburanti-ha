@@ -227,6 +227,7 @@ def _fuel_errors(hass: HomeAssistant, stations: dict[str, Any]) -> list[str]:
     identities = _identities(hass)
     for station_id, station in stations.items():
         for fuel in station["fuels"]:
+            service_mode = "self" if fuel["isSelf"] else "served"
             suffix = "self" if fuel["isSelf"] else "servito"
             unique_id = f"{station_id}_{fuel['name']}_{suffix}"
             entity_id = identities.get(unique_id)
@@ -236,7 +237,11 @@ def _fuel_errors(hass: HomeAssistant, stations: dict[str, Any]) -> list[str]:
                     state is not None
                     and float(state.state) == float(fuel["price"])
                     and state.attributes.get("unit_of_measurement") == fuel_unit(fuel["name"])
-                    and state.attributes.get("is_self_service") == fuel["isSelf"]
+                    and (
+                        state.attributes["service_mode"] == service_mode
+                        if "service_mode" in state.attributes
+                        else state.attributes.get("is_self_service") == fuel["isSelf"]
+                    )
                     and dt_util.parse_datetime(state.attributes.get("last_update", ""))
                     == dt_util.parse_datetime(fuel["insertDate"])
                 )

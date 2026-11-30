@@ -37,9 +37,16 @@ def kpi_probe(monkeypatch, request):
 
 
 @pytest.mark.parametrize(
-    ("kpi_probe", "expected_unit"), [(False, "€/kg"), (True, "€/L")], indirect=["kpi_probe"]
+    ("kpi_probe", "expected_unit", "mode_attribute", "mode_value", "wrong_mode_value"),
+    [
+        pytest.param(True, "€/L", "is_self_service", True, False, id="v2"),
+        pytest.param(False, "€/kg", "service_mode", "self", "served", id="v3"),
+    ],
+    indirect=["kpi_probe"],
 )
-def test_kpi_fuel_check_uses_installed_integration_unit(kpi_probe, expected_unit, monkeypatch):
+def test_kpi_fuel_check_supports_baseline_and_candidate(
+    kpi_probe, expected_unit, mode_attribute, mode_value, wrong_mode_value, monkeypatch
+):
     unique_id = "1_Metano_self"
     monkeypatch.setattr(kpi_probe, "_identities", lambda hass: {unique_id: "sensor.methane"})
     price_date = "2026-11-29T12:00:00+00:00"
@@ -47,7 +54,7 @@ def test_kpi_fuel_check_uses_installed_integration_unit(kpi_probe, expected_unit
         state="1.40",
         attributes={
             "unit_of_measurement": expected_unit,
-            "is_self_service": True,
+            mode_attribute: mode_value,
             "last_update": price_date,
         },
     )
@@ -57,6 +64,9 @@ def test_kpi_fuel_check_uses_installed_integration_unit(kpi_probe, expected_unit
     }
 
     assert kpi_probe._fuel_errors(hass, stations) == []
+    state.attributes[mode_attribute] = wrong_mode_value
+    assert kpi_probe._fuel_errors(hass, stations) == [unique_id]
+    state.attributes[mode_attribute] = mode_value
     state.attributes["unit_of_measurement"] = "wrong"
     assert kpi_probe._fuel_errors(hass, stations) == [unique_id]
 

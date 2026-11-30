@@ -22,7 +22,6 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_FUEL_TYPE_NAME,
-    ATTR_IS_SELF,
     ATTR_LAST_UPDATE,
     ATTR_LATITUDE,
     ATTR_LONGITUDE,
@@ -495,7 +494,6 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
             "vs_avg_30d_pct",
             "is_30d_low",
             ATTR_FUEL_TYPE_NAME,
-            ATTR_IS_SELF,
             ATTR_SERVICE_MODE,
             ATTR_STATION_NAME,
             ATTR_STATION_ADDRESS,
@@ -596,7 +594,6 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
 
         attributes = {
             ATTR_FUEL_TYPE_NAME: self._fuel_display_name,
-            ATTR_IS_SELF: self._is_self_service,
             ATTR_SERVICE_MODE: ServiceMode.SELF if self._is_self_service else ServiceMode.SERVED,
             ATTR_LAST_UPDATE: fuel_info.get("last_update"),
             ATTR_VALIDITY_DATE: fuel_info.get("validity_date"),

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import logging
 import re
 from datetime import datetime, timedelta
@@ -493,7 +494,7 @@ def _async_cleanup_stale_registry(
             and item[1] not in station_ids.values()
             for item in identifiers
         ):
-            device_registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+            device_registry.async_remove_device(device.id)
 
 
 def _async_move_market_summary(
@@ -657,13 +658,25 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
             None,
         )
         if device is not None:
-            device_registry.async_update_device(
-                device.id,
-                add_config_entry_id=hub.entry_id,
-                add_config_subentry_id=subentry.subentry_id,
-                remove_config_entry_id=config_entry.entry_id,
-                remove_config_subentry_id=None,
-            )
+            update_device = device_registry.async_update_device
+            if "new_config_entry_id" in inspect.signature(update_device).parameters:
+                update_device(
+                    device.id,
+                    new_config_entry_id=hub.entry_id,
+                    new_config_subentry_id=subentry.subentry_id,
+                )
+            else:
+                # Legacy registries remove from the original subentries of each call.
+                update_device(
+                    device.id,
+                    add_config_entry_id=hub.entry_id,
+                    add_config_subentry_id=subentry.subentry_id,
+                )
+                update_device(
+                    device.id,
+                    remove_config_entry_id=config_entry.entry_id,
+                    remove_config_subentry_id=None,
+                )
         market_device = next(
             (item for item in entry_devices if (DOMAIN, "market_summary") in item.identifiers),
             None,

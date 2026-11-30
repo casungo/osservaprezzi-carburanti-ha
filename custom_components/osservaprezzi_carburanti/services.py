@@ -202,7 +202,11 @@ def async_register_services(hass: HomeAssistant) -> None:
             for device_id in selected.referenced_devices:
                 if (device := devices.async_get(device_id)) is not None:
                     if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers:
-                        hub_entry_ids.update(device.config_entries)
+                        config_entry_id: str | None = getattr(device, "config_entry_id", None)
+                        if config_entry_id is None:
+                            hub_entry_ids.update(device.config_entries)
+                        else:
+                            hub_entry_ids.add(config_entry_id)
                     station_ids.update(
                         identifier
                         for domain, identifier in device.identifiers

@@ -350,17 +350,21 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
 
 
 @pytest.mark.parametrize(
-    ("device_ids", "entity_ids"),
+    ("device_ids", "entity_ids", "hub_entry_id"),
     [
-        ({"dev1", "legacy", "missing_dev"}, {"sensor.s2", "sensor.missing", "sensor.foreign"}),
-        ({"hub"}, set()),
-        (set(), {"sensor.summary"}),
+        (
+            {"dev1", "legacy", "missing_dev"},
+            {"sensor.s2", "sensor.missing", "sensor.foreign"},
+            None,
+        ),
+        ({"hub"}, set(), None),
+        ({"hub"}, set(), "active_hub"),
+        (set(), {"sensor.summary"}, None),
     ],
 )
 def test_station_services_support_device_and_entity_targets(
-    monkeypatch, device_ids, entity_ids
+    monkeypatch, device_ids, entity_ids, hub_entry_id
 ) -> None:
-
     class _RefreshCoord(_Coordinator):
         def __init__(self, station_id: str) -> None:
             self.station_id = station_id
@@ -382,7 +386,12 @@ def test_station_services_support_device_and_entity_targets(
             identifiers={(DOMAIN, "101"), (DOMAIN, "market_summary"), ("other", "202")}
         ),
         "hub": SimpleNamespace(
-            identifiers={(DOMAIN, HUB_UNIQUE_ID)}, config_entries={"active_hub"}
+            identifiers={(DOMAIN, HUB_UNIQUE_ID)},
+            **(
+                {"config_entries": {"active_hub"}}
+                if hub_entry_id is None
+                else {"config_entry_id": hub_entry_id}
+            ),
         ),
         "legacy": SimpleNamespace(identifiers={(DOMAIN, "market_summary")}),
     }

@@ -194,7 +194,8 @@ async def test_migration_rejects_v2_zone_entry(hass, caplog):
     assert "has no valid station ID and cannot be migrated automatically" in caplog.text
 
 
-async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch):
+async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="homeassistant.helpers.frame")
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
         AsyncMock(side_effect=lambda hass, station_id: _station_payload(station_id)),
@@ -301,6 +302,11 @@ async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch
     }
     second_station = next(s for s in entries[0].subentries.values() if s.unique_id == "456")
     assert second_station.data == {CONF_STATION_ID: "456"}
+    for subentry, (device_id, _) in zip((first_station, second_station), original, strict=True):
+        migrated_device = devices.async_get(device_id)
+        assert migrated_device is not None
+        assert migrated_device.config_entry_id == entries[0].entry_id
+        assert migrated_device.config_subentry_id == subentry.subentry_id
     assert await hass.config_entries.async_setup(entries[0].entry_id)
     await hass.async_block_till_done()
     coordinator = entries[0].runtime_data.stations[first_station.subentry_id].coordinator
@@ -314,6 +320,11 @@ async def test_migration_consolidates_registries(hass, hass_storage, monkeypatch
         assert entity.name == f"My fuel {value}"
         assert devices.async_get(device_id) is not None
     assert await hass.config_entries.async_unload(entries[0].entry_id)
+    assert not [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "homeassistant.helpers.frame" and record.levelno >= logging.WARNING
+    ]
 
 
 async def test_subentry_add_and_reconfigure(hass, monkeypatch):
@@ -427,6 +438,9 @@ async def test_beta_1_hub_upgrades_to_beta_2(hass, monkeypatch, caplog):
     entry.add_to_hass(hass)
     subentry = next(iter(entry.subentries.values()))
     registry, devices = er.async_get(hass), dr.async_get(hass)
+    stale_station = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, "456")}
+    )
     legacy_market = devices.async_get_or_create(
         config_entry_id=entry.entry_id, identifiers={(DOMAIN, "market_summary")}
     )
@@ -459,6 +473,7 @@ async def test_beta_1_hub_upgrades_to_beta_2(hass, monkeypatch, caplog):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         assert devices.async_get(legacy_market.id) is None
+        assert devices.async_get(stale_station.id) is None
         assert await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
 
@@ -563,14 +578,9 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
         device_id=legacy_market.id,
     )
     registry.async_update_entity(legacy_average.entity_id, name="My average")
-    with caplog.at_level(logging.WARNING, logger="homeassistant.helpers.frame"):
-        assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-    assert not [
-        record.message
-        for record in caplog.records
-        if record.name == "homeassistant.helpers.frame" and record.levelno >= logging.WARNING
-    ]
+    caplog.set_level(logging.WARNING, logger="homeassistant.helpers.frame")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
     hub_device = devices.async_get_device_by_identifier((DOMAIN, HUB_UNIQUE_ID), entry.entry_id)
     assert hub_device is not None
     assert entry.runtime_data.hub_device_id == hub_device.id
@@ -676,6 +686,11 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     assert registry.async_get_entity_id("sensor", DOMAIN, "456_GPL_servito") == station_gpl
     assert registry.async_get_entity_id("sensor", DOMAIN, "market_cheapest_gpl") == gpl
     assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "homeassistant.helpers.frame" and record.levelno >= logging.WARNING
+    ]
 
 
 async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypatch):

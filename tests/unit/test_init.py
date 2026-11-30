@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib
+import inspect
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 
@@ -2219,7 +2220,7 @@ def test_refresh_service_reports_coordinator_failure_without_exception(monkeypat
     assert successful.refresh_calls == 1
 
 
-def test_stale_cleanup_detaches_orphaned_devices(monkeypatch) -> None:
+def test_stale_cleanup_removes_orphaned_devices(monkeypatch) -> None:
     hass = MagicMock()
     entry = SimpleNamespace(
         options={}, entry_id="entry_1", data={init_module.CONF_STATION_ID: "200"}
@@ -2230,13 +2231,11 @@ def test_stale_cleanup_detaches_orphaned_devices(monkeypatch) -> None:
         async_update_entity=MagicMock(),
     )
     device_registry = SimpleNamespace(
-        async_update_device=MagicMock(),
         async_remove_device=MagicMock(),
     )
     orphaned = SimpleNamespace(
         id="dev_old",
         identifiers={(init_module.DOMAIN, "100")},
-        config_entries={entry.entry_id},
     )
     current = SimpleNamespace(id="dev_new", identifiers={(init_module.DOMAIN, "200")})
     other = SimpleNamespace(id="dev_other", identifiers={("other_domain", "100")})
@@ -2251,10 +2250,7 @@ def test_stale_cleanup_detaches_orphaned_devices(monkeypatch) -> None:
     entry.subentries = {"sub": SimpleNamespace(subentry_type="station", data=entry.data)}
     init_module._async_cleanup_stale_registry(hass, entry, device_registry, "dev_hub")
 
-    device_registry.async_update_device.assert_called_once_with(
-        "dev_old", remove_config_entry_id="entry_1"
-    )
-    device_registry.async_remove_device.assert_not_called()
+    device_registry.async_remove_device.assert_called_once_with("dev_old")
 
 
 def test_initial_refresh_continues_when_last_refresh_from_cache(monkeypatch) -> None:
@@ -2345,8 +2341,10 @@ def test_cleanup_moves_market_summary_to_hub(monkeypatch) -> None:
         (True, False, True, False, False, "write_failed", False),
     ],
 )
+@pytest.mark.parametrize("modern_registry", [False, True])
 def test_migration_consolidates_station_entry(
     monkeypatch,
+    modern_registry,
     first,
     duplicate,
     hub_loaded,
@@ -2443,6 +2441,12 @@ def test_migration_consolidates_station_entry(
         config_entries={"old"},
     )
     devices = MagicMock()
+    if modern_registry:
+
+        def update_device(device_id, *, new_config_entry_id, new_config_subentry_id):
+            pass
+
+        devices.async_update_device.__signature__ = inspect.signature(update_device)
     entry_devices = ([] if missing_device else [device]) + ([] if missing_market else [market])
     monkeypatch.setattr(init_module.dr, "async_get", lambda hass: devices, raising=False)
     monkeypatch.setattr(
@@ -2483,14 +2487,25 @@ def test_migration_consolidates_station_entry(
     )
     if missing_device:
         devices.async_update_device.assert_not_called()
-    else:
+    elif modern_registry:
         devices.async_update_device.assert_called_once_with(
             device.id,
-            add_config_entry_id=hub.entry_id,
-            add_config_subentry_id=next(iter(hub.subentries.values())).subentry_id,
-            remove_config_entry_id=station.entry_id,
-            remove_config_subentry_id=None,
+            new_config_entry_id=hub.entry_id,
+            new_config_subentry_id=subentry.subentry_id,
         )
+    else:
+        assert devices.async_update_device.call_args_list == [
+            call(
+                device.id,
+                add_config_entry_id=hub.entry_id,
+                add_config_subentry_id=subentry.subentry_id,
+            ),
+            call(
+                device.id,
+                remove_config_entry_id=station.entry_id,
+                remove_config_subentry_id=None,
+            ),
+        ]
     if missing_market:
         devices.async_remove_device.assert_not_called()
     else:

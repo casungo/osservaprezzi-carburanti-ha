@@ -145,8 +145,9 @@ class MarketSummaryState:
         self.coordinators = coordinators
         self.async_add_entities = async_add_entities
         self.selected_fuels = {
-            market_fuel_slug(fuel): fuel
+            slug: fuel.strip()
             for fuel in entry.options.get(CONF_MARKET_SUMMARY_FUELS, [])
+            if (slug := market_fuel_slug(fuel))
         }
         self.service_mode = entry.options.get(
             CONF_MARKET_SUMMARY_SERVICE_MODE, DEFAULT_MARKET_SUMMARY_SERVICE_MODE
@@ -176,12 +177,7 @@ class MarketSummaryState:
         self.cancel_expiry()
         next_expiry = None
         allowed_fuels = self.selected_fuels or MARKET_SUMMARY_FUELS
-        # Preserve explicitly selected standard sensors even without station data.
-        discovered = {
-            fuel: self.selected_fuels[fuel]
-            for fuel in MARKET_SUMMARY_FUELS
-            if fuel in self.selected_fuels
-        }
+        discovered = dict(self.selected_fuels)
         prices: dict[str, list[MarketPrice]] = {}
         for coordinator in self.coordinators:
             data = coordinator.data or {}
@@ -402,7 +398,11 @@ async def async_setup_entry(
         station_id = coordinator.station_id
         known_unique_ids: set[str] = set()
         station_options = {**entry.options, **subentry.data}
-        tracked_fuels = {fuel.lower() for fuel in station_options.get(CONF_TRACKED_FUELS, [])}
+        tracked_fuels = {
+            cleaned.lower()
+            for fuel in station_options.get(CONF_TRACKED_FUELS, [])
+            if (cleaned := str(fuel).strip())
+        }
         tracked_service_modes = {
             normalize_service_mode(mode)
             for mode in station_options.get(CONF_TRACKED_SERVICE_MODES, [])

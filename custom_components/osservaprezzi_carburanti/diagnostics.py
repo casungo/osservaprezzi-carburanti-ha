@@ -90,7 +90,11 @@ def _hub_diagnostics(
 ) -> dict[str, Any]:
     # Count availability before applying the Market Summary filters.
     options = entry.options
-    selected_fuels = options.get(CONF_MARKET_SUMMARY_FUELS, [])
+    selected_fuels = [
+        fuel.strip()
+        for fuel in options.get(CONF_MARKET_SUMMARY_FUELS, [])
+        if market_fuel_slug(fuel)
+    ]
     counts = dict.fromkeys((*MARKET_SUMMARY_FUELS, *map(market_fuel_slug, selected_fuels)), 0)
     for station in stations.values():
         for fuel in _market_fuels_with_prices(station, counts):

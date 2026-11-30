@@ -345,7 +345,11 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         )
 
         station_options = {**self.config_entry.options, **self.subentry.data}
-        tracked_fuels = {fuel.lower() for fuel in station_options.get(CONF_TRACKED_FUELS, [])}
+        tracked_fuels = {
+            cleaned.lower()
+            for fuel in station_options.get(CONF_TRACKED_FUELS, [])
+            if (cleaned := str(fuel).strip())
+        }
         tracked_service_modes = {
             normalize_service_mode(mode)
             for mode in station_options.get(CONF_TRACKED_SERVICE_MODES, [])

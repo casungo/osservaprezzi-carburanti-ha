@@ -1477,7 +1477,16 @@ def test_hub_options_custom_schedule_preserves_settings(monkeypatch):
         "market_summary_service_mode": "served",
         "market_summary_exclude_stale": False,
     }
-    custom_form = asyncio.run(flow.async_step_init({**settings, CONF_REFRESH_SCHEDULE: "custom"}))
+    custom_form = asyncio.run(
+        flow.async_step_init(
+            {
+                **settings,
+                CONF_REFRESH_SCHEDULE: "custom",
+                CONF_TRACKED_FUELS: [" HVO ", "hvo", "   "],
+                "market_summary_fuels": [" Metano ", "metano!", "---", "   "],
+            }
+        )
+    )
     assert custom_form["step_id"] == "custom_cron"
     assert custom_form["description_placeholders"] == form["description_placeholders"]
     invalid = asyncio.run(flow.async_step_custom_cron({CONF_CRON_EXPRESSION: "noon"}))

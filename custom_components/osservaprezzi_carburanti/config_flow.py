@@ -60,7 +60,13 @@ from .const import (
 )
 from .cron_helper import CronSimError, get_next_run_time, validate_cron_expression
 from .csv_manager import RegistrySnapshot, RegistryUnavailableError, get_shared_csv_manager
-from .data_helpers import as_coordinate, fuel_display_name, normalize_service_mode, parse_coordinate
+from .data_helpers import (
+    as_coordinate,
+    fuel_display_name,
+    market_fuel_slug,
+    normalize_service_mode,
+    parse_coordinate,
+)
 from .discovery import StationCandidate, find_nearby_stations, find_stations_by_area
 from .runtime import OsservaprezziConfigEntry, StationRuntimeData
 
@@ -99,6 +105,17 @@ def _next_run(cron: str) -> str:
         return _format_datetime(get_next_run_time(cron))
     except ImportError, CronSimError, StopIteration:
         return "—"
+
+
+def _normalize_fuel_list(values: Iterable[str], *, require_slug: bool = False) -> list[str]:
+    """Trim fuel labels and keep the first label for each valid fuel."""
+    fuels: dict[str, str] = {}
+    for value in values:
+        fuel = value.strip()
+        key = market_fuel_slug(fuel) if require_slug else fuel.casefold()
+        if key:
+            fuels.setdefault(key, fuel)
+    return list(fuels.values())
 
 
 def _fuel_options(tracked_fuels: list[str], stations: Iterable[StationRuntimeData]) -> list[str]:
@@ -819,6 +836,12 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                         for mode in user_input.get(CONF_TRACKED_SERVICE_MODES) or []
                     ],
                 }
+                for key in (CONF_TRACKED_FUELS, CONF_MARKET_SUMMARY_FUELS):
+                    if key in self._hub_options:
+                        self._hub_options[key] = _normalize_fuel_list(
+                            self._hub_options[key] or [],
+                            require_slug=key == CONF_MARKET_SUMMARY_FUELS,
+                        )
                 if schedule == "custom":
                     return await self.async_step_custom_cron()
                 return self._save_schedule(REFRESH_SCHEDULES[schedule])
@@ -1003,7 +1026,9 @@ class StationSubentryFlow(
             if not errors:
                 self._station_settings = {
                     CONF_PRICE_STALE_HOURS: stale_hours,
-                    CONF_TRACKED_FUELS: list(user_input.get(CONF_TRACKED_FUELS) or []),
+                    CONF_TRACKED_FUELS: _normalize_fuel_list(
+                        user_input.get(CONF_TRACKED_FUELS) or []
+                    ),
                     CONF_TRACKED_SERVICE_MODES: [
                         normalize_service_mode(mode)
                         for mode in user_input.get(CONF_TRACKED_SERVICE_MODES) or []

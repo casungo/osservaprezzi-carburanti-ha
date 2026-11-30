@@ -410,6 +410,54 @@ async def test_beta_1_hub_upgrades_to_beta_2(hass, monkeypatch, caplog):
     ]
 
 
+@pytest.mark.parametrize("selected", [[], ["Benzina", " HVO "]])
+async def test_market_summary_boot_with_saved_custom_values(hass, monkeypatch, selected):
+    payload = _station_payload("123")
+    payload["fuels"][0]["insertDate"] = dt_util.utcnow().isoformat()
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(return_value=payload),
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=3,
+        unique_id=HUB_UNIQUE_ID,
+        data={},
+        options={
+            "tracked_fuels": [" Benzina ", " HVO ", "   "],
+            "market_summary_fuels": [*selected, "---", "   "],
+        },
+        subentries_data=[station("123")],
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    average = registry.async_get_or_create(
+        "sensor", DOMAIN, "market_average_benzina", config_entry=entry
+    )
+    registry.async_update_entity(average.entity_id, name="My average")
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert registry.async_get(average.entity_id).name == "My average"
+    assert float(hass.states.get(average.entity_id).state) == payload["fuels"][0]["price"]
+    station_sensor = registry.async_get_entity_id("sensor", DOMAIN, "123_Benzina_self")
+    assert station_sensor
+    assert float(hass.states.get(station_sensor).state) == payload["fuels"][0]["price"]
+    for kind in ("average", "cheapest"):
+        assert registry.async_get_entity_id("sensor", DOMAIN, f"market_{kind}_") is None
+        hvo = registry.async_get_entity_id("sensor", DOMAIN, f"market_{kind}_hvo")
+        if selected:
+            assert hvo
+            assert hass.states.get(hvo).state == STATE_UNAVAILABLE
+        else:
+            assert hvo is None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     def fresh_payload(hass, station_id):
         payload = _station_payload(station_id)
@@ -655,14 +703,16 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
             "refresh_schedule": "every_six_hours",
             "price_stale_hours": "48",
             "tracked_service_modes": ["served"],
-            "tracked_fuels": ["Benzina"],
-            "market_summary_fuels": ["Benzina", "Metano", "HVO", "GNL"],
+            "tracked_fuels": [" Benzina ", "benzina", "   "],
+            "market_summary_fuels": ["Benzina", "Metano", " HVO ", "hvo!", "GNL", "---", "   "],
             "market_summary_service_mode": "served",
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.runtime_data is not previous_runtime
+    assert entry.options["tracked_fuels"] == ["Benzina"]
+    assert entry.options["market_summary_fuels"] == ["Benzina", "Metano", "HVO", "GNL"]
     inherited, overridden = entry.runtime_data.stations.values()
     assert {**entry.options, **inherited.coordinator.subentry.data}[
         "cron_expression"

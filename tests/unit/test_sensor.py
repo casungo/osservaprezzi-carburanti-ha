@@ -1253,7 +1253,7 @@ def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch
     ("options", "expected"),
     [
         ({}, {"gasolio_self", "benzina_servito", "GPL_E5_self"}),
-        ({"tracked_fuels": ["GASOLIO", "gpl e5"]}, {"gasolio_self", "GPL_E5_self"}),
+        ({"tracked_fuels": [" GASOLIO ", " gpl e5 ", "   "]}, {"gasolio_self", "GPL_E5_self"}),
         ({"tracked_service_modes": ["SERVITO"]}, {"benzina_servito"}),
         ({"tracked_service_modes": ["served"]}, {"benzina_servito"}),
         ({"market_summary_enabled": False}, {"gasolio_self", "benzina_servito", "GPL_E5_self"}),
@@ -1350,7 +1350,7 @@ def test_market_summary_prices_across_stations(monkeypatch):
     [
         ([], {"benzina", "gasolio", "gpl", "metano"}),
         (
-            [" HVO ", "GNL", "Blue Diesel", "Bio Ss", "Unreported"],
+            [" HVO ", "GNL", "Blue Diesel", "Bio Ss", "---", "   "],
             {
                 "hvo",
                 "gnl",
@@ -1390,6 +1390,16 @@ def test_market_summary_discovers_selected_fuels(selected, expected):
             )
             assert entity._attr_translation_placeholders == {"fuel": label}
             assert entity.native_value == 1.2
+
+
+def test_market_summary_creates_selected_fuels_without_prices():
+    station = SimpleNamespace(data=None)
+    state = _market_state([station], market_summary_fuels=["Benzina", " HVO ", "---", "   "])
+    state.refresh()
+
+    assert set(state.entities) == {"benzina", "hvo"}
+    for pair in state.entities.values():
+        assert all(not entity.available and entity.native_value is None for entity in pair)
 
 
 def test_market_summary_ignores_invalid_prices():

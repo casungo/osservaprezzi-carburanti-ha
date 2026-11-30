@@ -1338,8 +1338,9 @@ def test_stale_cleanup_matches_each_entity_to_its_own_subentry(monkeypatch) -> N
     ("market_options", "removed_market_fuels"),
     [
         ({}, ["blue_diesel", "hvo"]),
+        ({"market_summary_fuels": ["---", "   "]}, ["blue_diesel", "hvo"]),
         ({"market_summary_fuels": ["BENZINA"]}, ["gpl", "blue_diesel", "hvo"]),
-        ({"market_summary_fuels": ["Blue Diesel", "HVO"]}, ["benzina", "gpl"]),
+        ({"market_summary_fuels": [" Blue Diesel ", " HVO ", "---", "   "]}, ["benzina", "gpl"]),
         ({"market_summary_enabled": False}, ["benzina", "gpl", "blue_diesel", "hvo"]),
     ],
 )
@@ -1349,7 +1350,7 @@ def test_stale_cleanup_removes_only_excluded_sensors(
     entry = SimpleNamespace(
         entry_id="hub",
         options={
-            "tracked_fuels": ["benzina", "Diesel Premium"],
+            "tracked_fuels": [" benzina ", " Diesel Premium ", "   "],
             "tracked_service_modes": ["SERVITO"],
             **market_options,
         },

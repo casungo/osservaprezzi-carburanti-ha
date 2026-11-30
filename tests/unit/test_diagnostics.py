@@ -200,10 +200,11 @@ def test_diagnostics_counts_selected_market_fuels_once_per_station():
         }
     )
     entry = _entry(coordinator)
-    entry.options["market_summary_fuels"] = ["Blue Diesel", "Bio Ss", "GNL"]
+    entry.options["market_summary_fuels"] = [" Blue Diesel ", "Bio Ss", "GNL", "---", "   "]
     result = asyncio.run(
         diagnostics.async_get_config_entry_diagnostics(SimpleNamespace(data={}), entry)
     )
+    assert result["market_summary"]["selected_fuels"] == ["Blue Diesel", "Bio Ss", "GNL"]
     assert result["market_summary"]["valid_station_counts"] == {
         "benzina": 1,
         "gasolio": 0,

@@ -349,7 +349,7 @@ async def test_custom_cron_validation(hass, monkeypatch) -> None:
             {
                 "refresh_schedule": "custom",
                 "price_stale_hours": "72",
-                "tracked_fuels": ["Premium", "HVO"],
+                "tracked_fuels": [" Premium ", " HVO ", "hvo", "   "],
                 "tracked_service_modes": ["served"],
             },
         )

@@ -420,7 +420,9 @@ def _async_cleanup_stale_registry(
     }
     market_enabled = entry.options.get(CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED)
     market_fuels = {
-        market_fuel_slug(fuel) for fuel in entry.options.get(CONF_MARKET_SUMMARY_FUELS, [])
+        slug
+        for fuel in entry.options.get(CONF_MARKET_SUMMARY_FUELS, [])
+        if (slug := market_fuel_slug(fuel))
     } or MARKET_SUMMARY_FUELS.keys()
     entity_registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
@@ -449,7 +451,11 @@ def _async_cleanup_stale_registry(
         if not separator or mode not in ("self", "servito"):
             continue
         station_options = {**entry.options, **entry.subentries[subentry_id].data}
-        tracked_fuels = {fuel.lower() for fuel in station_options.get(CONF_TRACKED_FUELS, [])}
+        tracked_fuels = {
+            cleaned.lower()
+            for fuel in station_options.get(CONF_TRACKED_FUELS, [])
+            if (cleaned := str(fuel).strip())
+        }
         tracked_service_modes = {
             normalize_service_mode(mode)
             for mode in station_options.get(CONF_TRACKED_SERVICE_MODES, [])

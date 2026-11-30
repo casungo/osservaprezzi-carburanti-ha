@@ -302,7 +302,7 @@ class TestStationProcessing:
         }
         coordinator.subentry.data = {
             CONF_STATION_ID: "123",
-            CONF_TRACKED_FUELS: ["Benzina Speciale", "Metano"],
+            CONF_TRACKED_FUELS: [" Benzina Speciale ", " Metano ", "   "],
         }
         fuels = [
             {"name": "Benzina_Speciale", "isSelf": False, "price": 1.7},

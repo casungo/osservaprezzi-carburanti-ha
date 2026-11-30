@@ -207,7 +207,6 @@ class MarketSummaryState:
                     fuel = market_fuel_slug(fuel_display_name(name))
                 if fuel not in allowed_fuels:
                     continue
-                discovered.setdefault(fuel, allowed_fuels[fuel])
                 mode = normalize_service_mode(mode)
                 if mode not in (ServiceMode.SELF, ServiceMode.SERVED):
                     continue
@@ -217,6 +216,7 @@ class MarketSummaryState:
                 if price is None or price <= 0:
                     continue
                 updated = info.get("last_update")
+                discovered.setdefault(fuel, allowed_fuels[fuel])
                 if self.exclude_stale:
                     metadata = _price_metadata(
                         price=price,

@@ -1398,6 +1398,25 @@ def test_market_summary_discovers_selected_fuels(selected, expected):
             assert entity.native_value == 1.2
 
 
+@pytest.mark.parametrize(
+    ("fuel_key", "price"),
+    [
+        pytest.param("GPL_servito", 0.8, id="served-only"),
+        pytest.param("GPL_self", 0, id="zero-price"),
+        pytest.param("GPL_self", -1, id="negative-price"),
+        pytest.param("GPL_self", None, id="missing-price"),
+        pytest.param("GPL_self", float("nan"), id="non-finite-price"),
+    ],
+)
+def test_market_summary_does_not_discover_ineligible_fuels(fuel_key, price):
+    station = SimpleNamespace(data={"fuels": {fuel_key: {"price": price}}})
+    state = _market_state([station], market_summary_fuels=[], market_summary_service_mode="self")
+
+    state.refresh()
+
+    assert not state.entities
+
+
 def test_market_summary_creates_selected_fuels_without_prices():
     station = SimpleNamespace(data=None)
     state = _market_state([station], market_summary_fuels=["Benzina", " HVO ", "---", "   "])
@@ -1466,7 +1485,7 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
                 "Benzina_servito": {"price": 1.2, "last_update": old},
                 "Benzina_served": {"price": 1.8, "last_update": fresh},
                 "Benzina_self": {"price": 1.1, "last_update": fresh},
-                "GPL_served": {"price": 0.8, "last_update": fresh},
+                "GPL_served": {"price": 0.8, "last_update": old},
             }
         }
     )
@@ -1486,6 +1505,7 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
     assert average.native_value == 1.7
     assert average.extra_state_attributes["stations_compared"] == 2
     assert set(market.entities) == {"benzina", "gpl"}
+    assert all(not entity.available for entity in market.entities["gpl"])
     deadline = now + timedelta(hours=5, minutes=1)
     assert schedules[-1][1] == deadline
     market.refresh()
@@ -1494,7 +1514,6 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
     refresh(now)
     assert cheapest.native_value == 1.6
     assert average.native_value == 1.6
-    assert not market.entities["gpl"][0].available
     market.cancel_expiry()
     assert cancelled[-1] == schedules[-1][1]
 

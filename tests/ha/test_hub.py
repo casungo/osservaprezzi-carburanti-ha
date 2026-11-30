@@ -590,6 +590,60 @@ async def test_market_summary_boot_with_saved_custom_values(hass, monkeypatch, s
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+@pytest.mark.parametrize("selected", [[], ["GPL"]], ids=["auto", "explicit"])
+@pytest.mark.parametrize(
+    ("is_self", "price", "stale"),
+    [
+        pytest.param(False, 0.8, False, id="served-only"),
+        pytest.param(True, 0, False, id="zero-price"),
+        pytest.param(True, -1, False, id="negative-price"),
+        pytest.param(True, None, False, id="missing-price"),
+        pytest.param(True, 0.8, True, id="stale-price"),
+    ],
+)
+async def test_market_summary_discovery_eligibility(
+    hass, monkeypatch, selected, is_self, price, stale
+):
+    payload = _station_payload("123")
+    updated = dt_util.utcnow() - timedelta(days=7 if stale else 0)
+    payload["fuels"][0].update(
+        name="GPL", price=price, isSelf=is_self, insertDate=updated.isoformat()
+    )
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(return_value=payload),
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=3,
+        unique_id=HUB_UNIQUE_ID,
+        options={
+            "market_summary_fuels": selected,
+            "market_summary_service_mode": "self",
+            "market_summary_exclude_stale": True,
+        },
+        subentries_data=[station("123")],
+    )
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+    registry = er.async_get(hass)
+    for kind in ("cheapest", "average"):
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"market_{kind}_gpl")
+        if selected or stale:
+            assert entity_id
+            assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+        else:
+            assert entity_id is None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_market_summary_tracks_station_updates(hass, monkeypatch, caplog):
     def fresh_payload(hass, station_id):
         payload = _station_payload(station_id)

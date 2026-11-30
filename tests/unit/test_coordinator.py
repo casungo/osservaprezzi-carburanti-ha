@@ -8,7 +8,7 @@ import sys
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 from zoneinfo import ZoneInfo
 
 import aiohttp
@@ -34,6 +34,7 @@ from custom_components.osservaprezzi_carburanti.coordinator import (
 def _make_coordinator() -> CarburantiDataUpdateCoordinator:
     """Create a coordinator instance without invoking Home Assistant base classes."""
     coordinator = object.__new__(CarburantiDataUpdateCoordinator)
+    coordinator._manual_refresh_wakeup = asyncio.Event()
     coordinator.hass = MagicMock()
     coordinator.config_entry = MagicMock(options={})
     coordinator.subentry = MagicMock(data={CONF_STATION_ID: "123"}, subentry_id="station-123")
@@ -549,7 +550,8 @@ class TestCoordinatorUpdates:
             AsyncMock(side_effect=_make_response_error(404)),
         )
         monkeypatch.setattr(
-            "custom_components.osservaprezzi_carburanti.coordinator.asyncio.sleep",
+            coordinator,
+            "_async_wait_retry_delay",
             AsyncMock(),
         )
 
@@ -566,14 +568,15 @@ class TestCoordinatorUpdates:
         coordinator._in_outage_fallback = True
         error = _make_response_error(404)
         fetch_mock = AsyncMock(side_effect=error)
-        sleep_mock = AsyncMock()
+        retry_wait = AsyncMock(return_value=False)
         monkeypatch.setattr(
             "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
             fetch_mock,
         )
         monkeypatch.setattr(
-            "custom_components.osservaprezzi_carburanti.coordinator.asyncio.sleep",
-            sleep_mock,
+            coordinator,
+            "_async_wait_retry_delay",
+            retry_wait,
         )
 
         with pytest.raises(coordinator_module.UpdateFailed, match="not found") as raised:
@@ -584,7 +587,7 @@ class TestCoordinatorUpdates:
         assert coordinator._in_outage_fallback is False
         assert coordinator.data == {"last": "known"}
         assert fetch_mock.await_count == 1
-        sleep_mock.assert_not_awaited()
+        retry_wait.assert_not_awaited()
         assert all(record.levelno < logging.WARNING for record in caplog.records)
 
     def test_station_not_found_resets_after_successful_fetch(
@@ -614,20 +617,21 @@ class TestCoordinatorUpdates:
         coordinator = _make_coordinator()
         coordinator._process_station_data = MagicMock(return_value={"ok": True})
         fetch_mock = AsyncMock(side_effect=[error, {"id": "123"}])
-        sleep_mock = AsyncMock()
+        retry_wait = AsyncMock(return_value=False)
         monkeypatch.setattr(
             "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
             fetch_mock,
         )
         monkeypatch.setattr(
-            "custom_components.osservaprezzi_carburanti.coordinator.asyncio.sleep",
-            sleep_mock,
+            coordinator,
+            "_async_wait_retry_delay",
+            retry_wait,
         )
 
         caplog.set_level(logging.DEBUG, logger=coordinator_module.__name__)
         assert asyncio.run(coordinator._async_fetch_station_data()) == {"ok": True}
         assert fetch_mock.await_count == 2
-        sleep_mock.assert_awaited_once_with(30)
+        retry_wait.assert_awaited_once_with(30)
         assert all(record.levelno < logging.WARNING for record in caplog.records)
         assert "retrying in 30s" in caplog.text
         assert str(error) in caplog.text
@@ -643,10 +647,11 @@ class TestCoordinatorUpdates:
             "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
             AsyncMock(side_effect=aiohttp.ClientError("temporary")),
         )
-        sleep_mock = AsyncMock()
+        retry_wait = AsyncMock(return_value=False)
         monkeypatch.setattr(
-            "custom_components.osservaprezzi_carburanti.coordinator.asyncio.sleep",
-            sleep_mock,
+            coordinator,
+            "_async_wait_retry_delay",
+            retry_wait,
         )
 
         result = asyncio.run(coordinator._async_fetch_station_data())
@@ -654,7 +659,7 @@ class TestCoordinatorUpdates:
         assert result == {"last": "known"}
         assert result is coordinator.data
         assert coordinator.last_refresh_from_cache is True
-        assert [call.args[0] for call in sleep_mock.await_args_list] == [30, 60, 120]
+        assert [call.args[0] for call in retry_wait.await_args_list] == [30, 60, 120]
         warnings = [record for record in caplog.records if record.levelno >= logging.WARNING]
         assert len(warnings) == 1
         assert warnings[0].levelno == logging.WARNING
@@ -713,7 +718,7 @@ class TestCoordinatorUpdates:
         coordinator.csv_manager.is_data_available.return_value = True
         fetch_mock = AsyncMock(side_effect=InvalidStationPayloadError("invalid structure"))
         monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch_mock)
-        monkeypatch.setattr(coordinator_module.asyncio, "sleep", AsyncMock())
+        monkeypatch.setattr(coordinator, "_async_wait_retry_delay", AsyncMock(return_value=False))
 
         with pytest.raises(Exception, match="Error fetching station data"):
             asyncio.run(coordinator._async_update_data())
@@ -729,7 +734,7 @@ class TestCoordinatorUpdates:
         coordinator.csv_manager.is_data_available.return_value = True
         fetch_mock = AsyncMock(side_effect=InvalidStationPayloadError("invalid structure"))
         monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch_mock)
-        monkeypatch.setattr(coordinator_module.asyncio, "sleep", AsyncMock())
+        monkeypatch.setattr(coordinator, "_async_wait_retry_delay", AsyncMock(return_value=False))
 
         result = asyncio.run(coordinator._async_update_data())
 
@@ -746,16 +751,17 @@ class TestCoordinatorUpdates:
             "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
             AsyncMock(side_effect=TimeoutError()),
         )
-        sleep_mock = AsyncMock()
+        retry_wait = AsyncMock(return_value=False)
         monkeypatch.setattr(
-            "custom_components.osservaprezzi_carburanti.coordinator.asyncio.sleep",
-            sleep_mock,
+            coordinator,
+            "_async_wait_retry_delay",
+            retry_wait,
         )
 
         caplog.set_level(logging.DEBUG, logger=coordinator_module.__name__)
         with pytest.raises(coordinator_module.UpdateFailed, match="Error fetching station data"):
             asyncio.run(coordinator._async_fetch_station_data())
-        assert [call.args[0] for call in sleep_mock.await_args_list] == [30, 60, 120]
+        assert [call.args[0] for call in retry_wait.await_args_list] == [30, 60, 120]
         assert all(record.levelno < logging.WARNING for record in caplog.records)
 
     def test_retry_after_accepts_http_date(self) -> None:
@@ -873,9 +879,9 @@ def test_manual_refresh_fast_fails_without_retry_backoff(monkeypatch) -> None:
         MagicMock(), entry, MagicMock(data=entry.data), csv_manager
     )
     fetch_mock = AsyncMock(side_effect=TimeoutError("timeout"))
-    sleep_mock = AsyncMock()
+    retry_wait = AsyncMock(return_value=False)
     monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch_mock)
-    monkeypatch.setattr(coordinator_module.asyncio, "sleep", sleep_mock)
+    monkeypatch.setattr(coordinator, "_async_wait_retry_delay", retry_wait)
 
     async def fake_request_refresh() -> None:
         with pytest.raises(coordinator_module.UpdateFailed, match="after 1 attempts"):
@@ -887,7 +893,7 @@ def test_manual_refresh_fast_fails_without_retry_backoff(monkeypatch) -> None:
     fetch_mock.assert_awaited_once_with(
         coordinator.hass, coordinator.station_id, max_wait=api.INTERACTIVE_MAX_WAIT_SECONDS
     )
-    sleep_mock.assert_not_awaited()
+    retry_wait.assert_not_awaited()
     assert coordinator._fast_fail_next_refresh is False
 
 
@@ -989,3 +995,58 @@ def test_price_history_calendar_window(monkeypatch):
         {"date": "2025-03-15", "price": 1.7},
         {"date": "2025-03-31", "price": 1.8},
     ]
+
+
+@pytest.mark.parametrize("retry_delay", [60, 120])
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_manual_refresh_interrupts_scheduled_retry(monkeypatch, retry_delay, succeeds):
+    coordinator = _make_coordinator()
+    cached = {"last": "known"}
+    live = {"last": "live"}
+    coordinator.data = cached
+    coordinator._process_station_data = MagicMock(return_value=live)
+    coordinator.async_request_refresh = AsyncMock()
+    error = aiohttp.ClientConnectionError("temporary")
+    fetch = AsyncMock(side_effect=[error, {} if succeeds else error])
+    monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
+    monkeypatch.setattr(coordinator_module, "RETRY_DELAYS", (retry_delay, 120))
+
+    async def refresh():
+        waiting = asyncio.Event()
+        wait_retry_delay = coordinator._async_wait_retry_delay
+
+        async def wait(delay):
+            assert delay == retry_delay
+            waiting.set()
+            return await wait_retry_delay(delay)
+
+        monkeypatch.setattr(coordinator, "_async_wait_retry_delay", wait)
+        async with asyncio.TaskGroup() as tasks:
+            scheduled = tasks.create_task(coordinator._async_update_data())
+            await asyncio.wait_for(waiting.wait(), 1)
+            await asyncio.wait_for(coordinator.async_request_manual_refresh(), 0.1)
+
+        assert scheduled.result() is (live if succeeds else cached)
+        assert coordinator.last_refresh_from_cache is not succeeds
+        assert not coordinator._manual_refresh_wakeup.is_set()
+
+    asyncio.run(refresh())
+    assert fetch.await_args_list == [
+        call(coordinator.hass, "123"),
+        call(coordinator.hass, "123", max_wait=api.INTERACTIVE_MAX_WAIT_SECONDS),
+    ]
+    coordinator.async_request_refresh.assert_not_awaited()
+
+
+def test_retry_delay_times_out_and_propagates_cancellation():
+    coordinator = _make_coordinator()
+
+    async def wait():
+        assert not await coordinator._async_wait_retry_delay(0)
+        waiting = asyncio.create_task(coordinator._async_wait_retry_delay(120))
+        await asyncio.sleep(0)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+
+    asyncio.run(wait())

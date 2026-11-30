@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from types import MappingProxyType, SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import aiohttp
 import pytest
@@ -14,6 +15,7 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 
 from custom_components.osservaprezzi_carburanti import coordinator as coordinator_module
+from custom_components.osservaprezzi_carburanti.api import INTERACTIVE_MAX_WAIT_SECONDS
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
 from custom_components.osservaprezzi_carburanti.coordinator import (
     CarburantiDataUpdateCoordinator,
@@ -132,3 +134,53 @@ async def test_refresh_keeps_last_data_and_logs_recovery(
         assert "Recovered live price" not in caplog.text
     else:
         assert transitions == [logging.WARNING, logging.DEBUG, logging.INFO]
+
+
+@pytest.mark.parametrize("retry_delay", [60, 120])
+@pytest.mark.parametrize("succeeds", [True, False])
+async def test_manual_refresh_interrupts_scheduled_retry(hass, monkeypatch, retry_delay, succeeds):
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    subentry = ConfigSubentry(
+        data=MappingProxyType({CONF_STATION_ID: "123"}),
+        subentry_type="station",
+        title="Station",
+        unique_id="123",
+    )
+    hass.config_entries.async_add_subentry(entry, subentry)
+    csv_manager = MagicMock()
+    csv_manager.get_station_by_id.return_value = {}
+    coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, csv_manager)
+    cached = _cached_payload(123)
+    coordinator.data = cached
+    coordinator._store.async_save = AsyncMock()
+    error = aiohttp.ClientConnectionError("temporary")
+    live = {"id": 123, "name": "Updated station", "fuels": []}
+    fetch = AsyncMock(side_effect=[error, live if succeeds else error])
+    monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
+    monkeypatch.setattr(coordinator_module, "RETRY_DELAYS", (retry_delay, 120))
+
+    waiting = asyncio.Event()
+    wait_retry_delay = coordinator._async_wait_retry_delay
+
+    async def wait(delay):
+        assert delay == retry_delay
+        waiting.set()
+        return await wait_retry_delay(delay)
+
+    monkeypatch.setattr(coordinator, "_async_wait_retry_delay", wait)
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(coordinator._handle_refresh_interval())
+        await asyncio.wait_for(waiting.wait(), 1)
+        await asyncio.wait_for(coordinator.async_request_manual_refresh(), 0.1)
+        assert coordinator.last_update_success
+        assert coordinator.last_refresh_from_cache is not succeeds
+        if succeeds:
+            assert coordinator.data["station_info"]["name"] == "Updated station"
+        else:
+            assert coordinator.data is cached
+
+    assert fetch.await_args_list == [
+        call(hass, "123"),
+        call(hass, "123", max_wait=INTERACTIVE_MAX_WAIT_SECONDS),
+    ]

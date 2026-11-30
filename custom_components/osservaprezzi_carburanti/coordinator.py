@@ -42,6 +42,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
     config_entry: OsservaprezziConfigEntry
 
     _fast_fail_next_refresh: bool = False
+    _refresh_finished: asyncio.Future[None] | None = None
 
     def __init__(
         self,
@@ -55,6 +56,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         self.last_refresh_from_cache = False
         self._in_outage_fallback: bool = False
         self._fast_fail_next_refresh = False
+        self._manual_refresh_wakeup = asyncio.Event()
         self.subentry = subentry
         self.station_id = str(subentry.data[CONF_STATION_ID])
         self._store: Store[ProcessedPayload] = Store(
@@ -129,11 +131,19 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
 
     async def async_request_manual_refresh(self) -> None:
         """Request an interactive single-attempt refresh without multi-minute retry backoff."""
+        # Reuse the active update so Home Assistant does not queue another refresh.
+        if (refresh_finished := self._refresh_finished) is not None:
+            self._manual_refresh_wakeup.set()
+            await asyncio.shield(refresh_finished)
+            return
+
         self._fast_fail_next_refresh = True
+        self._manual_refresh_wakeup.set()
         try:
             await self.async_request_refresh()
         finally:
             self._fast_fail_next_refresh = False
+            self._manual_refresh_wakeup.clear()
 
     @staticmethod
     def _has_persisted_payload_changed(
@@ -150,18 +160,25 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
 
     async def _async_update_data(self) -> ProcessedPayload:
         """Fetch and enrich the latest station payload."""
-        self.station_not_found = False
-        data = await self._async_fetch_station_data()
-        if data is not self.data and self._has_persisted_payload_changed(self.data, data):
-            try:
-                await self._store.async_save(data)
-            except Exception as err:
-                _LOGGER.warning(
-                    "Could not persist station %s data: %s",
-                    self.station_id,
-                    err,
-                )
-        return data
+        refresh_finished = asyncio.get_running_loop().create_future()
+        self._refresh_finished = refresh_finished
+        try:
+            self.station_not_found = False
+            data = await self._async_fetch_station_data()
+            if data is not self.data and self._has_persisted_payload_changed(self.data, data):
+                try:
+                    await self._store.async_save(data)
+                except Exception as err:
+                    _LOGGER.warning(
+                        "Could not persist station %s data: %s",
+                        self.station_id,
+                        err,
+                    )
+            return data
+        finally:
+            self._manual_refresh_wakeup.clear()
+            self._refresh_finished = None
+            refresh_finished.set_result(None)
 
     async def _async_fetch_station_data(self) -> ProcessedPayload:
         """Fetch station data with retry handling."""
@@ -170,9 +187,12 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         self.station_not_found = False
         self.last_refresh_from_cache = False
         fast_fail = self._fast_fail_next_refresh
+        self._manual_refresh_wakeup.clear()
         retry_delays = () if fast_fail else RETRY_DELAYS
 
-        for attempt in range(len(retry_delays) + 1):
+        attempts = 0
+        while True:
+            attempts += 1
             try:
                 if fast_fail:
                     data = await fetch_station_data(
@@ -201,17 +221,19 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             except (TimeoutError, aiohttp.ClientError) as err:
                 last_err = err
 
-            if attempt < len(retry_delays):
-                delay = self._get_retry_delay(last_err, retry_delays[attempt])
-                _LOGGER.debug(
-                    "Attempt %d/%d failed for station %s, retrying in %ds: %s",
-                    attempt + 1,
-                    len(retry_delays) + 1,
-                    station_id,
-                    delay,
-                    last_err,
-                )
-                await asyncio.sleep(delay)
+            if fast_fail or attempts > len(retry_delays):
+                break
+
+            delay = self._get_retry_delay(last_err, retry_delays[attempts - 1])
+            _LOGGER.debug(
+                "Attempt %d/%d failed for station %s, retrying in %ds: %s",
+                attempts,
+                len(retry_delays) + 1,
+                station_id,
+                delay,
+                last_err,
+            )
+            fast_fail = await self._async_wait_retry_delay(delay)
 
         if self.data and self._is_transient_error(last_err):
             log_fallback = _LOGGER.debug if self._in_outage_fallback else _LOGGER.warning
@@ -224,9 +246,18 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             self.last_refresh_from_cache = True
             return self.data
 
-        raise UpdateFailed(
-            f"Error fetching station data after {len(retry_delays) + 1} attempts: {last_err}"
-        )
+        raise UpdateFailed(f"Error fetching station data after {attempts} attempts: {last_err}")
+
+    async def _async_wait_retry_delay(self, delay: int) -> bool:
+        """Return whether an interactive refresh interrupted the retry delay."""
+        try:
+            async with asyncio.timeout(delay):
+                await self._manual_refresh_wakeup.wait()
+        except TimeoutError:
+            pass
+        woken = self._manual_refresh_wakeup.is_set()
+        self._manual_refresh_wakeup.clear()
+        return woken
 
     @staticmethod
     def _get_retry_delay(err: Exception | None, default_delay: int) -> int:

@@ -944,6 +944,28 @@ def test_invalid_price_history_entries(monkeypatch):
     ]
 
 
+@pytest.mark.parametrize("invalid_price", [0.0, -1.0, True, float("nan"), float("inf")])
+def test_invalid_price_transition_skips_events_and_history(monkeypatch, invalid_price):
+    coordinator = _make_coordinator()
+    coordinator.csv_manager.get_station_by_id.return_value = None
+    monkeypatch.setattr(coordinator_module.dt_util, "now", lambda: datetime(2025, 3, 4, tzinfo=UTC))
+
+    def update(price):
+        coordinator.data = coordinator._process_station_data(
+            {"id": 123, "fuels": [{"name": "Benzina", "isSelf": True, "price": price}]}
+        )
+        return coordinator.data["fuels"]["Benzina_self"]["price_history"]
+
+    update(1.8).extend(
+        [{"date": "2025-03-01", "price": 0.0}, {"date": "2025-03-02", "price": -1.0}]
+    )
+    coordinator.hass.bus.async_fire.reset_mock()
+
+    assert update(invalid_price) == [{"date": "2025-03-04", "price": 1.8}]
+    assert update(1.7) == [{"date": "2025-03-04", "price": 1.7}]
+    coordinator.hass.bus.async_fire.assert_not_called()
+
+
 def test_price_history_calendar_window(monkeypatch):
     coordinator = _make_coordinator()
     coordinator.csv_manager.get_station_by_id.return_value = None

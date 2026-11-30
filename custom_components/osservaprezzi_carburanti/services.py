@@ -41,7 +41,7 @@ from .data_helpers import (
     station_display_name,
 )
 from .discovery import _haversine_distance_km, find_nearby_stations, find_stations_by_area
-from .price_metadata import price_metadata
+from .price_metadata import _finite_price, price_metadata
 from .schedule import is_station_open
 
 _LOGGER = logging.getLogger(__name__)
@@ -356,8 +356,8 @@ def async_register_services(hass: HomeAssistant) -> None:
                     )
 
             for fuel_key, fuel_entry in fuels.items():
-                price = fuel_entry.get("price")
-                if not isinstance(price, (int, float)):
+                price = _finite_price(fuel_entry.get("price"))
+                if price is None or price <= 0:
                     continue
                 is_self = bool(fuel_entry.get("is_self"))
                 if service_mode != ServiceMode.ANY and service_mode != fuel_entry["service_mode"]:
@@ -382,7 +382,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                     "fuel_name": display_fuel,
                     "is_self": is_self,
                     "service_mode": fuel_entry["service_mode"],
-                    "price": float(price),
+                    "price": price,
                     "unit": fuel_entry["unit"],
                     "price_is_stale": fuel_entry.get("price_is_stale"),
                 }

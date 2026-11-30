@@ -215,6 +215,11 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
                     "last_update": "2026-05-01T10:00:00+00:00",
                 },
                 "Bad_self": {"price": None, "is_self": True},
+                "Zero_self": {"price": 0.0, "is_self": True},
+                "Negative_self": {"price": -1.0, "is_self": True},
+                "Boolean_self": {"price": True, "is_self": True},
+                "NaN_self": {"price": float("nan"), "is_self": True},
+                "Infinite_self": {"price": float("inf"), "is_self": True},
             },
         }
     )

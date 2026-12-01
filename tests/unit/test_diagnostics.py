@@ -107,7 +107,7 @@ def test_diagnostics_redacts_station_and_omits_location(monkeypatch, registry_st
         "enabled": True,
         "selected_fuels": [],
         "service_mode": "any",
-        "exclude_stale": True,
+        "exclude_stale": False,
         "valid_station_counts": {"benzina": 2, "gasolio": 0, "gpl": 0, "metano": 0},
     }
     assert "12345" not in str(result)
@@ -142,7 +142,7 @@ def test_diagnostics_handles_unloaded_entry() -> None:
             "enabled": True,
             "selected_fuels": [],
             "service_mode": "any",
-            "exclude_stale": True,
+            "exclude_stale": False,
             "valid_station_counts": {"benzina": 0, "gasolio": 0, "gpl": 0, "metano": 0},
         },
         "registry": {"initialized": True, "station_count": 100, "is_stale": False},

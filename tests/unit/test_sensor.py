@@ -1496,7 +1496,11 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
             }
         }
     )
-    market = _market_state([first, second], market_summary_service_mode="served")
+    market = _market_state(
+        [first, second],
+        market_summary_service_mode="served",
+        market_summary_exclude_stale=True,
+    )
     first.config_entry.options["price_stale_hours"] = 6
     market.refresh()
     cheapest, average = market.entities["benzina"]

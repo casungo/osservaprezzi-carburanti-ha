@@ -55,8 +55,9 @@ def station_display_name(station: Mapping[str, object], fallback: str = "") -> s
 def fuel_display_name(name: str) -> str:
     """Format fuel labels while preserving common acronyms."""
     acronyms = {"GPL", "GNL", "LNG", "CNG", "HVO", "E5", "E10", "B7", "B10"}
+    special_names = {"hvolution": "HVOlution"}
     return " ".join(
-        word.upper() if word.upper() in acronyms else word.title()
+        special_names.get(word.lower(), word.upper() if word.upper() in acronyms else word.title())
         for word in name.replace("_", " ").split()
     )
 

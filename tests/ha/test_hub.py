@@ -523,14 +523,14 @@ async def test_beta_1_hub_upgrades_to_beta_2(hass, monkeypatch, caplog):
         assert migrated_market.name == "My cheapest Benzina"
         assert registry.async_get_entity_id("sensor", DOMAIN, fuel.unique_id) == fuel.entity_id
         assert registry.async_get(fuel.entity_id).name == "My station Benzina"
-        assert hass.states.get(market.entity_id).state == STATE_UNAVAILABLE
+        assert hass.states.get(market.entity_id).state == "1.798"
         assert hass.states.get(fuel.entity_id) is not None
         assert entry.options == {}
         market_options = (await diagnostics.async_get_config_entry_diagnostics(hass, entry))[
             "market_summary"
         ]
         assert market_options["enabled"] is True
-        assert market_options["exclude_stale"] is True
+        assert market_options["exclude_stale"] is False
 
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
@@ -605,7 +605,7 @@ async def test_market_summary_discovery_eligibility(
     hass, monkeypatch, selected, is_self, price, stale
 ):
     payload = _station_payload("123")
-    updated = dt_util.utcnow() - timedelta(days=7 if stale else 0)
+    updated = dt_util.utcnow() - timedelta(days=8 if stale else 0)
     payload["fuels"][0].update(
         name="GPL", price=price, isSelf=is_self, insertDate=updated.isoformat()
     )
@@ -945,6 +945,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
             "tracked_fuels": [" Benzina ", "benzina", "   "],
             "market_summary_fuels": ["Benzina", "Metano", " HVO ", "hvo!", "GNL", "---", "   "],
             "market_summary_service_mode": "served",
+            "market_summary_exclude_stale": True,
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY

@@ -59,6 +59,8 @@ def test_station_display_name_prioritizes_valid_names(station, expected):
         ("gpl", "GPL"),
         ("gnl", "GNL"),
         ("hvo diesel", "HVO Diesel"),
+        ("HVOlution", "HVOlution"),
+        ("hvolution", "HVOlution"),
         ("benzina_e10", "Benzina E10"),
         ("gasolio", "Gasolio"),
     ],

@@ -97,9 +97,9 @@ Select one or more stations when setting up the Hub. To add a station later, ope
 Set the global refresh schedule, price staleness threshold, and default tracked fuels and service modes in the Hub options. Stations inherit these defaults unless their subentry defines an override.
 
 - **Refresh schedule** — Hub options and **Configure station** offer the same choices. You can refresh daily at 08:30 (the default), twice daily at 07:30 and 19:30, every 6 hours, or on weekdays at 08:00. Both forms show the next run for the current schedule. Choose **Custom** to enter a 5-field cron expression in Home Assistant's time zone. [Crontab Guru](https://crontab.guru/)
-- **Price staleness threshold** — mark prices stale after 24 hours by default.
+- **Price staleness threshold** — mark prices stale after 168 hours (7 days) by default.
 - **Tracked fuels and service modes** — limit tracking to selected fuels and/or Self and Servito. An empty filter includes all values for that field.
-- **Market Summary** — turn the summary on or off (`enabled`, on by default) and choose the service mode (`any`, `self`, or `served`). Leave the fuel selection empty to automatically include Benzina, Gasolio, GPL, and Metano when they are available at configured stations. You can also select special or custom fuels such as HVO, GNL, and Blue Diesel. **Exclude stale prices** (`exclude_stale`) is on by default. The Hub exposes **Cheapest** and **Average** sensors for the included fuels.
+- **Market Summary** — turn the summary on or off (`enabled`, on by default) and choose the service mode (`any`, `self`, or `served`). Leave the fuel selection empty to automatically include Benzina, Gasolio, GPL, and Metano when they are available at configured stations. You can also select special or custom fuels such as HVO, GNL, and Blue Diesel. **Exclude stale prices** (`exclude_stale`) is off by default. The Hub exposes **Cheapest** and **Average** sensors for the included fuels.
 
 ### Upgrading from v2.x to v3.0
 

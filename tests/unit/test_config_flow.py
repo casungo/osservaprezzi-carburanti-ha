@@ -1324,7 +1324,7 @@ def test_station_settings_save_preset(monkeypatch, schedule, cron):
         flow.async_step_station_settings(
             {
                 CONF_REFRESH_SCHEDULE: schedule,
-                CONF_PRICE_STALE_HOURS: "24",
+                CONF_PRICE_STALE_HOURS: "168",
             }
         )
     )

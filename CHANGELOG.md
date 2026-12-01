@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Default price staleness threshold to 168 hours (7 days) and set Market Summary **Exclude stale prices** (`exclude_stale`) to off by default so stations with unchanged prices remain included out of the box.
+- Preserve `HVOlution` casing in formatted fuel display names.
+
 ## [3.0.0-beta.2] - 2026-12-01
 
 ### Breaking Changes

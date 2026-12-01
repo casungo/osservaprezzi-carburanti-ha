@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0-beta.2] - 2026-12-01
+
 ### Breaking Changes
 
 - Metano, GNL, CNG and LNG prices use `€/kg` across sensors, action responses and price-change events. Update templates and thresholds that assume `€/L`.
@@ -45,8 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When `radius_km` is omitted, `search_registry` uses a valid `location.radius` if supplied, with a 5 km fallback.
 - Use typed `HassKey` entries for domain storage and `EntityDescription` for `StationInfoSensor` metadata. Keep action descriptions in `strings.json` and remove their duplicates from `services.yaml`.
 - Filter price drops by station and fuel name. In `cheapest_station_digest.yaml`, use `target_stations` to limit the ranking, `quantity` to estimate refuel costs and savings, and `zone` or `location` for distance calculation and sorting. Blueprint notifications display fuel or sensor names and format prices to three decimal places.
-- Reduce Recorder writes from volatile attributes (including Market Summary sensors) and disable unnecessary polling on `MarketSummarySensor`. Release the shared registry from RAM after five idle minutes and skip the initial fetch when a restored station cache is at most 15 minutes old.
-- Wake an in-flight scheduled retry backoff immediately when a manual station refresh is requested.
+- Reduce Recorder writes from volatile attributes (including Market Summary sensors), disable unnecessary polling on `MarketSummarySensor`, and omit long-term statistics (`state_class`) on the `Monitored stations` diagnostic sensor. Release the shared registry from RAM after five idle minutes and skip the initial fetch when a restored station cache is at most 15 minutes old.
+- Wake an in-flight scheduled retry backoff immediately when a manual station refresh is requested or the coordinator shuts down.
 - Move Market Summary sensors from their virtual device to the Hub device while preserving registered entity IDs.
 - Use `via_device_id`, `new_config_entry_id`/`new_config_subentry_id`, `async_remove_device`, and `DeviceEntry.config_entry_id` on Home Assistant 2026.8–2026.11+, while keeping compatibility with Home Assistant 2026.3+.
 - Complete the Home Assistant Quality Scale requirements through Platinum. Log when station updates become unavailable and recover, provide icon translations for five fuel categories, support device removal via `async_remove_config_entry_device` and enforce strict mypy checks.

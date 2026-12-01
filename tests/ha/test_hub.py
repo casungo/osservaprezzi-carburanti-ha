@@ -1087,7 +1087,7 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     assert hass.states.get(timestamp_id).state == STATE_UNKNOWN
     count = hass.states.get(ids["monitored_stations"])
     assert count.state == "0"
-    assert count.attributes["state_class"] == "measurement"
+    assert "state_class" not in count.attributes
     await hass.services.async_call(
         "button", "press", {"entity_id": ids["refresh_all_prices"]}, blocking=True
     )

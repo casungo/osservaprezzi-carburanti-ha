@@ -380,7 +380,6 @@ class HubMonitoredStationsSensor(SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_unique_id = f"{HUB_UNIQUE_ID}_monitored_stations"
     _attr_translation_key = "monitored_stations"
-    _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_should_poll = False
 
     def __init__(self, entry: OsservaprezziConfigEntry) -> None:

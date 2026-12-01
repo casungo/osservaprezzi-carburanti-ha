@@ -42,6 +42,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
     config_entry: OsservaprezziConfigEntry
 
     _fast_fail_next_refresh: bool = False
+    _shutting_down: bool = False
     _refresh_finished: asyncio.Future[None] | None = None
 
     def __init__(
@@ -56,6 +57,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         self.last_refresh_from_cache = False
         self._in_outage_fallback: bool = False
         self._fast_fail_next_refresh = False
+        self._shutting_down = False
         self._manual_refresh_wakeup = asyncio.Event()
         self.subentry = subentry
         self.station_id = str(subentry.data[CONF_STATION_ID])
@@ -234,6 +236,8 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                 last_err,
             )
             fast_fail = await self._async_wait_retry_delay(delay)
+            if self._shutting_down:
+                break
 
         if self.data and self._is_transient_error(last_err):
             log_fallback = _LOGGER.debug if self._in_outage_fallback else _LOGGER.warning
@@ -476,6 +480,12 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             processed_data["fuels"][fuel_key] = processed_fuel
 
         return processed_data
+
+    async def async_shutdown(self) -> None:
+        """Wake any pending retry backoff and shut down the coordinator."""
+        self._shutting_down = True
+        self._manual_refresh_wakeup.set()
+        await super().async_shutdown()
 
     async def async_force_csv_update(self) -> bool:
         """Force an immediate CSV update."""

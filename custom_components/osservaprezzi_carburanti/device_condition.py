@@ -47,7 +47,10 @@ def async_condition_from_config(hass: HomeAssistant, config: ConfigType) -> Cond
 
         entry: OsservaprezziConfigEntry
         for entry in hass.config_entries.async_loaded_entries(DOMAIN):
-            for station in entry.runtime_data.stations.values():
+            runtime = getattr(entry, "runtime_data", None)
+            if runtime is None:
+                continue
+            for station in runtime.stations.values():
                 if station.station_id != station_id:
                     continue
                 data = station.coordinator.data

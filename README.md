@@ -208,7 +208,7 @@ The bus event and the station's **Price change** event entity respect the effect
 
 Each station device also exposes native Home Assistant device automations:
 
-- **Triggers**: **Price changed** (`price_changed`), **Price decreased** (`price_decreased`), and **Price increased** (`price_increased`), with the price-change event payload available in `trigger.event.data`.
+- **Triggers**: **Fuel price changes** (`price_changed`), **Fuel price decreases** (`price_decreased`), and **Fuel price increases** (`price_increased`), with the price-change event payload available in `trigger.event.data`.
 - **Conditions**: **Station is open** (`is_open`) and **Station is closed** (`is_closed`), evaluated against the station's local opening-hours schedule (returning false if the station is unloaded or has no valid schedule).
 
 ### Blueprints

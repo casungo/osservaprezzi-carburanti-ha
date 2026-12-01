@@ -1050,3 +1050,33 @@ def test_retry_delay_times_out_and_propagates_cancellation():
             await waiting
 
     asyncio.run(wait())
+
+
+def test_shutdown_interrupts_scheduled_retry(monkeypatch):
+    coordinator = _make_coordinator()
+    cached = {"last": "known"}
+    coordinator.data = cached
+    error = aiohttp.ClientConnectionError("temporary")
+    fetch = AsyncMock(side_effect=error)
+    monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
+    monkeypatch.setattr(coordinator_module, "RETRY_DELAYS", (120,))
+
+    async def run():
+        waiting = asyncio.Event()
+        wait_retry_delay = coordinator._async_wait_retry_delay
+
+        async def wait(delay):
+            waiting.set()
+            return await wait_retry_delay(delay)
+
+        monkeypatch.setattr(coordinator, "_async_wait_retry_delay", wait)
+        async with asyncio.TaskGroup() as tasks:
+            scheduled = tasks.create_task(coordinator._async_update_data())
+            await asyncio.wait_for(waiting.wait(), 1)
+            await asyncio.wait_for(coordinator.async_shutdown(), 0.1)
+
+        assert scheduled.result() is cached
+        assert coordinator._shutting_down is True
+
+    asyncio.run(run())
+    fetch.assert_awaited_once_with(coordinator.hass, "123")

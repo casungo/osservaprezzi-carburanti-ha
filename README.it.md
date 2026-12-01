@@ -208,8 +208,8 @@ L’evento sul bus e l’entità **Variazione prezzo** della stazione rispettano
 
 Ogni dispositivo stazione espone anche automazioni native di dispositivo in Home Assistant:
 
-- **Trigger**: **Prezzo cambiato** (`price_changed`), **Prezzo diminuito** (`price_decreased`) e **Prezzo aumentato** (`price_increased`), con il payload dell’evento disponibile in `trigger.event.data`.
-- **Condizioni**: **La stazione è aperta** (`is_open`) e **La stazione è chiusa** (`is_closed`), valutate sugli orari locali della stazione (restituiscono falso se la stazione non è caricata o non ha orari validi).
+- **Trigger**: **Il prezzo del carburante cambia** (`price_changed`), **Il prezzo del carburante diminuisce** (`price_decreased`) e **Il prezzo del carburante aumenta** (`price_increased`), con il payload dell’evento disponibile in `trigger.event.data`.
+- **Condizioni**: **Il distributore è aperto** (`is_open`) e **Il distributore è chiuso** (`is_closed`), valutate sugli orari locali della stazione (restituiscono falso se la stazione non è caricata o non ha orari validi).
 
 ### Blueprint
 

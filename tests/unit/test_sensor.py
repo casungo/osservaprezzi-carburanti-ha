@@ -1542,6 +1542,7 @@ def test_hub_diagnostic_sensors_read_registry_and_station_count(monkeypatch):
     stations = {}
     entry = SimpleNamespace(runtime_data=OsservaprezziRuntimeData(stations=stations))
     count = sensor_module.HubMonitoredStationsSensor(entry)
+    assert getattr(count, "_attr_state_class", None) is None
     assert count.native_value == 0
     stations.update({"one": object(), "two": object()})
     assert count.native_value == 2

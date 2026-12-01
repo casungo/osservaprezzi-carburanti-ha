@@ -89,7 +89,10 @@ def test_condition_uses_current_loaded_station(hass, monkeypatch, condition_type
     other_station = StationRuntimeData("other-subentry", "456", SimpleNamespace(data=None))
     station = StationRuntimeData("station-subentry", "123", coordinator)
     runtime = OsservaprezziRuntimeData({other_station.subentry_id: other_station})
-    hass.config_entries.async_loaded_entries.return_value = [SimpleNamespace(runtime_data=runtime)]
+    hass.config_entries.async_loaded_entries.return_value = [
+        SimpleNamespace(),
+        SimpleNamespace(runtime_data=runtime),
+    ]
     check = device_condition.async_condition_from_config(
         hass, {"device_id": "station", "type": condition_type}
     )

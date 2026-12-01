@@ -45,17 +45,19 @@ def clean_shared_csv_cache(
 ) -> Iterator[None]:
     """Keep CSV cache files isolated across Home Assistant tests."""
 
-    def _cleanup() -> None:
+    def _cleanup(*, ensure_dir: bool = False) -> None:
         if "hass" not in request.fixturenames:
             return
         hass = request.getfixturevalue("hass")
         storage_dir = Path(hass.config.path(".storage"))
+        if ensure_dir:
+            storage_dir.mkdir(parents=True, exist_ok=True)
         for name in (
             "osservaprezzi_carburanti_cache.json",
             "osservaprezzi_carburanti_cache_metadata.json",
         ):
             (storage_dir / name).unlink(missing_ok=True)
 
-    _cleanup()
+    _cleanup(ensure_dir=True)
     yield
     _cleanup()

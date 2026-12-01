@@ -26,7 +26,7 @@ Assistant containers using one captured, hash-verified MIMIT snapshot:
 ```bash
 make kpi
 # Or compare against an explicit baseline:
-make kpi KPI_BASELINE=v2.6.0
+make kpi KPI_BASELINE=v2.8.0
 ```
 
 - Output is written under `artifacts/kpi/<timestamp>/` (`report.json`, `report.md`, logs, inputs).
@@ -54,6 +54,8 @@ release so its notes cover changes introduced during prereleases. Verify the rel
 than inferring the channel from the tag name. If a change is uncertain, investigate before
 describing it. Save the final description as a UTF-8 Markdown file and supply it to
 `gh release create` with `--notes-file`; use the descriptive title with `--title`.
+
+The [v3 migration guide](./migration-v3.md#v300-stable-release-notes-draft) includes the Italian draft for the v3.0.0 stable release.
 
 Run `scripts/release_guard.py` after committing the version bump (`manifest.json`) and
 `CHANGELOG.md`, and after pushing the target branch, before creating a tag. It requires a clean
@@ -94,6 +96,9 @@ gh release create "$TAG" --target "$TARGET_COMMIT" --title "$RELEASE_TITLE" --no
 ## 4. Manual canary checklist
 
 - Upgrade an existing Home Assistant instance from the previous release without clearing `.storage`.
+  Check that stations appear under one Hub and that retained entities still have their original IDs
+  and Recorder history. If Home Assistant flags gas price units, follow the
+  [statistics repair steps](./migration-v3.md#keep-gas-price-statistics).
 - Configure a station through the config flow and verify fuel, info, location, opening-hours,
   service, and refresh-button entities.
 - Reload and unload the entry and confirm no blocking-call, thread-safety, or residual-listener

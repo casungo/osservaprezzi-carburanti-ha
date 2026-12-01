@@ -60,6 +60,8 @@ The integration stores the response's `ETag` and `Last-Modified` validators when
 
 The response ID must match the requested station and `name` must be nonempty. Missing or null `fuels`, `services` and `orariapertura` are normalized to empty lists. Each fuel must include `name`, `price`, `fuelId`, `isSelf` and `serviceAreaId`; timestamps are optional. Opening hours can also use `oraAperturaOrarioContinuato` and `oraChiusuraOrarioContinuato` for continuous hours.
 
+The JSON above shows the upstream field names and types. In Home Assistant, v3 exposes station IDs as strings and maps MIMIT's `isSelf` to `service_mode` (`self` or `served`). Fuel sensors use `insertDate` as `last_update` for the `price_is_stale` check and expose `validityDate` separately as `validity_date`. See the [v3 migration guide](./migration-v3.md).
+
 ## Local discovery
 
 The integration intentionally does not use `POST /ospzApi/search/zone`: it has no published machine-API contract or SLA. Discovery runs locally over the registry CSV, published under the IODL 2.0 license.

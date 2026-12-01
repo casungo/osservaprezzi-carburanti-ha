@@ -4,7 +4,7 @@
 
 Integrazione custom per Home Assistant che monitora prezzi, orari e servizi dei distributori italiani dalle fonti ufficiali [Osservaprezzi del MIMIT](https://carburanti.mise.gov.it/).
 
-Questa guida descrive la v3.0 a partire dalla v3.0.0-beta.2. L’integrazione richiede Home Assistant 2026.3 o successivo.
+Questa guida descrive la v3.0. L’integrazione richiede Home Assistant 2026.3 o successivo.
 
 ## Anteprima
 
@@ -99,15 +99,17 @@ Nelle opzioni dell’Hub imposta la frequenza di aggiornamento globale, la sogli
 - **Frequenza di aggiornamento** — nelle opzioni dell’Hub e in **Configura stazione** trovi le stesse scelte. Puoi aggiornare ogni giorno alle 08:30 (impostazione predefinita), due volte al giorno alle 07:30 e 19:30, ogni 6 ore o nei giorni feriali alle 08:00. Entrambi i moduli mostrano il prossimo aggiornamento previsto dalla pianificazione corrente. Scegli **Personalizzata** per inserire un’espressione cron a 5 campi nel fuso orario di Home Assistant. [Crontab Guru](https://crontab.guru/)
 - **Soglia di obsolescenza** — per impostazione predefinita, i prezzi sono considerati obsoleti dopo 168 ore (7 giorni).
 - **Carburanti e modalità monitorati** — limita il monitoraggio ai carburanti selezionati e/o alle modalità Self e Servito. Un filtro vuoto include tutti i valori del campo.
-- **Market Summary** — attiva o disattiva il riepilogo (`enabled`, attivo per impostazione predefinita) e scegli la modalità di servizio (`any`, `self` o `served`). Lascia vuota la selezione dei carburanti per includere automaticamente Benzina, Gasolio, GPL e Metano se presenti nelle stazioni configurate. Puoi anche selezionare carburanti speciali o personalizzati come HVO, GNL e Blue Diesel. **Escludi i prezzi obsoleti** (`exclude_stale`) è disattivato per impostazione predefinita. L’Hub espone i sensori **Più economico** e **Media** per i carburanti inclusi.
+- **Market Summary** — attiva o disattiva il riepilogo (attivo per impostazione predefinita) e scegli la modalità di servizio (`any`, `self` o `served`). Lascia vuota la selezione dei carburanti per includere automaticamente Benzina, Gasolio, GPL e Metano se presenti nelle stazioni configurate. Puoi anche selezionare carburanti speciali o personalizzati come HVO, HVOlution, GNL e Blue Diesel. **Escludi i prezzi obsoleti** è disattivato per impostazione predefinita. L’Hub espone i sensori **Più economico** e **Media** per i carburanti inclusi.
 
 ### Aggiornamento da v2.x a v3.0
+
+La [guida alla migrazione a v3](./docs/migration-v3.md) descrive i passaggi dell’aggiornamento e cosa verificare nelle dashboard e nelle automazioni esistenti.
 
 - Home Assistant sposta automaticamente le stazioni esistenti nelle sottovoci dell’Hub. Conserva gli ID e lo storico Recorder delle entità mantenute, oltre agli ID dei dispositivi delle stazioni.
 - Anche le voci di configurazione v1 con un ID stazione valido possono passare direttamente a v3. Un orario di aggiornamento precedente valido viene convertito in una pianificazione cron giornaliera se non è già impostata un’espressione cron.
 - Sostituisci i riferimenti ai sensori rimossi di nome, ID Osservaprezzi e marchio nelle dashboard, nei template e nelle automazioni. Nome e marchio sono disponibili come attributi dei sensori di prezzo e del sensore Posizione.
 - **Prossimo cambio orario** ora ha una data e ora come stato e indica il tipo di cambio in `change_type`. Leggi la data e l’ora dallo stato al posto di `next_change_time`. Per i calcoli, usa lo stato al posto di `minutes_until_change` e l’attributo `last_update` del sensore di prezzo al posto di `price_age_minutes`. Usa `price_is_stale` per sapere se un prezzo è obsoleto. Rimuovi eventuali riferimenti a `service_id`, `service_name` e `service_icon` sui sensori binari dei servizi.
-- Verifica le unità nei template che usano prezzi di Metano, GNL, CNG o LNG. Questi prezzi sono espressi in `€/kg`.
+- I prezzi di Metano, GNL, CNG e LNG passano da `€/L` a `€/kg`. Se Home Assistant ha già statistiche per un sensore interessato, può segnalare il cambio di unità in **Riparazioni**. Apri **Strumenti per sviluppatori → Statistiche** e scegli la prima opzione, **Aggiorna l’unità dei valori storici senza convertirli**. Così correggi l’unità e conservi i valori registrati. Verifica le unità nei tuoi template e nelle dashboard.
 - Usa `target:` di Home Assistant per selezionare dispositivi o entità nelle azioni di aggiornamento e confronto. Nei template che leggono le classifiche, usa `subentry_id` per la sottovoce di Home Assistant e `station_id` per l’ID Osservaprezzi.
 - In `compare_stations`, sostituisci `liters` con `quantity` (litri o chilogrammi a seconda del carburante) e usa `served` al posto di `servito` in `service_mode`.
 - In `compare_stations` e `search_registry`, sostituisci i campi di primo livello `latitude` e `longitude` con `location` o `zone`.
@@ -226,6 +228,8 @@ Copia i file in `<config>/blueprints/automation/osservaprezzi_carburanti/` nella
 
 ## Esempi Dashboard
 
+Gli [esempi di dashboard](./docs/dashboards.md) includono il riepilogo dell’Hub, il dettaglio di una stazione, la mappa e la classifica dei prezzi.
+
 <details>
 <summary>Schede Lovelace integrate (Mappa, classifica Markdown, Entità)</summary>
 
@@ -239,28 +243,36 @@ entities:
 
 ```yaml
 type: markdown
-content: >-
-  | Stazione | Gasolio (€/L) |
-  |:--|--:|
-  {% set ns = namespace(prices=[]) %}
-  {% for price in [states.sensor.station_one_diesel, states.sensor.station_two_diesel] if price is defined and is_number(price.state) %}
-  {% set ns.prices = ns.prices + [(price.state | float, price.attributes.station_name)] %}
-  {% endfor %}
-  {% for price, station in ns.prices | sort %}
-  | {{ station }} | {{ price }} |
-  {% endfor %}
+title: Gasolio self-service più economico
+content: |-
+  {%- set ns = namespace(rows=[]) -%}
+  {%- for sensor in expand('sensor.station_one_diesel_self', 'sensor.station_two_diesel_self') -%}
+    {%- if is_number(sensor.state) and sensor.state | float > 0 and sensor.attributes.get('price_is_stale') is not true -%}
+      {%- set station = sensor.attributes.get('station_name') or sensor.name -%}
+      {%- set ns.rows = ns.rows + [(sensor.state | float, station | replace('|', '&#124;'))] -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- if ns.rows -%}
+  | Posizione | Stazione | Gasolio (€/L) |
+  | ---: | --- | ---: |
+  {%- for price, station in ns.rows | sort %}
+  | {{ loop.index }} | {{ station }} | {{ '%.3f' | format(price) }} |
+  {%- endfor %}
+  {%- else -%}
+  Nessun prezzo da confrontare.
+  {%- endif %}
 ```
 
 ```yaml
 type: entities
 entities:
-  - entity: sensor.station_one_diesel
+  - entity: sensor.station_one_diesel_self
   - type: attribute
-    entity: sensor.station_one_diesel
+    entity: sensor.station_one_diesel_self
     attribute: price_direction
     name: Direzione del prezzo
   - type: attribute
-    entity: sensor.station_one_diesel
+    entity: sensor.station_one_diesel_self
     attribute: price_is_stale
     name: Prezzo non aggiornato
 ```
@@ -278,6 +290,7 @@ grid_options:
   rows: auto
 type: custom:battery-state-card
 title: Diesel
+unit: "€/L"
 secondary_info: "{attributes.station_brand} - {attributes.station_address}"
 icon: mdi:fuel
 filter:
@@ -291,9 +304,11 @@ filter:
         - name: entity.platform
           value: osservaprezzi_carburanti
   exclude:
-    - name: attributes.validity_date
-      operator: ">"
-      value: 24h
+    - and:
+        - name: state
+          operator: exists
+        - name: attributes.price_is_stale
+          value: true
 sort:
   - by: state
     desc: false
@@ -312,7 +327,7 @@ tap_action:
   navigation_path: /config/devices/device/{entity.device_id}
 ```
 
-Per mostrare tutti i carburanti raggruppati per nome, sostituisci `filter` con un wildcard (`value: "*"`) e aggiungi `group: [{ by: attributes.fuel_type_name }]`.
+La scheda nasconde i prezzi che superano la soglia di obsolescenza configurata per la stazione.
 
 </details>
 
@@ -349,7 +364,7 @@ Per mostrare tutti i carburanti raggruppati per nome, sostituisci `filter` con u
 
 ## Sviluppo e supporto
 
-- **Documentazione (in inglese)**: [Test e verifiche locali](./docs/testing.md) · [Validazione release](./docs/release-validation.md) · [Note API MIMIT](./docs/api-notes.md)
+- **Documentazione (in inglese)** · [Guida alla migrazione a v3](./docs/migration-v3.md) · [Esempi di dashboard](./docs/dashboards.md) · [Test e verifiche locali](./docs/testing.md) · [Validazione release](./docs/release-validation.md) · [Note API MIMIT](./docs/api-notes.md)
 - **Segnalazioni e suggerimenti**: apri una [issue su GitHub](https://github.com/casungo/osservaprezzi-carburanti-ha/issues/new) indicando versione dell'integrazione, metodo di configurazione usato e allegando il download diagnostico di Home Assistant.
 
 ## Licenza

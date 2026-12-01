@@ -4,7 +4,7 @@
 
 Home Assistant custom integration that tracks Italian fuel station prices, schedules, and services from the official [MIMIT Osservaprezzi](https://carburanti.mise.gov.it/) data sources.
 
-This guide covers v3.0 starting with v3.0.0-beta.2. The integration requires Home Assistant 2026.3 or newer.
+This guide covers v3.0. The integration requires Home Assistant 2026.3 or newer.
 
 ## Preview
 
@@ -99,15 +99,17 @@ Set the global refresh schedule, price staleness threshold, and default tracked 
 - **Refresh schedule** — Hub options and **Configure station** offer the same choices. You can refresh daily at 08:30 (the default), twice daily at 07:30 and 19:30, every 6 hours, or on weekdays at 08:00. Both forms show the next run for the current schedule. Choose **Custom** to enter a 5-field cron expression in Home Assistant's time zone. [Crontab Guru](https://crontab.guru/)
 - **Price staleness threshold** — mark prices stale after 168 hours (7 days) by default.
 - **Tracked fuels and service modes** — limit tracking to selected fuels and/or Self and Servito. An empty filter includes all values for that field.
-- **Market Summary** — turn the summary on or off (`enabled`, on by default) and choose the service mode (`any`, `self`, or `served`). Leave the fuel selection empty to automatically include Benzina, Gasolio, GPL, and Metano when they are available at configured stations. You can also select special or custom fuels such as HVO, GNL, and Blue Diesel. **Exclude stale prices** (`exclude_stale`) is off by default. The Hub exposes **Cheapest** and **Average** sensors for the included fuels.
+- **Market Summary** — turn the summary on or off (on by default) and choose the service mode (`any`, `self`, or `served`). Leave the fuel selection empty to automatically include Benzina, Gasolio, GPL, and Metano when they are available at configured stations. You can also select special or custom fuels such as HVO, HVOlution, GNL, and Blue Diesel. **Exclude stale prices** is off by default. The Hub exposes **Cheapest** and **Average** sensors for the included fuels.
 
 ### Upgrading from v2.x to v3.0
+
+See the [v3 migration guide](./docs/migration-v3.md) for the upgrade steps and a checklist for existing dashboards and automations.
 
 - Home Assistant automatically moves existing stations into subentries under the Hub. It preserves the entity IDs and Recorder history of retained entities, as well as the station device IDs.
 - Version 1 config entries with a valid station ID can also upgrade directly to v3. A valid legacy update time becomes a daily cron schedule if no cron expression is already set.
 - Replace references to the removed station name, Osservaprezzi ID and brand sensors in dashboards, templates and automations. Station name and brand are available as attributes on fuel price and Location sensors.
 - **Next Schedule Change** now has a timestamp as its state and reports the kind of change in `change_type`. Read the timestamp from the state in place of `next_change_time`. For time calculations, use the timestamp state in place of `minutes_until_change` and the fuel sensor's `last_update` in place of `price_age_minutes`. Use `price_is_stale` to check whether a price is stale. Remove any references to `service_id`, `service_name`, and `service_icon` on station service binary sensors.
-- Check unit assumptions in templates that use Metano, GNL, CNG or LNG prices. These prices are expressed in `€/kg`.
+- Metano, GNL, CNG and LNG prices change from `€/L` to `€/kg`. Home Assistant can flag this unit change in **Repairs** when it has historical statistics for an affected sensor. Open **Developer tools → Statistics** and choose the first option, **Update the unit of the historic statistic values without converting**. This corrects the unit label and preserves the recorded values. Check the units in your templates and dashboards.
 - Use Home Assistant's `target:` for device or entity selection in refresh and comparison actions. In templates that read comparison rankings, use `subentry_id` for the Home Assistant station subentry and `station_id` for the Osservaprezzi ID.
 - In `compare_stations`, replace `liters` with `quantity` (liters or kilograms depending on the fuel) and use `served` in place of `servito` in `service_mode`.
 - In `compare_stations` and `search_registry`, replace the top-level `latitude` and `longitude` fields with `location` or `zone`.
@@ -226,6 +228,8 @@ Copy the files into `<config>/blueprints/automation/osservaprezzi_carburanti/` i
 
 ## Dashboard Examples
 
+See the [dashboard examples](./docs/dashboards.md) for the Hub overview, station detail, map, and price ranking.
+
 <details>
 <summary>Built-in Lovelace cards (Map, Markdown ranking, Entities)</summary>
 
@@ -239,28 +243,36 @@ entities:
 
 ```yaml
 type: markdown
-content: >-
-  | Station | Diesel (€/L) |
-  |:--|--:|
-  {% set ns = namespace(prices=[]) %}
-  {% for price in [states.sensor.station_one_diesel, states.sensor.station_two_diesel] if price is defined and is_number(price.state) %}
-  {% set ns.prices = ns.prices + [(price.state | float, price.attributes.station_name)] %}
-  {% endfor %}
-  {% for price, station in ns.prices | sort %}
-  | {{ station }} | {{ price }} |
-  {% endfor %}
+title: Cheapest self-service diesel
+content: |-
+  {%- set ns = namespace(rows=[]) -%}
+  {%- for sensor in expand('sensor.station_one_diesel_self', 'sensor.station_two_diesel_self') -%}
+    {%- if is_number(sensor.state) and sensor.state | float > 0 and sensor.attributes.get('price_is_stale') is not true -%}
+      {%- set station = sensor.attributes.get('station_name') or sensor.name -%}
+      {%- set ns.rows = ns.rows + [(sensor.state | float, station | replace('|', '&#124;'))] -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- if ns.rows -%}
+  | Rank | Station | Diesel (€/L) |
+  | ---: | --- | ---: |
+  {%- for price, station in ns.rows | sort %}
+  | {{ loop.index }} | {{ station }} | {{ '%.3f' | format(price) }} |
+  {%- endfor %}
+  {%- else -%}
+  No prices to compare.
+  {%- endif %}
 ```
 
 ```yaml
 type: entities
 entities:
-  - entity: sensor.station_one_diesel
+  - entity: sensor.station_one_diesel_self
   - type: attribute
-    entity: sensor.station_one_diesel
+    entity: sensor.station_one_diesel_self
     attribute: price_direction
     name: Price direction
   - type: attribute
-    entity: sensor.station_one_diesel
+    entity: sensor.station_one_diesel_self
     attribute: price_is_stale
     name: Price is stale
 ```
@@ -278,6 +290,7 @@ grid_options:
   rows: auto
 type: custom:battery-state-card
 title: Diesel
+unit: "€/L"
 secondary_info: "{attributes.station_brand} - {attributes.station_address}"
 icon: mdi:fuel
 filter:
@@ -291,9 +304,11 @@ filter:
         - name: entity.platform
           value: osservaprezzi_carburanti
   exclude:
-    - name: attributes.validity_date
-      operator: ">"
-      value: 24h
+    - and:
+        - name: state
+          operator: exists
+        - name: attributes.price_is_stale
+          value: true
 sort:
   - by: state
     desc: false
@@ -312,7 +327,7 @@ tap_action:
   navigation_path: /config/devices/device/{entity.device_id}
 ```
 
-To display all fuel types grouped by name, replace `filter` with a wildcard (`value: "*"`) and add `group: [{ by: attributes.fuel_type_name }]`.
+The card hides prices that exceed the station's configured staleness threshold.
 
 </details>
 
@@ -349,7 +364,7 @@ To display all fuel types grouped by name, replace `filter` with a wildcard (`va
 
 ## Development & Support
 
-- **Docs**: [Testing & local checks](./docs/testing.md) · [Release validation](./docs/release-validation.md) · [MIMIT API notes](./docs/api-notes.md)
+- **Docs** · [v3 migration guide](./docs/migration-v3.md) · [Dashboard examples](./docs/dashboards.md) · [Testing & local checks](./docs/testing.md) · [Release validation](./docs/release-validation.md) · [MIMIT API notes](./docs/api-notes.md)
 - **Issues & requests**: open a [GitHub issue](https://github.com/casungo/osservaprezzi-carburanti-ha/issues/new) including the integration version, setup method, and the Home Assistant diagnostics download.
 
 ## License

@@ -1,7 +1,7 @@
 # Testing and Validation
 
-All routine checks are wired into the repository `Makefile` (`make help` lists every target) and
-run automatically in GitHub Actions on every push and pull request.
+The repository `Makefile` provides the routine checks (`make help` lists every target).
+GitHub Actions runs unit and Home Assistant contract tests on pushes to `master` and on pull requests.
 
 ## Local setup
 
@@ -74,7 +74,7 @@ make hacs                                       # validates the pushed GitHub br
 ```
 
 `ha_docker_regression.py` runs `fresh`, `lived` (4 boots + 14 synthetic days of Recorder history),
-`upgrade` (from the previous baseline), `outage`, and `recovery` profiles against the official
+`upgrade` (from the `v2.8.0` tag), `outage`, and `recovery` profiles against the official
 Home Assistant container without touching any live instance.
 
 For pre-release guardrails and KPI comparisons (`make kpi`), see

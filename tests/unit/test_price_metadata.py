@@ -77,6 +77,8 @@ def test_direction_uses_rounded_delta_for_small_changes():
     ("date", "stale"),
     [
         ("2026-10-05T07:00:00+00:00", False),
+        ("2026-10-04T08:00:00+00:00", False),
+        ("2026-10-04T07:59:00+00:00", True),
         ("2026-10-04T07:00:00+00:00", True),
         ("2026-10-06T08:00:00+00:00", False),
         ("invalid", None),

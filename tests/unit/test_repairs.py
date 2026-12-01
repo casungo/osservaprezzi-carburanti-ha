@@ -113,15 +113,18 @@ def test_repair_flow(monkeypatch):
     )
 
 
-def test_repair_resolves_station_id_and_ignores_other_entries():
-    unrelated = SimpleNamespace(entry_id="other", subentries={})
-    other_type = SimpleNamespace(subentry_type="other", subentry_id="x", data={})
+def test_repair_resolves_station_id_only_within_the_original_hub():
+    unrelated_match = SimpleNamespace(
+        subentry_type="station", subentry_id="other-station", data={"station_id": "3"}
+    )
+    unrelated = SimpleNamespace(entry_id="other", subentries={"other-station": unrelated_match})
+    other_type = SimpleNamespace(subentry_type="other", subentry_id="missing", data={})
     wrong_station = SimpleNamespace(
         subentry_type="station", subentry_id="y", data={"station_id": "2"}
     )
     match = SimpleNamespace(subentry_type="station", subentry_id="z", data={"station_id": "3"})
     entry = SimpleNamespace(
-        entry_id="hub", subentries={"x": other_type, "y": wrong_station, "z": match}
+        entry_id="hub", subentries={"missing": other_type, "y": wrong_station, "z": match}
     )
     flow = repairs.StationNotFoundRepairFlow("hub", "missing", "issue", "3")
     flow.hass = SimpleNamespace(

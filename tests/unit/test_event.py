@@ -34,6 +34,7 @@ def test_station_events_register_and_dispatch_by_subentry(monkeypatch) -> None:
         (entity,) = entities
         assert call.kwargs == {"config_subentry_id": subentry.subentry_id}
         assert entity._attr_unique_id == f"{subentry.data[CONF_STATION_ID]}_price_changed"
+        assert entity._attr_event_types == ["price_up", "price_down"]
 
     (entity,) = add_entities.call_args_list[0].args[0]
     trigger_event = Mock()

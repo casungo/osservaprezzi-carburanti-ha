@@ -684,12 +684,19 @@ class TestCSVParsing:
 
         assert old_cache.exists()
 
-    def test_update_skips_recent_cache(self, csv_manager, monkeypatch):
+    def test_update_skips_download_only_before_cache_expires(self, csv_manager, monkeypatch):
         now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
-        csv_manager._last_update = now - timedelta(hours=1)
+        csv_manager._last_update = now - timedelta(hours=24) + timedelta(seconds=1)
+        session = FakeCSVSession(FakeCSVResponse(status=503))
+        csv_manager.session = session
         monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
 
         assert asyncio.run(csv_manager.async_update_csv_data()) is True
+        assert session.calls == []
+
+        now += timedelta(seconds=1)
+        assert asyncio.run(csv_manager.async_update_csv_data()) is False
+        assert len(session.calls) == 1
 
     def test_update_handles_304(self, tmp_path, monkeypatch):
         now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
@@ -1124,12 +1131,21 @@ class TestCSVParsing:
         asyncio.run(_exercise())
 
 
-def test_registry_rejects_stale_initialized_cache(csv_manager, monkeypatch):
+def test_registry_freshness_changes_at_cache_expiry(csv_manager, monkeypatch):
     now = datetime(2026, 10, 5, tzinfo=UTC)
     monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
     csv_manager._initialized = True
     csv_manager._stations_cache = {"1": {"id": "1"}}
-    csv_manager._last_update = now - timedelta(hours=48)
+    csv_manager._last_update = now - timedelta(hours=24) + timedelta(seconds=1)
+
+    snapshot = asyncio.run(csv_manager.async_ensure_registry(allow_stale=False))
+    assert snapshot.is_stale is False
+    assert csv_manager.registry_status()["is_stale"] is False
+
+    now += timedelta(seconds=1)
+    snapshot = asyncio.run(csv_manager.async_ensure_registry(allow_stale=True))
+    assert snapshot.is_stale is True
+    assert csv_manager.registry_status()["is_stale"] is True
     with pytest.raises(RegistryUnavailableError, match="stale"):
         asyncio.run(csv_manager.async_ensure_registry(allow_stale=False))
 

@@ -8,6 +8,7 @@ from custom_components.osservaprezzi_carburanti.data_helpers import (
     as_coordinate,
     fuel_display_name,
     fuel_unit,
+    normalize_service_mode,
     parse_coordinate,
     station_display_name,
 )
@@ -90,3 +91,17 @@ def test_fuel_names_preserve_acronyms(value, expected):
 )
 def test_fuel_unit(name, expected):
     assert fuel_unit(name) == expected
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("servito", "served"),
+        ("SERVITO", "served"),
+        ("served", "served"),
+        ("self", "self"),
+        ("SELF", "self"),
+    ],
+)
+def test_normalize_service_mode(mode, expected):
+    assert normalize_service_mode(mode) == expected

@@ -138,6 +138,7 @@ def test_find_nearby_stations_rejects_invalid_inputs_and_rows() -> None:
         {"id": "boolean", "latitude": True, "longitude": 12.5},
         {"id": "nan", "latitude": float("nan"), "longitude": 12.5},
         {"id": "infinite", "latitude": 41.9, "longitude": float("inf")},
+        {"id": "string", "latitude": "41.9", "longitude": 12.5},
     ]
 
     assert (
@@ -153,9 +154,10 @@ def test_find_nearby_stations_rejects_invalid_inputs_and_rows() -> None:
 
 
 def test_find_nearby_stations_keeps_coordinate_validation_numeric_only() -> None:
+    valid_station = [{"id": "1", "latitude": 41.9, "longitude": 12.5}]
     assert (
         find_nearby_stations(
-            [{"id": "1", "latitude": "41.9", "longitude": 12.5}],
+            valid_station,
             latitude="41.9",
             longitude=12.5,
             radius_km=5,
@@ -165,8 +167,8 @@ def test_find_nearby_stations_keeps_coordinate_validation_numeric_only() -> None
     )
     assert (
         find_nearby_stations(
-            (),
-            latitude=91,
+            [{"id": "1", "latitude": 90, "longitude": 12.5}],
+            latitude=90.001,
             longitude=12.5,
             radius_km=5,
             limit=20,
@@ -175,7 +177,7 @@ def test_find_nearby_stations_keeps_coordinate_validation_numeric_only() -> None
     )
     assert (
         find_nearby_stations(
-            (),
+            valid_station,
             latitude=41.9,
             longitude=12.5,
             radius_km=0,
@@ -185,24 +187,25 @@ def test_find_nearby_stations_keeps_coordinate_validation_numeric_only() -> None
     )
     assert (
         find_nearby_stations(
-            (),
+            [{"id": "1", "latitude": 41.9, "longitude": 180}],
             latitude=41.9,
-            longitude=181,
+            longitude=180.001,
             radius_km=5,
             limit=20,
         )
         == ()
     )
-    assert (
-        find_nearby_stations(
-            (),
-            latitude=41.9,
-            longitude=12.5,
-            radius_km=5,
-            limit=0,
+    for bad_limit in (0, -1, True, 1.5):
+        assert (
+            find_nearby_stations(
+                valid_station,
+                latitude=41.9,
+                longitude=12.5,
+                radius_km=5,
+                limit=bad_limit,
+            )
+            == ()
         )
-        == ()
-    )
 
 
 @pytest.mark.parametrize("radius_km", [float("nan"), float("inf"), float("-inf")])
@@ -356,8 +359,10 @@ def test_find_stations_by_area_supports_province_and_non_numeric_ids() -> None:
 
 
 def test_find_stations_by_area_requires_a_filter_and_valid_limit() -> None:
-    assert find_stations_by_area([], municipality="", limit=20) == ()
-    assert find_stations_by_area([], municipality="Roma", limit=0) == ()
+    valid_station = [{"id": "1", "name": "Roma Centro", "municipality": "Roma"}]
+    assert find_stations_by_area(valid_station, municipality="", limit=20) == ()
+    for bad_limit in (0, -1, True, 1.5):
+        assert find_stations_by_area(valid_station, municipality="Roma", limit=bad_limit) == ()
 
 
 def test_area_candidate_uses_id_as_missing_name_and_normalizes_empty_metadata() -> None:

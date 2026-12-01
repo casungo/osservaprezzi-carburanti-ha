@@ -1242,7 +1242,10 @@ def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch
     assert sensor._stale_listener is None
     assert len(unsubs) == 2
 
-    # Already-stale or missing last_update does not schedule a timer.
+    # At the exact expiry deadline or past it, no timer is scheduled.
+    now_utc = datetime(2026, 6, 2, 6, 1, tzinfo=UTC)
+    sensor._schedule_stale()
+    assert sensor._stale_listener is None
     now_utc = datetime(2026, 6, 5, 10, 0, tzinfo=UTC)
     sensor._schedule_stale()
     assert sensor._stale_listener is None
@@ -1525,6 +1528,18 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
     unfiltered.refresh()
     assert unfiltered.entities["benzina"][0].native_value == 1.1
     assert unfiltered.entities["benzina"][1].native_value == 1.35
+
+    tied = SimpleNamespace(
+        data={
+            "fuels": {
+                "Benzina_self": {"price": 1.5, "last_update": fresh},
+                "Benzina_servito": {"price": 1.5, "last_update": fresh},
+            }
+        }
+    )
+    tied_market = _market_state([tied], market_summary_exclude_stale=False)
+    tied_market.refresh()
+    assert tied_market.entities["benzina"][0].extra_state_attributes["service_mode"] == "self"
 
 
 def test_hub_diagnostic_sensors_read_registry_and_station_count(monkeypatch):

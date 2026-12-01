@@ -184,11 +184,24 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("latitude", "longitude"),
-    [(None, None), (True, 12.5), (float("nan"), 12.5), (91, 12.5), (41.9, 181)],
+    ("latitude", "longitude", "expected_distance_ranking"),
+    [
+        *(
+            (latitude, longitude, [("1", 0.0), ("2", None)])
+            for latitude, longitude in [
+                (None, None),
+                (True, 12.5),
+                (float("nan"), 12.5),
+                (91, 12.5),
+                (41.9, 181),
+            ]
+        ),
+        (41.91, 12.5, [("1", 0.0), ("2", 1.11)]),
+        (41.9, 12.5, [("2", 0.0), ("1", 0.0)]),
+    ],
 )
 def test_compare_stations_ranking_filters_open_distance_and_quantity(
-    monkeypatch, latitude, longitude
+    monkeypatch, latitude, longitude, expected_distance_ranking
 ) -> None:
     from datetime import datetime
 
@@ -357,7 +370,7 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
     )
     assert [item["fuel_key"] for item in res_fresh["ranking"]] == ["Benzina_self"]
 
-    # Sort by distance with origin coordinates (station without coords sorts last)
+    # Distance ties favor the cheaper price. Missing coordinates sort last.
     res_dist = asyncio.run(
         handler(
             SimpleNamespace(
@@ -370,9 +383,11 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
             )
         )
     )
-    assert [item["station_id"] for item in res_dist["ranking"]] == ["1", "2"]
-    assert res_dist["ranking"][0]["distance_km"] == 0.0
-    assert "distance_km" not in res_dist["ranking"][1]
+    assert [
+        (item["station_id"], item.get("distance_km")) for item in res_dist["ranking"]
+    ] == expected_distance_ranking
+    if expected_distance_ranking[-1][1] is None:
+        assert "distance_km" not in res_dist["ranking"][1]
 
 
 @pytest.mark.parametrize(

@@ -825,7 +825,17 @@ def test_retry_after_is_capped_at_max_retry_after_seconds(monkeypatch):
     assert CarburantiDataUpdateCoordinator._get_retry_delay(date_error, 30) == 300
 
 
-def test_update_data_skips_store_save_when_payload_is_unchanged(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "station_changes",
+    [
+        {"name": "Renamed station"},
+        {"fuels": [{"name": "Benzina", "price": 1.9, "isSelf": True}]},
+        {"orariapertura": [{"giornoSettimanaId": 1, "flagH24": True}]},
+        {"services": [1]},
+    ],
+    ids=["station-info", "prices", "opening-hours", "services"],
+)
+def test_update_data_saves_only_meaningful_payload_changes(monkeypatch, station_changes) -> None:
     csv_manager = MagicMock()
     csv_manager.is_data_available.return_value = True
     csv_manager.get_station_by_id.return_value = {
@@ -849,26 +859,30 @@ def test_update_data_skips_store_save_when_payload_is_unchanged(monkeypatch) -> 
         "orariapertura": [],
         "services": [],
     }
-    monkeypatch.setattr(
-        coordinator_module, "fetch_station_data", AsyncMock(return_value=raw_payload)
-    )
+    fetch = AsyncMock(side_effect=[raw_payload, raw_payload, {**raw_payload, **station_changes}])
+    monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
     times = iter(
         [
             datetime(2026, 6, 1, 8, 0, tzinfo=UTC),
             datetime(2026, 6, 1, 9, 0, tzinfo=UTC),
+            datetime(2026, 6, 1, 10, 0, tzinfo=UTC),
         ]
     )
     monkeypatch.setattr(coordinator_module.dt_util, "now", lambda: next(times))
 
     first = asyncio.run(coordinator._async_update_data())
     coordinator.data = first
-    coordinator._store.async_save.assert_awaited_once()
+    coordinator._store.async_save.assert_awaited_once_with(first)
     # Confirm _process_station_data performed only a single CSV lookup.
     assert csv_manager.get_station_by_id.call_count == 1
 
     second = asyncio.run(coordinator._async_update_data())
     assert second["last_update"] != first["last_update"]
     coordinator._store.async_save.assert_awaited_once()
+
+    coordinator.data = second
+    third = asyncio.run(coordinator._async_update_data())
+    assert coordinator._store.async_save.await_args_list == [call(first), call(third)]
 
 
 def test_manual_refresh_fast_fails_without_retry_backoff(monkeypatch) -> None:

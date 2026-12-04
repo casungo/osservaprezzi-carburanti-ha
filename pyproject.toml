@@ -72,4 +72,4 @@ show_missing = true
 
 [tool.codespell]
 skip = "./.git,./.venv,./.venv-ha,./artifacts,./tests/unit/fixtures,./README.it.md,./custom_components/osservaprezzi_carburanti/translations/it.json"
-ignore-words-list = "hass,nome"
+ignore-words-list = "hass,nome,configurate"

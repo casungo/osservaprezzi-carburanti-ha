@@ -39,6 +39,13 @@ def auto_enable_custom_integrations(
     """Allow Home Assistant to load this repository's custom integration."""
 
 
+@pytest.fixture
+def hass_config_dir(tmp_path: Path) -> str:
+    """Isolate Home Assistant config and .storage per test run."""
+    (tmp_path / ".storage").mkdir(parents=True, exist_ok=True)
+    return str(tmp_path)
+
+
 @pytest.fixture(autouse=True)
 def clean_shared_csv_cache(
     fail_on_ha_frame_warnings: None, request: pytest.FixtureRequest

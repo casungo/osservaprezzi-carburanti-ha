@@ -7,9 +7,10 @@ import json
 import re
 from pathlib import Path
 
-COMPONENT_ROOT = (
-    Path(__file__).resolve().parents[2] / "custom_components" / "osservaprezzi_carburanti"
-)
+from custom_components.osservaprezzi_carburanti import const
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+COMPONENT_ROOT = REPO_ROOT / "custom_components" / "osservaprezzi_carburanti"
 CORE_MANAGED_REQUIREMENTS = frozenset({"aiohttp", "cronsim", "homeassistant", "voluptuous"})
 ENTITY_BASES = frozenset({"BinarySensorEntity", "ButtonEntity", "EventEntity", "SensorEntity"})
 BLOCKING_OS_ATTRS = frozenset(
@@ -290,3 +291,59 @@ def test_global_services_only_registered_in_services_module() -> None:
                         and node.func.value.attr == "services"
                     )
                 ), f"Register/remove services only in services.py, not {path.name}:{node.lineno}"
+
+
+def test_no_unpublished_zone_search_endpoint() -> None:
+    """Forbid POST /ospzApi/search/zone; discovery must use the local MIMIT CSV registry."""
+    for path in sorted(COMPONENT_ROOT.glob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        assert "search/zone" not in source.lower(), (
+            f"Do not call the unpublished /ospzApi/search/zone endpoint in {path.name}; "
+            "run station discovery locally over the MIMIT registry CSV (IODL 2.0)."
+        )
+
+
+def test_api_rate_limit_interval_respected() -> None:
+    """Keep outbound station API requests spaced by at least 2 seconds."""
+    assert const.API_REQUEST_INTERVAL_SECONDS >= 2
+
+
+def test_unit_test_requirements_exclude_ha_core_deps() -> None:
+    """Keep lightweight unit-test .venv isolated from Home Assistant Core packages."""
+    forbidden = frozenset({"cronsim", "homeassistant", "voluptuous"})
+    lines = (REPO_ROOT / "requirements-test.txt").read_text(encoding="utf-8").splitlines()
+    for raw in lines:
+        line = raw.split("#", maxsplit=1)[0].strip()
+        if not line:
+            continue
+        package = re.split(r"[<>=!~;\[\s]", line, maxsplit=1)[0].strip().lower()
+        assert package not in forbidden, (
+            f"Do not add {package!r} to requirements-test.txt; keep .venv isolated from "
+            "Home Assistant Core packages and test real HA/voluptuous contracts in tests/ha/."
+        )
+
+
+def test_markdown_local_links_resolve() -> None:
+    """Ensure every local relative link in repository Markdown docs resolves to an existing path."""
+    markdown_files = [
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "README.it.md",
+        *sorted((REPO_ROOT / "docs").glob("*.md")),
+    ]
+    link_pattern = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
+    broken: list[str] = []
+    for doc_path in markdown_files:
+        if not doc_path.is_file():
+            continue
+        text = doc_path.read_text(encoding="utf-8")
+        for match in link_pattern.finditer(text):
+            raw_target = match.group(1).strip().split()[0]
+            if raw_target.startswith(("http://", "https://", "mailto:", "#")) or not raw_target:
+                continue
+            path_part = raw_target.split("#", maxsplit=1)[0]
+            if not path_part:
+                continue
+            resolved = (doc_path.parent / path_part).resolve()
+            if not resolved.exists():
+                broken.append(f"{doc_path.relative_to(REPO_ROOT)} -> {raw_target}")
+    assert not broken, "Broken local Markdown link(s):\n" + "\n".join(broken)

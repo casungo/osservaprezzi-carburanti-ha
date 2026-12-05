@@ -364,7 +364,7 @@ La scheda nasconde i prezzi che superano la soglia di obsolescenza configurata p
 
 ## Sviluppo e supporto
 
-- **Documentazione (in inglese)** · [Guida alla migrazione a v3](./docs/migration-v3.md) · [Esempi di dashboard](./docs/dashboards.md) · [Test e verifiche locali](./docs/testing.md) · [Validazione release](./docs/release-validation.md) · [Note API MIMIT](./docs/api-notes.md)
+- **Documentazione (in inglese)** · [Guida alla migrazione a v3](./docs/migration-v3.md) · [Esempi di dashboard](./docs/dashboards.md)
 - **Segnalazioni e suggerimenti**: apri una [issue su GitHub](https://github.com/casungo/osservaprezzi-carburanti-ha/issues/new) indicando versione dell'integrazione, metodo di configurazione usato e allegando il download diagnostico di Home Assistant.
 
 ## Licenza

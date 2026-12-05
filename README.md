@@ -364,7 +364,7 @@ The card hides prices that exceed the station's configured staleness threshold.
 
 ## Development & Support
 
-- **Docs** · [v3 migration guide](./docs/migration-v3.md) · [Dashboard examples](./docs/dashboards.md) · [Testing & local checks](./docs/testing.md) · [Release validation](./docs/release-validation.md) · [MIMIT API notes](./docs/api-notes.md)
+- **Docs** · [v3 migration guide](./docs/migration-v3.md) · [Dashboard examples](./docs/dashboards.md)
 - **Issues & requests**: open a [GitHub issue](https://github.com/casungo/osservaprezzi-carburanti-ha/issues/new) including the integration version, setup method, and the Home Assistant diagnostics download.
 
 ## License

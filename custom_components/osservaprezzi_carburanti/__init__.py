@@ -44,7 +44,7 @@ from .coordinator import CarburantiDataUpdateCoordinator
 from .cron_helper import CronSimError, get_next_run_time
 from .csv_manager import get_shared_csv_manager
 from .data_helpers import fuel_display_name, market_fuel_slug, normalize_service_mode
-from .entity import hub_device_info
+from .entity import hub_device_kwargs
 from .runtime import (
     OsservaprezziConfigEntry,
     OsservaprezziRuntimeData,
@@ -327,7 +327,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
                 await _setup_station(subentry)
         device_registry = dr.async_get(hass)
         hub_device = device_registry.async_get_or_create(
-            config_entry_id=entry.entry_id, **hub_device_info()
+            config_entry_id=entry.entry_id, **hub_device_kwargs()
         )
         entry.runtime_data.hub_device_id = hub_device.id
         _async_cleanup_stale_registry(hass, entry, device_registry, hub_device.id)
@@ -683,7 +683,7 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: OsservaprezziCo
         )
         if market_device is not None:
             hub_device = device_registry.async_get_or_create(
-                config_entry_id=hub.entry_id, **hub_device_info()
+                config_entry_id=hub.entry_id, **hub_device_kwargs()
             )
             _async_move_market_summary(
                 entity_registry, device_registry, market_device.id, hub_device.id

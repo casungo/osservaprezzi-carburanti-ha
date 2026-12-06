@@ -7,10 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+## [3.0.0] - 2026-12-06
 
-- Default price staleness threshold to 168 hours (7 days) and set Market Summary **Exclude stale prices** (`exclude_stale`) to off by default so stations with unchanged prices remain included out of the box.
-- Preserve `HVOlution` casing in formatted fuel display names.
+Major general availability release consolidating all changes validated across `v3.0.0-beta.1`,
+`v3.0.0-beta.2`, and final pre-GA refinements on top of `v2.8.0`.
+
+### Breaking Changes since `v2.8.0`
+
+- **Hub + `ConfigSubentry` architecture (`VERSION = 3`):** Station entries are automatically
+  consolidated into a single **Osservaprezzi Carburanti** Hub with one `station` subentry per
+  station, preserving device IDs, entity IDs, cached payloads, and Recorder history.
+- **Units (`€/kg` for gaseous fuels):** Metano, GNL, CNG, and LNG use `€/kg` across sensors,
+  actions, and price-change events.
+- **Timestamp schedule sensor:** The next opening-hours change sensor uses
+  `SensorDeviceClass.TIMESTAMP` returning a UTC `datetime` (or `None`) instead of a formatted
+  string.
+- **Removed legacy sensors and attributes:** Removed duplicate static station sensors (display
+  name, ID, brand, legacy name) and redundant attributes (`is_self_service`, `price_age_minutes`,
+  `next_change_time`, `minutes_until_change`, `service_id`, `service_name`, `service_icon`).
+- **Action, event, and blueprint breaking changes:** `compare_stations` and `search_registry`
+  replace top-level `latitude`/`longitude` with `location`/`zone`; `compare_stations` replaces
+  `liters` with `quantity` and `servito` with `served`, uses `subentry_id` in rankings, and
+  requires an origin for `sort_by: distance`; `osservaprezzi_carburanti_price_changed` uses
+  `service_mode` (`self`/`served`) instead of `is_self`; `station_id` is always `str`;
+  `clear_cache` and `force_csv_update` require administrator privileges; service validation errors
+  raise translated `ServiceValidationError`.
+
+### Highlights & Final Refinements
+
+- **Native Hub Device & Market Summary:** Native Hub device with registry freshness/monitored
+  station diagnostics, Hub-level defaults (schedule presets, cron, staleness, tracked fuels/modes),
+  configurable Market Summary cheapest/average sensors (including custom fuels like HVO/GNL), and
+  **Refresh all prices** / **Update station registry** buttons.
+- **Native Automations & Blueprints:** Per-station **Price change** event entity, native device
+  triggers (`price_changed`, `price_decreased`, `price_increased`) and device conditions
+  (`is_open`, `is_closed`), plus updated blueprints (**Market Summary alert**, **Station price
+  change alert**, **Fuel price drop alert**, **Cheapest station digest**).
+- **Default Staleness & Formatting:** Default price staleness threshold set to 168 hours (7 days),
+  Market Summary **Exclude stale prices** off by default, and `HVOlution` casing preserved.
+- **Home Assistant 2026.12+ Compatibility:** Avoid unpacking `DeviceInfo` dataclass instances when
+  registering the Hub device (`hub_device_kwargs()`) and pass `via_device_id` directly to
+  `DeviceInfo(...)`, preventing HA 2026.12 deprecation warnings.
 
 ## [3.0.0-beta.2] - 2026-12-01
 

@@ -20,6 +20,18 @@ from .schedule import compute_next_change
 _SUPPORTS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__annotations__", {})
 
 
+def hub_device_kwargs() -> dict[str, Any]:
+    """Return keyword arguments for registering the hub device."""
+    return {
+        "identifiers": {(DOMAIN, HUB_UNIQUE_ID)},
+        "entry_type": DeviceEntryType.SERVICE,
+        "manufacturer": "MIMIT",
+        "model": "Osservaprezzi Carburanti",
+        "translation_key": "hub",
+        "configuration_url": "https://carburanti.mise.gov.it/",
+    }
+
+
 def hub_device_info() -> DeviceInfo:
     """Return the device info for the hub and its market summary sensors."""
     return DeviceInfo(
@@ -75,6 +87,25 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
         """Return the device info shared by all station entities."""
         station_info = self.station_info
         station_name = station_display_name(station_info, self._station_id)
+        configuration_url = (
+            f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{self._station_id}"
+        )
+        if (
+            _SUPPORTS_VIA_DEVICE_ID
+            and (hub_device_id := self.coordinator.config_entry.runtime_data.hub_device_id)
+            is not None
+        ):
+            return DeviceInfo(
+                identifiers={(DOMAIN, self._station_id)},
+                serial_number=self._station_id,
+                entry_type=DeviceEntryType.SERVICE,
+                name=station_name,
+                manufacturer=station_info.get("brand"),
+                model=station_info.get("station_type") or "Fuel Station",
+                configuration_url=configuration_url,
+                via_device_id=hub_device_id,
+            )
+        # Home Assistant versions before 2026.8 use the hub identifier.
         device_info = DeviceInfo(
             identifiers={(DOMAIN, self._station_id)},
             serial_number=self._station_id,
@@ -82,19 +113,9 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
             name=station_name,
             manufacturer=station_info.get("brand"),
             model=station_info.get("station_type") or "Fuel Station",
-            configuration_url=(
-                f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{self._station_id}"
-            ),
+            configuration_url=configuration_url,
         )
-        if (
-            _SUPPORTS_VIA_DEVICE_ID
-            and (hub_device_id := self.coordinator.config_entry.runtime_data.hub_device_id)
-            is not None
-        ):
-            device_info["via_device_id"] = hub_device_id
-        else:
-            # Home Assistant versions before 2026.8 use the hub identifier.
-            cast(dict[str, object], device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
+        cast(dict[str, object], device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
         return device_info
 
 

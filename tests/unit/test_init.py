@@ -2529,7 +2529,7 @@ def test_migration_consolidates_station_entry(
         devices.async_remove_device.assert_not_called()
     else:
         devices.async_get_or_create.assert_called_once_with(
-            config_entry_id=hub.entry_id, **init_module.hub_device_info()
+            config_entry_id=hub.entry_id, **init_module.hub_device_kwargs()
         )
         devices.async_remove_device.assert_called_once_with("market")
     if cache_state in {"copied", "write_failed"}:

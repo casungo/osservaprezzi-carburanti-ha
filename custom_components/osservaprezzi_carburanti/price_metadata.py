@@ -16,7 +16,7 @@ from .const import (
 )
 
 
-def _finite_price(value: object) -> float | None:
+def finite_price(value: object) -> float | None:
     """Return a finite numeric price as float, if representable."""
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         return None
@@ -51,12 +51,12 @@ def price_metadata(
     stale_hours: int,
 ) -> dict[str, Any]:
     """Return derived, presentation-safe price metadata."""
-    finite_price = _finite_price(price)
-    finite_previous_price = _finite_price(previous_price)
+    current_price = finite_price(price)
+    finite_previous_price = finite_price(previous_price)
     price_delta: float | None = None
     price_direction: PriceDirection | None = None
-    if finite_price is not None and finite_previous_price is not None:
-        delta = finite_price - finite_previous_price
+    if current_price is not None and finite_previous_price is not None:
+        delta = current_price - finite_previous_price
         direction_delta = delta
         if math.isfinite(delta):
             price_delta = round(delta, 3)
@@ -67,7 +67,7 @@ def price_metadata(
             price_direction = PriceDirection.DOWN
         else:
             price_direction = PriceDirection.UNCHANGED
-    elif finite_price is not None:
+    elif current_price is not None:
         price_direction = PriceDirection.NEW
 
     price_is_stale: bool | None = None
@@ -94,12 +94,12 @@ def price_history_metadata(
     prices = [
         number
         for entry in (history if isinstance(history, list) else [])
-        if isinstance(entry, dict) and (number := _finite_price(entry.get("price"))) is not None
+        if isinstance(entry, dict) and (number := finite_price(entry.get("price"))) is not None
     ]
     minimum = min(prices) if prices else None
     maximum = max(prices) if prices else None
     average = round(sum(value / len(prices) for value in prices), 3) if prices else None
-    current = _finite_price(price)
+    current = finite_price(price)
     percentage = None
     if average and current is not None:
         difference = (current / average - 1) * 100

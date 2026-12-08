@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from functools import partial
 from typing import Any, cast
 
@@ -46,8 +46,9 @@ from .data_helpers import (
     parse_coordinate,
     station_display_name,
 )
-from .discovery import _haversine_distance_km, find_nearby_stations, find_stations_by_area
-from .price_metadata import _finite_price, price_metadata
+from .discovery import find_nearby_stations, find_stations_by_area, haversine_distance_km
+from .models import ProcessedPayload, ProcessedStationInfo
+from .price_metadata import finite_price, price_metadata
 from .runtime import get_domain_data
 from .schedule import is_station_open
 
@@ -176,392 +177,427 @@ async def async_refresh_coordinators(
         )
 
 
+def _iter_coordinators(hass: HomeAssistant) -> list[tuple[str, CarburantiDataUpdateCoordinator]]:
+    """Return the coordinators for loaded station subentries."""
+    coordinators: list[tuple[str, CarburantiDataUpdateCoordinator]] = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is not ConfigEntryState.LOADED:
+            continue
+        runtime = getattr(entry, "runtime_data", None)
+        if runtime is None:
+            continue
+        for subentry_id, station in runtime.stations.items():
+            coordinators.append((subentry_id, station.coordinator))
+    return coordinators
+
+
+def _station_targets(
+    hass: HomeAssistant,
+    selected: SelectedEntities,
+) -> tuple[set[str], set[str], set[str | None]]:
+    """Map resolved Home Assistant references to stations and Hubs."""
+    station_ids: set[str] = set()
+    subentry_ids: set[str] = set()
+    hub_entry_ids: set[str | None] = set()
+    devices = dr.async_get(hass)
+    for device_id in selected.referenced_devices:
+        if (device := devices.async_get(device_id)) is not None:
+            if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers:
+                config_entry_id: str | None = getattr(device, "config_entry_id", None)
+                if config_entry_id is None:
+                    hub_entry_ids.update(device.config_entries)
+                else:
+                    hub_entry_ids.add(config_entry_id)
+            station_ids.update(
+                identifier
+                for domain, identifier in device.identifiers
+                if domain == DOMAIN and identifier not in {HUB_UNIQUE_ID, "market_summary"}
+            )
+    entities = er.async_get(hass)
+    for entity_id in selected.referenced | selected.indirectly_referenced:
+        entity = entities.async_get(entity_id)
+        if entity is not None and entity.platform == DOMAIN:
+            if entity.config_subentry_id is None:
+                hub_entry_ids.add(entity.config_entry_id)
+            else:
+                subentry_ids.add(entity.config_subentry_id)
+    return station_ids, subentry_ids, hub_entry_ids
+
+
+def _targeted_coordinators(
+    hass: HomeAssistant,
+    call: ServiceCall,
+) -> list[tuple[str, CarburantiDataUpdateCoordinator]]:
+    """Select loaded stations by Home Assistant target or explicit station ID."""
+    data = call.data
+    has_target = any(key in data for key in _STATION_TARGET_KEYS)
+    all_stations = data.get("entity_id") == "all" or (not has_target and "station_ids" not in data)
+    station_ids: set[str] = set()
+    subentry_ids: set[str] = set()
+    hub_entry_ids: set[str | None] = set()
+    if has_target:
+        selected = async_extract_referenced_entity_ids(hass, TargetSelection(data))
+        station_ids, subentry_ids, hub_entry_ids = _station_targets(hass, selected)
+    station_ids.update(
+        station_id.strip() for station_id in data.get("station_ids", []) if station_id.strip()
+    )
+
+    excluded_stations: set[str] = set()
+    excluded_subentries: set[str] = set()
+    if exclude := data.get("exclude"):
+        # Translate exclusions to stations as well, including stations selected via the Hub.
+        excluded = async_extract_referenced_entity_ids(
+            hass, TargetSelection(exclude), primary_entities_only=False
+        )
+        excluded_stations, excluded_subentries, _ = _station_targets(hass, excluded)
+
+    return [
+        (subentry_id, coordinator)
+        for subentry_id, coordinator in _iter_coordinators(hass)
+        if (
+            all_stations
+            or subentry_id in subentry_ids
+            or coordinator.station_id in station_ids
+            or (hub_entry_ids and coordinator.config_entry.entry_id in hub_entry_ids)
+        )
+        and subentry_id not in excluded_subentries
+        and (not excluded_stations or coordinator.station_id not in excluded_stations)
+    ]
+
+
+async def _handle_force_csv_update(hass: HomeAssistant, call: ServiceCall) -> None:
+    _LOGGER.info("Service force_csv_update triggered")
+    coordinators = _iter_coordinators(hass)
+    entry_id, primary_coordinator = coordinators[0] if coordinators else ("shared", None)
+    try:
+        success = (
+            await primary_coordinator.async_force_csv_update()
+            if primary_coordinator
+            else await get_shared_csv_manager(hass).async_update_csv_data(force_update=True)
+        )
+    except Exception as err:
+        _LOGGER.exception("CSV update failed for entry %s", entry_id)
+        raise HomeAssistantError(
+            "Unable to update the station cache",
+            translation_domain=DOMAIN,
+            translation_key="cache_update_failed",
+        ) from err
+    if not success:
+        _LOGGER.warning("CSV update failed for entry %s", entry_id)
+        raise HomeAssistantError(
+            "Unable to update the station cache",
+            translation_domain=DOMAIN,
+            translation_key="cache_update_failed",
+        )
+
+    issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
+    await async_refresh_coordinators(coordinators, "CSV update")
+
+
+async def _handle_clear_cache(hass: HomeAssistant, call: ServiceCall) -> None:
+    _LOGGER.info("Service clear_cache triggered")
+    coordinators = _iter_coordinators(hass)
+    manager = coordinators[0][1].csv_manager if coordinators else get_shared_csv_manager(hass)
+    try:
+        cleared = await manager.async_clear_cache()
+        initialized = cleared and await manager.async_initialize()
+    except Exception as err:
+        _LOGGER.exception("CSV cache reset failed")
+        raise HomeAssistantError(
+            "Unable to reset the station cache",
+            translation_domain=DOMAIN,
+            translation_key="cache_reset_failed",
+        ) from err
+    if not cleared:
+        _LOGGER.warning("CSV cache clear failed; skipping station refresh")
+        raise HomeAssistantError(
+            "Unable to reset the station cache",
+            translation_domain=DOMAIN,
+            translation_key="cache_reset_failed",
+        )
+    if not initialized:
+        _LOGGER.warning("Cache cleared but CSV re-initialization failed; skipping station refresh")
+        raise HomeAssistantError(
+            "Unable to reset the station cache",
+            translation_domain=DOMAIN,
+            translation_key="cache_reset_failed",
+        )
+
+    issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
+    await async_refresh_coordinators(coordinators, "Cache reset")
+
+
+def _comparison_fuels(
+    coordinator: CarburantiDataUpdateCoordinator, payload: ProcessedPayload
+) -> dict[str, dict[str, Any]]:
+    """Build the fuel prices and metadata shown for a station."""
+    station_options = {
+        **getattr(getattr(coordinator, "config_entry", None), "options", {}),
+        **coordinator.subentry.data,
+    }
+    configured_stale_hours = station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS)
+    fuels: dict[str, dict[str, Any]] = {}
+    for fuel_key, fuel_info in payload.get("fuels", {}).items():
+        meta = price_metadata(
+            price=fuel_info.get("price"),
+            previous_price=fuel_info.get("previous_price"),
+            last_update=fuel_info.get("last_update"),
+            stale_hours=configured_stale_hours,
+        )
+        fuel_name_raw = fuel_key.rsplit("_", 1)[0]
+        fuels[fuel_key] = {
+            "price": fuel_info.get("price"),
+            "unit": fuel_unit(fuel_name_raw),
+            "previous_price": fuel_info.get("previous_price"),
+            "price_changed_at": fuel_info.get("price_changed_at"),
+            "service_mode": ServiceMode.SELF if fuel_info.get("is_self") else ServiceMode.SERVED,
+            "last_update": fuel_info.get("last_update"),
+            **meta,
+        }
+    return fuels
+
+
+def _rank_station_fuels(
+    subentry_id: str,
+    station_info: ProcessedStationInfo,
+    station: Mapping[str, Any],
+    *,
+    origin: tuple[float, float] | None,
+    fuel_filter: str,
+    service_mode: ServiceMode,
+    exclude_stale: bool,
+) -> Iterator[dict[str, Any]]:
+    """Yield the station's prices that qualify for the ranking."""
+    distance_km: float | None = None
+    if origin is not None:
+        st_lat = as_coordinate(station_info.get("latitude"), -90, 90)
+        st_lon = as_coordinate(station_info.get("longitude"), -180, 180)
+        if st_lat is not None and st_lon is not None:
+            distance_km = round(
+                haversine_distance_km(origin[0], origin[1], st_lat, st_lon),
+                2,
+            )
+
+    for fuel_key, fuel_entry in station["fuels"].items():
+        price = finite_price(fuel_entry.get("price"))
+        if price is None or price <= 0:
+            continue
+        if service_mode != ServiceMode.ANY and service_mode != fuel_entry["service_mode"]:
+            continue
+        if exclude_stale and fuel_entry.get("price_is_stale") is True:
+            continue
+        fuel_name_raw = fuel_key.rsplit("_", 1)[0]
+        display_fuel = fuel_display_name(fuel_name_raw)
+        if (
+            fuel_filter
+            and fuel_filter not in fuel_key.lower()
+            and fuel_filter not in display_fuel.lower()
+        ):
+            continue
+        row: dict[str, Any] = {
+            "subentry_id": subentry_id,
+            "station_id": station["station_id"],
+            "station_name": station["station_name"],
+            "brand": station["brand"],
+            "address": station["address"],
+            "fuel_key": fuel_key,
+            "fuel_name": display_fuel,
+            "service_mode": fuel_entry["service_mode"],
+            "price": price,
+            "unit": fuel_entry["unit"],
+            "price_is_stale": fuel_entry.get("price_is_stale"),
+        }
+        if distance_km is not None:
+            row["distance_km"] = distance_km
+        yield row
+
+
+async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Compare station prices and rank results by price or distance."""
+    _LOGGER.info("Service compare_stations triggered")
+    call_data = call.data
+    fuel_filter = str(call_data.get("fuel_type", "")).strip().lower()
+    service_mode = call_data.get("service_mode", ServiceMode.ANY)
+    exclude_stale = bool(call_data.get("exclude_stale", False))
+    only_open = bool(call_data.get("only_open", False))
+    quantity = float(call_data.get("quantity", 0.0) or 0.0)
+    sort_by = str(call_data.get("sort_by", "price"))
+    origin = _resolve_origin_coordinates(hass, call_data)
+
+    if sort_by == "distance" and origin is None:
+        raise ServiceValidationError(
+            "Sorting by distance requires a location or zone.",
+            translation_domain=DOMAIN,
+            translation_key="distance_sort_requires_origin",
+        )
+
+    comparison: dict[str, Any] = {}
+    ranking: list[dict[str, Any]] = []
+    for subentry_id, coordinator in _targeted_coordinators(hass, call):
+        if not (payload := coordinator.data):
+            continue
+        station_info = payload.get("station_info", {})
+        raw_id = station_info.get("id")
+        station_id = str(raw_id) if raw_id is not None else None
+        station_name = station_display_name(station_info, subentry_id)
+        fuels = _comparison_fuels(coordinator, payload)
+        station = {
+            "station_name": station_name,
+            "station_id": station_id,
+            "brand": station_info.get("brand"),
+            "address": station_info.get("address"),
+            "fuels": fuels,
+        }
+        comparison[subentry_id] = station
+
+        if only_open and not is_station_open(payload.get("opening_hours", []), dt_util.now()):
+            continue
+
+        ranking.extend(
+            _rank_station_fuels(
+                subentry_id,
+                station_info,
+                station,
+                origin=origin,
+                fuel_filter=fuel_filter,
+                service_mode=service_mode,
+                exclude_stale=exclude_stale,
+            )
+        )
+
+    if sort_by == "distance":
+        ranking.sort(
+            key=lambda item: (
+                item.get("distance_km") is None,
+                item.get("distance_km", float("inf")),
+                item["price"],
+            )
+        )
+    else:
+        ranking.sort(key=lambda item: item["price"])
+
+    if quantity > 0 and ranking:
+        max_price_by_unit: dict[str, float] = {}
+        for item in ranking:
+            unit, price = item["unit"], item["price"]
+            max_price_by_unit[unit] = max(max_price_by_unit.get(unit, price), price)
+        for item in ranking:
+            item["estimated_total_eur"] = round(item["price"] * quantity, 2)
+            item["savings_eur"] = round(
+                (max_price_by_unit[item["unit"]] - item["price"]) * quantity, 2
+            )
+
+    return cast(ServiceResponse, {"stations": comparison, "ranking": ranking})
+
+
+async def _handle_refresh_prices(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Refresh prices for the selected active stations."""
+    coordinators = _targeted_coordinators(hass, call)
+    if not coordinators:
+        raise ServiceValidationError(
+            "No matching active Osservaprezzi entries",
+            translation_domain=DOMAIN,
+            translation_key="no_matching_entries",
+        )
+
+    await async_refresh_coordinators(coordinators, "Price refresh")
+    refreshed_station_ids = [coordinator.station_id for _, coordinator in coordinators]
+    return cast(
+        ServiceResponse,
+        {
+            "refreshed_station_ids": refreshed_station_ids,
+            "refreshed_count": len(refreshed_station_ids),
+        },
+    )
+
+
+async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Search the shared official station registry by location or text."""
+    try:
+        snapshot = await get_shared_csv_manager(hass).async_ensure_registry(allow_stale=True)
+    except RegistryUnavailableError as err:
+        raise HomeAssistantError(
+            "The station registry is unavailable",
+            translation_domain=DOMAIN,
+            translation_key="registry_unavailable",
+        ) from err
+
+    origin = _resolve_origin_coordinates(hass, call.data)
+    municipality = str(call.data.get("municipality", ""))
+    province = str(call.data.get("province", ""))
+    if origin is not None:
+        radius_km = call.data.get("radius_km", 5.0)
+        if "radius_km" not in call.data and "location" in call.data:
+            radius = call.data["location"].get("radius")
+            if (
+                isinstance(radius, (int, float))
+                and not isinstance(radius, bool)
+                and 0 < radius <= 200_000
+            ):
+                radius_km = radius / 1000 or 5.0
+        search = partial(
+            find_nearby_stations,
+            snapshot.stations,
+            latitude=origin[0],
+            longitude=origin[1],
+            radius_km=radius_km,
+            municipality=municipality,
+            province=province,
+            text_filter=str(call.data.get("query", "")),
+            station_type=str(call.data.get("station_type", "")),
+            limit=int(call.data.get("limit", 20)),
+        )
+    else:
+        search = partial(
+            find_stations_by_area,
+            snapshot.stations,
+            municipality=municipality,
+            province=province,
+            text_filter=str(call.data.get("query", "")),
+            station_type=str(call.data.get("station_type", "")),
+            limit=int(call.data.get("limit", 20)),
+        )
+    candidates = await hass.async_add_executor_job(search)
+    configured_station_ids = {coordinator.station_id for _, coordinator in _iter_coordinators(hass)}
+    return {
+        "results": [
+            {
+                "station_id": candidate.station_id,
+                "name": candidate.name,
+                "brand": candidate.brand,
+                "address": candidate.address,
+                "municipality": candidate.municipality,
+                "province": candidate.province,
+                "station_type": candidate.station_type,
+                "configured": candidate.station_id in configured_station_ids,
+                **(
+                    {"distance_km": round(candidate.distance_km, 2)}
+                    if candidate.distance_km is not None
+                    else {}
+                ),
+            }
+            for candidate in candidates
+        ],
+        "result_count": len(candidates),
+        "registry_updated": (
+            snapshot.updated_at.isoformat() if snapshot.updated_at is not None else None
+        ),
+        "registry_is_stale": snapshot.is_stale,
+    }
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     """Register integration services once per Home Assistant instance."""
     domain_data = get_domain_data(hass)
     if domain_data.services_registered:
         return
 
-    def _iter_coordinators() -> list[tuple[str, CarburantiDataUpdateCoordinator]]:
-        coordinators: list[tuple[str, CarburantiDataUpdateCoordinator]] = []
-        for entry in hass.config_entries.async_entries(DOMAIN):
-            if entry.state is not ConfigEntryState.LOADED:
-                continue
-            runtime = getattr(entry, "runtime_data", None)
-            if runtime is None:
-                continue
-            for subentry_id, station in runtime.stations.items():
-                coordinators.append((subentry_id, station.coordinator))
-        return coordinators
-
-    def _station_targets(
-        selected: SelectedEntities,
-    ) -> tuple[set[str], set[str], set[str | None]]:
-        """Map resolved Home Assistant references to stations and Hubs."""
-        station_ids: set[str] = set()
-        subentry_ids: set[str] = set()
-        hub_entry_ids: set[str | None] = set()
-        devices = dr.async_get(hass)
-        for device_id in selected.referenced_devices:
-            if (device := devices.async_get(device_id)) is not None:
-                if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers:
-                    config_entry_id: str | None = getattr(device, "config_entry_id", None)
-                    if config_entry_id is None:
-                        hub_entry_ids.update(device.config_entries)
-                    else:
-                        hub_entry_ids.add(config_entry_id)
-                station_ids.update(
-                    identifier
-                    for domain, identifier in device.identifiers
-                    if domain == DOMAIN and identifier not in {HUB_UNIQUE_ID, "market_summary"}
-                )
-        entities = er.async_get(hass)
-        for entity_id in selected.referenced | selected.indirectly_referenced:
-            entity = entities.async_get(entity_id)
-            if entity is not None and entity.platform == DOMAIN:
-                if entity.config_subentry_id is None:
-                    hub_entry_ids.add(entity.config_entry_id)
-                else:
-                    subentry_ids.add(entity.config_subentry_id)
-        return station_ids, subentry_ids, hub_entry_ids
-
-    def _targeted_coordinators(
-        call: ServiceCall,
-    ) -> list[tuple[str, CarburantiDataUpdateCoordinator]]:
-        """Select loaded stations by Home Assistant target or explicit station ID."""
-        data = call.data
-        has_target = any(key in data for key in _STATION_TARGET_KEYS)
-        all_stations = data.get("entity_id") == "all" or (
-            not has_target and "station_ids" not in data
-        )
-        station_ids: set[str] = set()
-        subentry_ids: set[str] = set()
-        hub_entry_ids: set[str | None] = set()
-        if has_target:
-            selected = async_extract_referenced_entity_ids(hass, TargetSelection(data))
-            station_ids, subentry_ids, hub_entry_ids = _station_targets(selected)
-        station_ids.update(
-            station_id.strip() for station_id in data.get("station_ids", []) if station_id.strip()
-        )
-
-        excluded_stations: set[str] = set()
-        excluded_subentries: set[str] = set()
-        if exclude := data.get("exclude"):
-            # Translate exclusions to stations as well, including stations selected via the Hub.
-            excluded = async_extract_referenced_entity_ids(
-                hass, TargetSelection(exclude), primary_entities_only=False
-            )
-            excluded_stations, excluded_subentries, _ = _station_targets(excluded)
-
-        return [
-            (subentry_id, coordinator)
-            for subentry_id, coordinator in _iter_coordinators()
-            if (
-                all_stations
-                or subentry_id in subentry_ids
-                or coordinator.station_id in station_ids
-                or (hub_entry_ids and coordinator.config_entry.entry_id in hub_entry_ids)
-            )
-            and subentry_id not in excluded_subentries
-            and (not excluded_stations or coordinator.station_id not in excluded_stations)
-        ]
-
-    async def _handle_force_csv_update(call: ServiceCall) -> None:
-        _LOGGER.info("Service force_csv_update triggered")
-        coordinators = _iter_coordinators()
-        entry_id, primary_coordinator = coordinators[0] if coordinators else ("shared", None)
-        try:
-            success = (
-                await primary_coordinator.async_force_csv_update()
-                if primary_coordinator
-                else await get_shared_csv_manager(hass).async_update_csv_data(force_update=True)
-            )
-        except Exception as err:
-            _LOGGER.exception("CSV update failed for entry %s", entry_id)
-            raise HomeAssistantError(
-                "Unable to update the station cache",
-                translation_domain=DOMAIN,
-                translation_key="cache_update_failed",
-            ) from err
-        if not success:
-            _LOGGER.warning("CSV update failed for entry %s", entry_id)
-            raise HomeAssistantError(
-                "Unable to update the station cache",
-                translation_domain=DOMAIN,
-                translation_key="cache_update_failed",
-            )
-
-        issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
-        await async_refresh_coordinators(coordinators, "CSV update")
-
-    async def _handle_clear_cache(call: ServiceCall) -> None:
-        _LOGGER.info("Service clear_cache triggered")
-        coordinators = _iter_coordinators()
-        manager = coordinators[0][1].csv_manager if coordinators else get_shared_csv_manager(hass)
-        try:
-            cleared = await manager.async_clear_cache()
-            initialized = cleared and await manager.async_initialize()
-        except Exception as err:
-            _LOGGER.exception("CSV cache reset failed")
-            raise HomeAssistantError(
-                "Unable to reset the station cache",
-                translation_domain=DOMAIN,
-                translation_key="cache_reset_failed",
-            ) from err
-        if not cleared:
-            _LOGGER.warning("CSV cache clear failed; skipping station refresh")
-            raise HomeAssistantError(
-                "Unable to reset the station cache",
-                translation_domain=DOMAIN,
-                translation_key="cache_reset_failed",
-            )
-        if not initialized:
-            _LOGGER.warning(
-                "Cache cleared but CSV re-initialization failed; skipping station refresh"
-            )
-            raise HomeAssistantError(
-                "Unable to reset the station cache",
-                translation_domain=DOMAIN,
-                translation_key="cache_reset_failed",
-            )
-
-        issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
-        await async_refresh_coordinators(coordinators, "Cache reset")
-
-    async def _handle_compare_stations(call: ServiceCall) -> ServiceResponse:
-        _LOGGER.info("Service compare_stations triggered")
-        call_data = call.data
-        fuel_filter = str(call_data.get("fuel_type", "")).strip().lower()
-        service_mode = call_data.get("service_mode", ServiceMode.ANY)
-        exclude_stale = bool(call_data.get("exclude_stale", False))
-        only_open = bool(call_data.get("only_open", False))
-        quantity = float(call_data.get("quantity", 0.0) or 0.0)
-        sort_by = str(call_data.get("sort_by", "price"))
-        origin = _resolve_origin_coordinates(hass, call_data)
-
-        if sort_by == "distance" and origin is None:
-            raise ServiceValidationError(
-                "Sorting by distance requires a location or zone.",
-                translation_domain=DOMAIN,
-                translation_key="distance_sort_requires_origin",
-            )
-
-        comparison: dict[str, Any] = {}
-        ranking: list[dict[str, Any]] = []
-        for subentry_id, coordinator in _targeted_coordinators(call):
-            if not coordinator.data:
-                continue
-            station_info = coordinator.data.get("station_info", {})
-            raw_id = station_info.get("id")
-            station_id = str(raw_id) if raw_id is not None else None
-            station_name = station_display_name(station_info, subentry_id)
-            station_options = {
-                **getattr(getattr(coordinator, "config_entry", None), "options", {}),
-                **coordinator.subentry.data,
-            }
-            configured_stale_hours = station_options.get(
-                CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS
-            )
-            fuels: dict[str, Any] = {}
-            for fuel_key, fuel_info in coordinator.data.get("fuels", {}).items():
-                meta = price_metadata(
-                    price=fuel_info.get("price"),
-                    previous_price=fuel_info.get("previous_price"),
-                    last_update=fuel_info.get("last_update"),
-                    stale_hours=configured_stale_hours,
-                )
-                fuel_name_raw = fuel_key.rsplit("_", 1)[0]
-                fuels[fuel_key] = {
-                    "price": fuel_info.get("price"),
-                    "unit": fuel_unit(fuel_name_raw),
-                    "previous_price": fuel_info.get("previous_price"),
-                    "price_changed_at": fuel_info.get("price_changed_at"),
-                    "service_mode": ServiceMode.SELF
-                    if fuel_info.get("is_self")
-                    else ServiceMode.SERVED,
-                    "last_update": fuel_info.get("last_update"),
-                    **meta,
-                }
-            comparison[subentry_id] = {
-                "station_name": station_name,
-                "station_id": station_id,
-                "brand": station_info.get("brand"),
-                "address": station_info.get("address"),
-                "fuels": fuels,
-            }
-
-            if only_open and not is_station_open(
-                coordinator.data.get("opening_hours", []), dt_util.now()
-            ):
-                continue
-
-            distance_km: float | None = None
-            if origin is not None:
-                st_lat = as_coordinate(station_info.get("latitude"), -90, 90)
-                st_lon = as_coordinate(station_info.get("longitude"), -180, 180)
-                if st_lat is not None and st_lon is not None:
-                    distance_km = round(
-                        _haversine_distance_km(origin[0], origin[1], st_lat, st_lon),
-                        2,
-                    )
-
-            for fuel_key, fuel_entry in fuels.items():
-                price = _finite_price(fuel_entry.get("price"))
-                if price is None or price <= 0:
-                    continue
-                if service_mode != ServiceMode.ANY and service_mode != fuel_entry["service_mode"]:
-                    continue
-                if exclude_stale and fuel_entry.get("price_is_stale") is True:
-                    continue
-                fuel_name_raw = fuel_key.rsplit("_", 1)[0]
-                display_fuel = fuel_display_name(fuel_name_raw)
-                if (
-                    fuel_filter
-                    and fuel_filter not in fuel_key.lower()
-                    and fuel_filter not in display_fuel.lower()
-                ):
-                    continue
-                row: dict[str, Any] = {
-                    "subentry_id": subentry_id,
-                    "station_id": station_id,
-                    "station_name": station_name,
-                    "brand": station_info.get("brand"),
-                    "address": station_info.get("address"),
-                    "fuel_key": fuel_key,
-                    "fuel_name": display_fuel,
-                    "service_mode": fuel_entry["service_mode"],
-                    "price": price,
-                    "unit": fuel_entry["unit"],
-                    "price_is_stale": fuel_entry.get("price_is_stale"),
-                }
-                if distance_km is not None:
-                    row["distance_km"] = distance_km
-                ranking.append(row)
-
-        if sort_by == "distance":
-            ranking.sort(
-                key=lambda item: (
-                    item.get("distance_km") is None,
-                    item.get("distance_km", float("inf")),
-                    item["price"],
-                )
-            )
-        else:
-            ranking.sort(key=lambda item: item["price"])
-
-        if quantity > 0 and ranking:
-            max_price_by_unit: dict[str, float] = {}
-            for item in ranking:
-                unit, price = item["unit"], item["price"]
-                max_price_by_unit[unit] = max(max_price_by_unit.get(unit, price), price)
-            for item in ranking:
-                item["estimated_total_eur"] = round(item["price"] * quantity, 2)
-                item["savings_eur"] = round(
-                    (max_price_by_unit[item["unit"]] - item["price"]) * quantity, 2
-                )
-
-        return cast(ServiceResponse, {"stations": comparison, "ranking": ranking})
-
-    async def _handle_refresh_prices(call: ServiceCall) -> ServiceResponse:
-        """Refresh prices for the selected active stations."""
-        coordinators = _targeted_coordinators(call)
-        if not coordinators:
-            raise ServiceValidationError(
-                "No matching active Osservaprezzi entries",
-                translation_domain=DOMAIN,
-                translation_key="no_matching_entries",
-            )
-
-        await async_refresh_coordinators(coordinators, "Price refresh")
-        refreshed_station_ids = [coordinator.station_id for _, coordinator in coordinators]
-        return cast(
-            ServiceResponse,
-            {
-                "refreshed_station_ids": refreshed_station_ids,
-                "refreshed_count": len(refreshed_station_ids),
-            },
-        )
-
-    async def _handle_search_registry(call: ServiceCall) -> ServiceResponse:
-        """Search the shared official station registry by location or text."""
-        try:
-            snapshot = await get_shared_csv_manager(hass).async_ensure_registry(allow_stale=True)
-        except RegistryUnavailableError as err:
-            raise HomeAssistantError(
-                "The station registry is unavailable",
-                translation_domain=DOMAIN,
-                translation_key="registry_unavailable",
-            ) from err
-
-        origin = _resolve_origin_coordinates(hass, call.data)
-        municipality = str(call.data.get("municipality", ""))
-        province = str(call.data.get("province", ""))
-        if origin is not None:
-            radius_km = call.data.get("radius_km", 5.0)
-            if "radius_km" not in call.data and "location" in call.data:
-                radius = call.data["location"].get("radius")
-                if (
-                    isinstance(radius, (int, float))
-                    and not isinstance(radius, bool)
-                    and 0 < radius <= 200_000
-                ):
-                    radius_km = radius / 1000 or 5.0
-            search = partial(
-                find_nearby_stations,
-                snapshot.stations,
-                latitude=origin[0],
-                longitude=origin[1],
-                radius_km=radius_km,
-                municipality=municipality,
-                province=province,
-                text_filter=str(call.data.get("query", "")),
-                station_type=str(call.data.get("station_type", "")),
-                limit=int(call.data.get("limit", 20)),
-            )
-        else:
-            search = partial(
-                find_stations_by_area,
-                snapshot.stations,
-                municipality=municipality,
-                province=province,
-                text_filter=str(call.data.get("query", "")),
-                station_type=str(call.data.get("station_type", "")),
-                limit=int(call.data.get("limit", 20)),
-            )
-        candidates = await hass.async_add_executor_job(search)
-        configured_station_ids = {coordinator.station_id for _, coordinator in _iter_coordinators()}
-        return {
-            "results": [
-                {
-                    "station_id": candidate.station_id,
-                    "name": candidate.name,
-                    "brand": candidate.brand,
-                    "address": candidate.address,
-                    "municipality": candidate.municipality,
-                    "province": candidate.province,
-                    "station_type": candidate.station_type,
-                    "configured": candidate.station_id in configured_station_ids,
-                    **(
-                        {"distance_km": round(candidate.distance_km, 2)}
-                        if candidate.distance_km is not None
-                        else {}
-                    ),
-                }
-                for candidate in candidates
-            ],
-            "result_count": len(candidates),
-            "registry_updated": (
-                snapshot.updated_at.isoformat() if snapshot.updated_at is not None else None
-            ),
-            "registry_is_stale": snapshot.is_stale,
-        }
-
     admin_registrations = (
         (SERVICE_FORCE_CSV_UPDATE, _handle_force_csv_update),
         (SERVICE_CLEAR_CACHE, _handle_clear_cache),
     )
-    for name, handler in admin_registrations:
-        async_register_admin_service(hass, DOMAIN, name, handler)
+    for name, admin_handler in admin_registrations:
+        async_register_admin_service(hass, DOMAIN, name, partial(admin_handler, hass))
 
     registrations: tuple[tuple[str, Callable[..., Any], dict[str, Any]], ...] = (
         (
@@ -581,7 +617,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         ),
     )
     for name, handler, options in registrations:
-        hass.services.async_register(DOMAIN, name, handler, **options)
+        hass.services.async_register(DOMAIN, name, partial(handler, hass), **options)
     domain_data.services_registered = (
         *(name for name, _ in admin_registrations),
         *(name for name, _, _ in registrations),

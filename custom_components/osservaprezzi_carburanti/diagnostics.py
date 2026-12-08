@@ -34,7 +34,7 @@ from .const import (
 from .cron_helper import CronSimError, get_next_run_time
 from .csv_manager import get_shared_csv_manager
 from .data_helpers import fuel_display_name, market_fuel_slug, normalize_service_mode
-from .price_metadata import _finite_price, price_metadata
+from .price_metadata import finite_price, price_metadata
 from .runtime import OsservaprezziConfigEntry, StationRuntimeData
 
 _DIAGNOSTIC_CONFIG_KEYS = {
@@ -76,7 +76,7 @@ def _market_fuels_with_prices(station: StationRuntimeData, counts: Mapping[str, 
             "served",
         ):
             continue
-        price = _finite_price(info.get("price"))
+        price = finite_price(info.get("price"))
         if price is not None and price > 0:
             available.add(fuel)
     return available
@@ -141,7 +141,7 @@ def _station_diagnostics(
         next_refresh = get_next_run_time(
             station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
         ).isoformat()
-    except CronSimError, ImportError, StopIteration, TypeError, ValueError:
+    except CronSimError, StopIteration, TypeError, ValueError:
         next_refresh = None
     stale_hours = int(station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
     stale_count = (

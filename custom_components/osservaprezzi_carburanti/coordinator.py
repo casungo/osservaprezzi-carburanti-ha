@@ -27,7 +27,7 @@ from .const import (
 from .csv_manager import CSVStationManager
 from .data_helpers import fuel_display_name, fuel_unit, normalize_service_mode, parse_coordinate
 from .models import ProcessedFuel, ProcessedPayload, ProcessedStationInfo, StationPayload
-from .price_metadata import _finite_price
+from .price_metadata import finite_price
 from .runtime import OsservaprezziConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
@@ -404,7 +404,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             service_mode = normalize_service_mode(service_type)
             fuel_key = f"{fuel_name}_{service_type}"
             new_price = fuel.get("price")
-            finite_price = _finite_price(new_price)
+            finite_new_price = finite_price(new_price)
             existing_fuel = (self.data or {}).get("fuels", {}).get(fuel_key)
             if existing_fuel and new_price == existing_fuel.get("price"):
                 previous_price = existing_fuel.get("previous_price")
@@ -412,13 +412,13 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             else:
                 previous_price = existing_fuel.get("price") if existing_fuel else None
                 price_changed_at = now_iso if previous_price is not None else None
-                finite_previous_price = _finite_price(previous_price)
+                finite_previous_price = finite_price(previous_price)
                 bus = getattr(self.hass, "bus", None)
                 if (
                     finite_previous_price is not None
                     and finite_previous_price > 0
-                    and finite_price is not None
-                    and finite_price > 0
+                    and finite_new_price is not None
+                    and finite_new_price > 0
                     and bus is not None
                     and (not tracked_service_modes or service_mode in tracked_service_modes)
                     and (
@@ -439,10 +439,10 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                             "fuel_key": fuel_key,
                             "service_mode": service_mode,
                             "old_price": finite_previous_price,
-                            "new_price": finite_price,
-                            "delta": round(finite_price - finite_previous_price, 3),
+                            "new_price": finite_new_price,
+                            "delta": round(finite_new_price - finite_previous_price, 3),
                             "direction": PriceDirection.UP
-                            if finite_price > finite_previous_price
+                            if finite_new_price > finite_previous_price
                             else PriceDirection.DOWN,
                         },
                     )
@@ -457,11 +457,11 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                         continue
                     if recorded_date.isoformat() != item["date"] or item["date"] < history_cutoff:
                         continue
-                    recorded_price = _finite_price(item.get("price"))
+                    recorded_price = finite_price(item.get("price"))
                     if recorded_price is not None and recorded_price > 0:
                         history_by_date[item["date"]] = recorded_price
-            if finite_price is not None and finite_price > 0:
-                history_by_date[now_iso[:10]] = finite_price
+            if finite_new_price is not None and finite_new_price > 0:
+                history_by_date[now_iso[:10]] = finite_new_price
             history = [
                 {"date": date, "price": history_by_date[date]} for date in sorted(history_by_date)
             ]

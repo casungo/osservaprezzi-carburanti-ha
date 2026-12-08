@@ -397,14 +397,14 @@ def test_bounding_box_wraps_longitude_and_retains_polar_points(
 ) -> None:
     from custom_components.osservaprezzi_carburanti import discovery
 
-    original = discovery._haversine_distance_km
+    original = discovery.haversine_distance_km
     calls = []
 
     def distance(*args: float) -> float:
         calls.append(args)
         return original(*args)
 
-    monkeypatch.setattr(discovery, "_haversine_distance_km", distance)
+    monkeypatch.setattr(discovery, "haversine_distance_km", distance)
     stations = [
         {"id": "near", "latitude": 0, "longitude": -179.9},
         {"id": "diagonal", "latitude": 0.2, "longitude": 179.7},

@@ -25,6 +25,12 @@
           "text_filter": "Nome, marchio, indirizzo o gestore contiene",
           "station_type": "Tipologia impianto contiene",
           "result_limit": "Numero massimo di risultati"
+        },
+        "data_description": {
+          "radius_km": "Cerca entro un raggio da 0,1 a 200 km dalla posizione di casa in Home Assistant.",
+          "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+          "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+          "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
         }
       },
       "coordinates": {
@@ -35,6 +41,12 @@
           "station_type": "Tipologia impianto contiene",
           "result_limit": "Numero massimo di risultati",
           "location": "Posizione"
+        },
+        "data_description": {
+          "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+          "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+          "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine.",
+          "location": "Posiziona il segnaposto al centro della ricerca e regola il raggio."
         }
       },
       "area": {
@@ -46,6 +58,13 @@
           "text_filter": "Nome, marchio, indirizzo o gestore contiene",
           "station_type": "Tipologia impianto contiene",
           "result_limit": "Numero massimo di risultati"
+        },
+        "data_description": {
+          "municipality": "Inserisci il nome del comune, anche parziale, come riportato nel registro delle stazioni.",
+          "province": "Inserisci la sigla della provincia, per esempio RM per Roma, oppure lascia vuoto per cercare in tutte le province.",
+          "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+          "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+          "result_limit": "Mostra da 1 a 100 risultati, in ordine di nome della stazione."
         }
       },
       "station_id": {
@@ -53,6 +72,9 @@
         "description": "Inserisci l'ID della stazione da monitorare.\n\nCome trovare l'ID stazione:\n1. Vai su carburanti.mise.gov.it/ospzSearch/zona\n2. Cerca e apri la pagina di dettaglio della stazione\n3. Copia l'ID dall'URL (per esempio 1111 da .../dettaglio/1111)",
         "data": {
           "station_id": "ID stazione"
+        },
+        "data_description": {
+          "station_id": "Inserisci il numero dopo /dettaglio/ nell'URL della stazione su Osservaprezzi."
         }
       },
       "select_station": {
@@ -60,6 +82,9 @@
         "description": "{result_count} stazioni trovate. Già configurate: {configured_count}, escluse dalla selezione. Seleziona una o più stazioni. Cache aggiornata: {registry_updated}. Sono mostrati al massimo {result_limit} risultati; restringi la ricerca per trovare altre stazioni.",
         "data": {
           "station_id": "Stazioni"
+        },
+        "data_description": {
+          "station_id": "Usa l'indirizzo e l'ID per distinguere le stazioni con nomi simili."
         }
       },
       "zone": {
@@ -70,6 +95,13 @@
           "text_filter": "Nome, marchio, indirizzo o gestore contiene",
           "station_type": "Tipologia impianto contiene",
           "result_limit": "Numero massimo di risultati"
+        },
+        "data_description": {
+          "zone": "Scegli una zona di Home Assistant come centro della ricerca.",
+          "radius_km": "Cerca entro un raggio da 0,1 a 200 km dal centro della zona.",
+          "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+          "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+          "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
         }
       }
     },
@@ -734,6 +766,12 @@
             "text_filter": "Nome, marchio, indirizzo o gestore contiene",
             "station_type": "Tipologia impianto contiene",
             "result_limit": "Numero massimo di risultati"
+          },
+          "data_description": {
+            "radius_km": "Cerca entro un raggio da 0,1 a 200 km dalla posizione di casa in Home Assistant.",
+            "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+            "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+            "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
           }
         },
         "coordinates": {
@@ -744,6 +782,12 @@
             "station_type": "Tipologia impianto contiene",
             "result_limit": "Numero massimo di risultati",
             "location": "Posizione"
+          },
+          "data_description": {
+            "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+            "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+            "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine.",
+            "location": "Posiziona il segnaposto al centro della ricerca e regola il raggio."
           }
         },
         "area": {
@@ -755,6 +799,13 @@
             "text_filter": "Nome, marchio, indirizzo o gestore contiene",
             "station_type": "Tipologia impianto contiene",
             "result_limit": "Numero massimo di risultati"
+          },
+          "data_description": {
+            "municipality": "Inserisci il nome del comune, anche parziale, come riportato nel registro delle stazioni.",
+            "province": "Inserisci la sigla della provincia, per esempio RM per Roma, oppure lascia vuoto per cercare in tutte le province.",
+            "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+            "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+            "result_limit": "Mostra da 1 a 100 risultati, in ordine di nome della stazione."
           }
         },
         "station_id": {
@@ -762,6 +813,9 @@
           "description": "Inserisci l'ID della stazione da monitorare.\n\nCome trovare l'ID stazione:\n1. Vai su carburanti.mise.gov.it/ospzSearch/zona\n2. Cerca e apri la pagina di dettaglio della stazione\n3. Copia l'ID dall'URL (per esempio 1111 da .../dettaglio/1111)",
           "data": {
             "station_id": "ID stazione"
+          },
+          "data_description": {
+            "station_id": "Inserisci il numero dopo /dettaglio/ nell'URL della stazione su Osservaprezzi."
           }
         },
         "select_station": {
@@ -769,6 +823,9 @@
           "description": "Stazioni trovate: {result_count}; già configurate: {configured_count}. Seleziona una stazione. Cache aggiornata: {registry_updated}. Risultati massimi: {result_limit}.",
           "data": {
             "station_id": "Stazione"
+          },
+          "data_description": {
+            "station_id": "Usa l'indirizzo e l'ID per distinguere le stazioni con nomi simili."
           }
         },
         "zone": {
@@ -779,6 +836,13 @@
             "text_filter": "Nome, marchio, indirizzo o gestore contiene",
             "station_type": "Tipologia impianto contiene",
             "result_limit": "Numero massimo di risultati"
+          },
+          "data_description": {
+            "zone": "Scegli una zona di Home Assistant come centro della ricerca.",
+            "radius_km": "Cerca entro un raggio da 0,1 a 200 km dal centro della zona.",
+            "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+            "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+            "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
           }
         },
         "reconfigure": {
@@ -807,6 +871,8 @@
             "tracked_service_modes": "Modalità di servizio"
           },
           "data_description": {
+            "refresh_schedule": "Scegli quando aggiornare i prezzi di questa stazione o seleziona Personalizzata per usare un’espressione cron.",
+            "price_stale_hours": "Scegli quante ore devono passare dall’ultimo aggiornamento di un prezzo prima che sia considerato obsoleto.",
             "tracked_fuels": "Lascia vuoto per monitorare tutti i carburanti della stazione.",
             "tracked_service_modes": "Lascia vuoto per monitorare sia Self che Servito."
           },
@@ -817,6 +883,9 @@
           "description": "Prossimo aggiornamento previsto con la pianificazione attiva: {next_run}.",
           "data": {
             "cron_expression": "Espressione cron"
+          },
+          "data_description": {
+            "cron_expression": "Usa cinque campi cron. Per esempio, 30 7 * * * aggiorna i prezzi ogni giorno alle 07:30 nell'ora locale di Home Assistant."
           }
         }
       },
@@ -860,9 +929,14 @@
           "market_summary_exclude_stale": "Escludi i prezzi obsoleti dal riepilogo di mercato"
         },
         "data_description": {
+          "refresh_schedule": "Scegli la pianificazione predefinita o seleziona Personalizzata per usare un’espressione cron.",
+          "price_stale_hours": "Scegli quante ore devono passare dall’ultimo aggiornamento di un prezzo prima che sia considerato obsoleto.",
           "tracked_fuels": "Lascia vuoto per monitorare tutti i carburanti.",
           "tracked_service_modes": "Lascia vuoto per monitorare entrambe le modalità di servizio.",
-          "market_summary_fuels": "Lascia vuoto per aggiungere automaticamente i carburanti standard presenti nelle stazioni configurate."
+          "market_summary_enabled": "Mostra il prezzo più basso e il prezzo medio per carburante tra le stazioni configurate.",
+          "market_summary_fuels": "Lascia vuoto per aggiungere automaticamente i carburanti standard presenti nelle stazioni configurate.",
+          "market_summary_service_mode": "Includi i prezzi Self, Servito o di entrambe le modalità.",
+          "market_summary_exclude_stale": "Applica la soglia di ciascuna stazione per escludere i prezzi obsoleti dal riepilogo."
         }
       },
       "custom_cron": {
@@ -870,6 +944,9 @@
         "description": "Prossimo aggiornamento previsto con la pianificazione attiva: {next_run}.",
         "data": {
           "cron_expression": "Espressione cron"
+        },
+        "data_description": {
+          "cron_expression": "Usa cinque campi cron. Per esempio, 30 7 * * * aggiorna i prezzi ogni giorno alle 07:30 nell'ora locale di Home Assistant."
         }
       }
     },

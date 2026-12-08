@@ -308,9 +308,9 @@ def test_api_rate_limit_interval_respected() -> None:
     assert const.API_REQUEST_INTERVAL_SECONDS >= 2
 
 
-def test_unit_test_requirements_exclude_ha_core_deps() -> None:
-    """Keep lightweight unit-test .venv isolated from Home Assistant Core packages."""
-    forbidden = frozenset({"cronsim", "homeassistant", "voluptuous"})
+def test_unit_requirements_exclude_home_assistant_and_voluptuous() -> None:
+    """Keep Home Assistant and its schema library out of the unit-test environment."""
+    forbidden = frozenset({"homeassistant", "voluptuous"})
     lines = (REPO_ROOT / "requirements-test.txt").read_text(encoding="utf-8").splitlines()
     for raw in lines:
         line = raw.split("#", maxsplit=1)[0].strip()
@@ -318,8 +318,8 @@ def test_unit_test_requirements_exclude_ha_core_deps() -> None:
             continue
         package = re.split(r"[<>=!~;\[\s]", line, maxsplit=1)[0].strip().lower()
         assert package not in forbidden, (
-            f"Do not add {package!r} to requirements-test.txt; keep .venv isolated from "
-            "Home Assistant Core packages and test real HA/voluptuous contracts in tests/ha/."
+            f"Do not add {package!r} to requirements-test.txt. "
+            "Test Home Assistant and Voluptuous contracts in tests/ha/."
         )
 
 

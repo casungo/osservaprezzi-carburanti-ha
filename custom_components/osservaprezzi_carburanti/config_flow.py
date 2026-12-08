@@ -111,7 +111,7 @@ def _next_run(cron: str) -> str:
     """Format the active schedule's next refresh in Home Assistant's timezone."""
     try:
         return _format_datetime(get_next_run_time(cron))
-    except ImportError, CronSimError, StopIteration:
+    except CronSimError, StopIteration:
         return "—"
 
 

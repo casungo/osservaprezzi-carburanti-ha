@@ -1442,7 +1442,7 @@ def test_station_settings_reject_invalid_values(monkeypatch, stale):
     flow, _, _ = _make_station_flow(monkeypatch)
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.config_flow.get_next_run_time",
-        MagicMock(side_effect=ImportError),
+        MagicMock(side_effect=config_flow.CronSimError),
     )
     result = asyncio.run(
         flow.async_step_station_settings(

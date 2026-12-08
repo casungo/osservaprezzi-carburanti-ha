@@ -25,6 +25,12 @@
           "text_filter": "Name, brand, address, or operator contains",
           "station_type": "Station type contains",
           "result_limit": "Maximum results"
+        },
+        "data_description": {
+          "radius_km": "Search within 0.1 to 200 km of your Home Assistant home location.",
+          "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
+          "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+          "result_limit": "Show between 1 and 100 matches, starting with the nearest stations."
         }
       },
       "coordinates": {
@@ -35,6 +41,12 @@
           "station_type": "Station type contains",
           "result_limit": "Maximum results",
           "location": "Location"
+        },
+        "data_description": {
+          "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
+          "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+          "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+          "location": "Place the pin at the center of the search and adjust the radius."
         }
       },
       "area": {
@@ -46,6 +58,13 @@
           "text_filter": "Name, brand, address, or operator contains",
           "station_type": "Station type contains",
           "result_limit": "Maximum results"
+        },
+        "data_description": {
+          "municipality": "Enter all or part of the municipality name as listed in the station registry.",
+          "province": "Enter the province code, such as RM for Rome, or leave blank to search all provinces.",
+          "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
+          "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+          "result_limit": "Show between 1 and 100 matches, ordered by station name."
         }
       },
       "station_id": {
@@ -53,6 +72,9 @@
         "description": "Enter the station ID to monitor fuel prices.\n\nHow to find the station ID:\n1. Go to carburanti.mise.gov.it/ospzSearch/zona\n2. Search for and open the station details page\n3. Copy the ID from the URL (for example, 1111 from .../dettaglio/1111)",
         "data": {
           "station_id": "Station ID"
+        },
+        "data_description": {
+          "station_id": "Enter the number shown after /dettaglio/ in the Osservaprezzi station URL."
         }
       },
       "select_station": {
@@ -60,6 +82,9 @@
         "description": "{result_count} matching stations. Already configured: {configured_count}, excluded from selection. Select one or more. Cache updated: {registry_updated}. Up to {result_limit} results are shown; narrow the search to find other stations.",
         "data": {
           "station_id": "Stations"
+        },
+        "data_description": {
+          "station_id": "Use the address and station ID to tell stations with similar names apart."
         }
       },
       "zone": {
@@ -70,6 +95,13 @@
           "text_filter": "Name, brand, address, or operator contains",
           "station_type": "Station type contains",
           "result_limit": "Maximum results"
+        },
+        "data_description": {
+          "zone": "Choose an existing Home Assistant zone as the center of the search.",
+          "radius_km": "Search within 0.1 to 200 km of the zone center.",
+          "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
+          "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+          "result_limit": "Show between 1 and 100 matches, starting with the nearest stations."
         }
       }
     },
@@ -734,6 +766,12 @@
             "text_filter": "Name, brand, address, or operator contains",
             "station_type": "Station type contains",
             "result_limit": "Maximum results"
+          },
+          "data_description": {
+            "radius_km": "Search within 0.1 to 200 km of your Home Assistant home location.",
+            "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
+            "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+            "result_limit": "Show between 1 and 100 matches, starting with the nearest stations."
           }
         },
         "coordinates": {
@@ -744,6 +782,12 @@
             "station_type": "Station type contains",
             "result_limit": "Maximum results",
             "location": "Location"
+          },
+          "data_description": {
+            "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
+            "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+            "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+            "location": "Place the pin at the center of the search and adjust the radius."
           }
         },
         "area": {
@@ -755,6 +799,13 @@
             "text_filter": "Name, brand, address, or operator contains",
             "station_type": "Station type contains",
             "result_limit": "Maximum results"
+          },
+          "data_description": {
+            "municipality": "Enter all or part of the municipality name as listed in the station registry.",
+            "province": "Enter the province code, such as RM for Rome, or leave blank to search all provinces.",
+            "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
+            "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+            "result_limit": "Show between 1 and 100 matches, ordered by station name."
           }
         },
         "station_id": {
@@ -762,6 +813,9 @@
           "description": "Enter the station ID to monitor fuel prices.\n\nHow to find the station ID:\n1. Go to carburanti.mise.gov.it/ospzSearch/zona\n2. Search for and open the station details page\n3. Copy the ID from the URL (for example, 1111 from .../dettaglio/1111)",
           "data": {
             "station_id": "Station ID"
+          },
+          "data_description": {
+            "station_id": "Enter the number shown after /dettaglio/ in the Osservaprezzi station URL."
           }
         },
         "select_station": {
@@ -769,6 +823,9 @@
           "description": "{result_count} matching stations; already configured: {configured_count}. Select one station. Cache updated: {registry_updated}. Maximum results: {result_limit}.",
           "data": {
             "station_id": "Station"
+          },
+          "data_description": {
+            "station_id": "Use the address and station ID to tell stations with similar names apart."
           }
         },
         "zone": {
@@ -779,6 +836,13 @@
             "text_filter": "Name, brand, address, or operator contains",
             "station_type": "Station type contains",
             "result_limit": "Maximum results"
+          },
+          "data_description": {
+            "zone": "Choose an existing Home Assistant zone as the center of the search.",
+            "radius_km": "Search within 0.1 to 200 km of the zone center.",
+            "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
+            "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+            "result_limit": "Show between 1 and 100 matches, starting with the nearest stations."
           }
         },
         "reconfigure": {
@@ -807,6 +871,8 @@
             "tracked_service_modes": "Service modes"
           },
           "data_description": {
+            "refresh_schedule": "Choose when to refresh prices for this station, or select Custom to use a cron expression.",
+            "price_stale_hours": "Choose how long after a price was last updated to mark it stale.",
             "tracked_fuels": "Leave empty to track all fuels reported by the station.",
             "tracked_service_modes": "Leave empty to track both self-service and served prices."
           },
@@ -817,6 +883,9 @@
           "description": "Next refresh with the current schedule: {next_run}.",
           "data": {
             "cron_expression": "Cron expression"
+          },
+          "data_description": {
+            "cron_expression": "Use five cron fields. For example, 30 7 * * * refreshes prices daily at 07:30 in Home Assistant's local time."
           }
         }
       },
@@ -860,9 +929,14 @@
           "market_summary_exclude_stale": "Exclude stale prices from Market Summary"
         },
         "data_description": {
+          "refresh_schedule": "Choose the default refresh schedule, or select Custom to use a cron expression.",
+          "price_stale_hours": "Choose how long after a price was last updated to mark it stale.",
           "tracked_fuels": "Leave empty to track all fuels.",
           "tracked_service_modes": "Leave empty to track both service modes.",
-          "market_summary_fuels": "Leave empty to automatically add standard fuels found at configured stations."
+          "market_summary_enabled": "Show the lowest and average prices per fuel across configured stations.",
+          "market_summary_fuels": "Leave empty to automatically add standard fuels found at configured stations.",
+          "market_summary_service_mode": "Include self-service prices, served prices, or both.",
+          "market_summary_exclude_stale": "Use each station’s threshold to omit stale prices from the summary."
         }
       },
       "custom_cron": {
@@ -870,6 +944,9 @@
         "description": "Next refresh with the current schedule: {next_run}.",
         "data": {
           "cron_expression": "Cron expression"
+        },
+        "data_description": {
+          "cron_expression": "Use five cron fields. For example, 30 7 * * * refreshes prices daily at 07:30 in Home Assistant's local time."
         }
       }
     },

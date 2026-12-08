@@ -26,7 +26,7 @@ class StationCandidate:
     distance_km: float | None = None
 
 
-def _haversine_distance_km(
+def haversine_distance_km(
     latitude: float,
     longitude: float,
     station_latitude: float,
@@ -178,7 +178,7 @@ def find_nearby_stations(
         if longitude_delta > longitude_span:
             continue
 
-        distance_km = _haversine_distance_km(
+        distance_km = haversine_distance_km(
             origin_latitude,
             origin_longitude,
             station_latitude,

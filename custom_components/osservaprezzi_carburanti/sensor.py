@@ -66,7 +66,7 @@ from .entity import (
     hub_device_info,
 )
 from .models import ProcessedFuel
-from .price_metadata import _finite_price, price_history_metadata, price_stale_at
+from .price_metadata import finite_price, price_history_metadata, price_stale_at
 from .price_metadata import price_metadata as _price_metadata
 from .runtime import OsservaprezziConfigEntry
 from .schedule import has_valid_opening_hours
@@ -175,6 +175,74 @@ class MarketSummaryState:
         self._expiry_listener = None
         self.refresh()
 
+    def _market_fuel_and_mode(
+        self, key: object, allowed_fuels: Mapping[str, str]
+    ) -> tuple[str, str] | None:
+        """Resolve a fuel key to a fuel and service mode included in the summary."""
+        if not isinstance(key, str) or "_" not in key:
+            return None
+        name, mode = key.rsplit("_", 1)
+        fuel = market_fuel_slug(name)
+        if fuel not in allowed_fuels:
+            fuel = market_fuel_slug(fuel_display_name(name))
+        if fuel not in allowed_fuels:
+            return None
+        mode = normalize_service_mode(mode)
+        if mode not in (ServiceMode.SELF, ServiceMode.SERVED):
+            return None
+        if self.service_mode != ServiceMode.ANY and mode != self.service_mode:
+            return None
+        return fuel, mode
+
+    def _collect_station_prices(
+        self,
+        coordinator: CarburantiDataUpdateCoordinator,
+        allowed_fuels: Mapping[str, str],
+        discovered: dict[str, str],
+        next_expiry: datetime | None,
+    ) -> tuple[dict[str, MarketPrice], datetime | None]:
+        """Collect the cheapest eligible price per fuel and track the next expiry."""
+        data = coordinator.data or {}
+        fuels = data.get("fuels", {})
+        if not isinstance(fuels, dict):
+            return {}, next_expiry
+        station_info = data.get("station_info")
+        station = station_info if isinstance(station_info, dict) else {}
+        station_options = {
+            **getattr(getattr(coordinator, "config_entry", None), "options", {}),
+            **getattr(getattr(coordinator, "subentry", None), "data", {}),
+        }
+        stale_hours = int(station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
+        station_prices: dict[str, MarketPrice] = {}
+        for key, info in fuels.items():
+            if (
+                not isinstance(info, dict)
+                or (fuel_and_mode := self._market_fuel_and_mode(key, allowed_fuels)) is None
+            ):
+                continue
+            fuel, mode = fuel_and_mode
+            price = finite_price(info.get("price"))
+            if price is None or price <= 0:
+                continue
+            updated = info.get("last_update")
+            discovered.setdefault(fuel, allowed_fuels[fuel])
+            if self.exclude_stale:
+                metadata = _price_metadata(
+                    price=price,
+                    previous_price=None,
+                    last_update=updated,
+                    stale_hours=stale_hours,
+                )
+                if metadata[ATTR_PRICE_IS_STALE]:
+                    continue
+                expiry = price_stale_at(updated, stale_hours)
+                if expiry is not None and (next_expiry is None or expiry < next_expiry):
+                    next_expiry = expiry
+            current = station_prices.get(fuel)
+            if current is None or price < current.price:
+                station_prices[fuel] = MarketPrice(price, station, mode, updated)
+        return station_prices, next_expiry
+
     @callback
     def refresh(self) -> None:
         """Scan the coordinator payloads once and publish the resulting snapshot."""
@@ -184,54 +252,9 @@ class MarketSummaryState:
         discovered = dict(self.selected_fuels)
         prices: dict[str, list[MarketPrice]] = {}
         for coordinator in self.coordinators:
-            data = coordinator.data or {}
-            fuels = data.get("fuels", {})
-            if not isinstance(fuels, dict):
-                continue
-            station_info = data.get("station_info")
-            station = station_info if isinstance(station_info, dict) else {}
-            station_options = {
-                **getattr(getattr(coordinator, "config_entry", None), "options", {}),
-                **getattr(getattr(coordinator, "subentry", None), "data", {}),
-            }
-            stale_hours = int(
-                station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS)
+            station_prices, next_expiry = self._collect_station_prices(
+                coordinator, allowed_fuels, discovered, next_expiry
             )
-            station_prices: dict[str, MarketPrice] = {}
-            for key, info in fuels.items():
-                if not isinstance(key, str) or "_" not in key or not isinstance(info, dict):
-                    continue
-                name, mode = key.rsplit("_", 1)
-                fuel = market_fuel_slug(name)
-                if fuel not in allowed_fuels:
-                    fuel = market_fuel_slug(fuel_display_name(name))
-                if fuel not in allowed_fuels:
-                    continue
-                mode = normalize_service_mode(mode)
-                if mode not in (ServiceMode.SELF, ServiceMode.SERVED):
-                    continue
-                if self.service_mode != ServiceMode.ANY and mode != self.service_mode:
-                    continue
-                price = _finite_price(info.get("price"))
-                if price is None or price <= 0:
-                    continue
-                updated = info.get("last_update")
-                discovered.setdefault(fuel, allowed_fuels[fuel])
-                if self.exclude_stale:
-                    metadata = _price_metadata(
-                        price=price,
-                        previous_price=None,
-                        last_update=updated,
-                        stale_hours=stale_hours,
-                    )
-                    if metadata[ATTR_PRICE_IS_STALE]:
-                        continue
-                    expiry = price_stale_at(updated, stale_hours)
-                    if expiry is not None and (next_expiry is None or expiry < next_expiry):
-                        next_expiry = expiry
-                current = station_prices.get(fuel)
-                if current is None or price < current.price:
-                    station_prices[fuel] = MarketPrice(price, station, mode, updated)
             for fuel, candidate in station_prices.items():
                 prices.setdefault(fuel, []).append(candidate)
 

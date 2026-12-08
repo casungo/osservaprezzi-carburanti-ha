@@ -55,10 +55,6 @@ explicit_package_bases = true
 strict = true
 files = ["custom_components/osservaprezzi_carburanti", "scripts"]
 
-[[tool.mypy.overrides]]
-module = ["cronsim"]
-ignore_missing_imports = true
-
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
 

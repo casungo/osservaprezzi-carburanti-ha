@@ -103,6 +103,7 @@ search_registry:
         location:
           radius: false
     radius_km:
+      required: false
       default: 5.0
       selector:
         number:
@@ -112,6 +113,7 @@ search_registry:
           unit_of_measurement: km
           mode: box
     zone:
+      required: false
       selector:
         entity:
           filter:

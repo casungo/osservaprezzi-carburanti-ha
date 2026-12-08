@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -374,8 +375,11 @@ def _mock_ha_modules():
     sys.modules["homeassistant.util.hass_dict"].HassKey = HassKey
     sys.modules["homeassistant.util.hass_dict"].HassDict = dict
     # Explicit attributes let monkeypatch restore shared mocks between tests.
-    for name in ("now", "as_local", "as_utc", "parse_datetime", "get_default_time_zone"):
+    for name in ("as_local", "as_utc", "parse_datetime", "get_default_time_zone"):
         setattr(sys.modules["homeassistant.util.dt"], name, MagicMock())
+    sys.modules["homeassistant.util.dt"].now = MagicMock(
+        return_value=datetime(2026, 10, 18, 12, tzinfo=UTC)
+    )
     sys.modules["homeassistant.helpers.device_registry"].async_get = MagicMock()
     sys.modules["homeassistant.helpers.device_registry"].async_entries_for_config_entry = MagicMock(
         return_value=[]

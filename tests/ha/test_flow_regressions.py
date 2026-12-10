@@ -108,11 +108,14 @@ async def test_capped_search_selection_uses_real_flow_handler(hass, monkeypatch)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"next_step_id": "area"}
     )
+    limit = 1
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"municipality": "Roma", "result_limit": 1}
+        result["flow_id"], {"municipality": "Roma", "result_limit": limit}
     )
     assert result["step_id"] == "select_station"
-    assert result["description_placeholders"]["result_limit"] == "1"
+    assert result["description_placeholders"]["result_limit"] == str(limit)
+    selector = result["data_schema"].schema[CONF_STATION_ID]
+    assert len(selector.config["options"]) == limit
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_STATION_ID: ["123"]}
     )

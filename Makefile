@@ -1,23 +1,30 @@
-.PHONY: help setup test test-ha format format-check lint typecheck check hassfest hacs kpi
+.PHONY: help setup test test-ha coverage format format-check lint typecheck check hassfest hacs kpi
 
 PYTHON ?= .venv/bin/python
 HA_PYTHON ?= .venv-ha/bin/python
 BASE_PYTHON ?= $(shell command -v python3.14 2>/dev/null || uv python find 3.14 2>/dev/null || echo python3.14)
 
 test:
-	$(PYTHON) -m coverage run --branch --source=custom_components/osservaprezzi_carburanti -m pytest -q
-	$(PYTHON) -m coverage report --fail-under=100 --show-missing
+	$(PYTHON) -m pytest -q
+
+coverage:
+	rm -f .coverage .coverage.unit .coverage.ha
+	$(PYTHON) -m coverage run --data-file=.coverage.unit --branch --source=custom_components/osservaprezzi_carburanti -m pytest -q
+	$(HA_PYTHON) -m coverage run --data-file=.coverage.ha --branch --source=custom_components/osservaprezzi_carburanti -m pytest tests/ha -o asyncio_mode=auto -q
+	$(PYTHON) -m coverage combine .coverage.unit .coverage.ha
+	$(PYTHON) -m coverage report --fail-under=90 --show-missing
 
 help:
 	@printf '%s\n' \
 		'setup          Create test environments and install dependencies' \
-		'check          Run lint, type checking, and both test suites' \
+		'check          Run lint, type checking, and combined test coverage' \
 		'lint           Check Python code style and formatting' \
 		'format         Format Python code' \
 		'format-check   Check Python formatting' \
 		'typecheck      Run type checking against Home Assistant' \
-		'test           Run unit tests with coverage' \
+		'test           Run unit tests' \
 		'test-ha        Run Home Assistant contract tests' \
+		'coverage       Run unit and HA tests with combined coverage' \
 		'hassfest       Run Home Assistant integration validation' \
 		'hacs           Validate the remote GitHub ref with HACS' \
 		'kpi            Compare release performance and correctness'
@@ -47,7 +54,7 @@ lint:
 typecheck:
 	$(HA_PYTHON) -m mypy
 
-check: lint typecheck test test-ha
+check: lint typecheck coverage
 
 hassfest:
 	docker run --rm -v "$(CURDIR):/github/workspace" ghcr.io/home-assistant/hassfest

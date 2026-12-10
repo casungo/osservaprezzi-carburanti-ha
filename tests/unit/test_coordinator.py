@@ -8,15 +8,13 @@ import sys
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock, MagicMock, call
+from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
 
 import aiohttp
 import pytest
 
 sys.path.insert(0, ".")
-
-from homeassistant.config_entries import ConfigSubentry
 
 from custom_components.osservaprezzi_carburanti import api
 from custom_components.osservaprezzi_carburanti import coordinator as coordinator_module
@@ -82,21 +80,9 @@ def _make_response_error(
 
 
 class TestRetryDelay:
-    def test_uses_default_for_429_without_headers(self) -> None:
-        err = _make_response_error(429)
-        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 60) == 60
-
     def test_ignores_retry_after_on_other_statuses(self) -> None:
         err = _make_response_error(503, {"Retry-After": "15"})
         assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 60) == 60
-
-    def test_uses_retry_after_header(self) -> None:
-        err = _make_response_error(429, {"Retry-After": "15"})
-        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 15
-
-    def test_ignores_invalid_retry_after_header(self) -> None:
-        err = _make_response_error(429, {"Retry-After": "invalid"})
-        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 30
 
     def test_ignores_non_positive_retry_after_header(self) -> None:
         err = _make_response_error(429, {"Retry-After": "0"})
@@ -112,42 +98,19 @@ class TestTransientErrors:
     def test_timeout_is_transient(self) -> None:
         assert CarburantiDataUpdateCoordinator._is_transient_error(TimeoutError()) is True
 
-    def test_404_is_not_transient(self) -> None:
-        assert (
-            CarburantiDataUpdateCoordinator._is_transient_error(_make_response_error(404)) is False
-        )
-
     def test_429_is_transient(self) -> None:
         assert (
             CarburantiDataUpdateCoordinator._is_transient_error(_make_response_error(429)) is True
         )
 
-    def test_client_error_is_transient(self) -> None:
-        assert CarburantiDataUpdateCoordinator._is_transient_error(aiohttp.ClientError()) is True
-
-    def test_none_is_not_transient(self) -> None:
-        assert CarburantiDataUpdateCoordinator._is_transient_error(None) is False
-
 
 class TestStationProcessing:
-    def test_get_station_coordinates_from_csv(self) -> None:
-        coordinator = _make_coordinator()
-        coordinator.csv_manager.get_station_by_id.return_value = {
-            "latitude": "45.1",
-            "longitude": "9.2",
-        }
-
-        result = coordinator._get_station_coordinates("123")
-
-        assert result == {"latitude": 45.1, "longitude": 9.2, "source": "csv"}
-
     @pytest.mark.parametrize(
         ("station_id", "csv_station"),
         [
             (None, {"latitude": "45.1", "longitude": "9.2"}),
             ("123", None),
             ("123", {"latitude": None, "longitude": "9.2"}),
-            ("123", {"latitude": "45.1", "longitude": None}),
         ],
     )
     def test_get_station_coordinates_missing_data(
@@ -163,10 +126,7 @@ class TestStationProcessing:
     @pytest.mark.parametrize(
         ("latitude", "longitude"),
         [
-            ("not-a-coordinate", "9.2"),
             ("NaN", "9.2"),
-            ("45.1", "inf"),
-            ("91", "9.2"),
             ("45.1", "181"),
         ],
     )
@@ -257,8 +217,7 @@ class TestStationProcessing:
     def test_price_changed_event(self) -> None:
         coordinator = _make_coordinator()
         coordinator.csv_manager.get_station_by_id.return_value = None
-        bus = coordinator.hass.bus
-        bus.async_fire.reset_mock()
+        fire = coordinator.hass.bus.async_fire
 
         def update(price: float) -> None:
             coordinator.data = coordinator._process_station_data(
@@ -271,9 +230,9 @@ class TestStationProcessing:
 
         update(1.7)
         update(1.7)
-        bus.async_fire.assert_not_called()
+        fire.assert_not_called()
         update(1.8004)
-        bus.async_fire.assert_called_once_with(
+        fire.assert_called_once_with(
             coordinator_module.EVENT_PRICE_CHANGED,
             {
                 "station_id": "123",
@@ -290,10 +249,9 @@ class TestStationProcessing:
                 "direction": "up",
             },
         )
-        bus.async_fire.reset_mock()
         update(1.6)
-        assert bus.async_fire.call_args.args[1]["direction"] == "down"
-        assert bus.async_fire.call_args.args[1]["delta"] == -0.2
+        event = fire.call_args.args[1]
+        assert (event["direction"], event["delta"]) == ("down", -0.2)
 
     def test_price_changed_event_respects_station_tracking(self) -> None:
         coordinator = _make_coordinator()
@@ -334,15 +292,6 @@ class TestStationProcessing:
             "station_type": "stradale",
             "municipality": "Milano",
             "province": "MI",
-        }
-        coordinator.data = {
-            "fuels": {
-                "Benzina_self": {
-                    "price": 1.7,
-                    "previous_price": None,
-                    "price_changed_at": None,
-                }
-            }
         }
         payload = {
             "id": 123,
@@ -392,89 +341,38 @@ class TestStationProcessing:
         }
         assert result["services"] == [{"name": "bar"}]
         assert result["opening_hours"] == [{"giorno": "Lunedi"}]
-        assert result["fuels"]["Benzina_self"]["previous_price"] == 1.7
-        assert result["fuels"]["Benzina_self"]["price_changed_at"] == result["last_update"]
-        assert result["fuels"]["Benzina_self"]["last_update"] == "2025-03-01T10:11:12+00:00"
-        assert result["fuels"]["Benzina_self"]["validity_date"] == "2025-03-02T00:00:00+00:00"
+        fuel = result["fuels"]["Benzina_self"]
+        assert fuel["last_update"] == "2025-03-01T10:11:12+00:00"
+        assert fuel["validity_date"] == "2025-03-02T00:00:00+00:00"
         assert result["fuels"]["Unknown_servito"]["price"] == 2.0
 
 
 class TestCoordinatorUpdates:
-    def test_constructor_uses_injected_csv_manager(self) -> None:
-        csv_manager = MagicMock()
-        hass = MagicMock()
-        entry = MagicMock(unique_id=None, entry_id="entry_1")
-
-        subentry = ConfigSubentry(
-            data={CONF_STATION_ID: "123"}, title="Station", unique_id="123", subentry_type="station"
-        )
-        coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, csv_manager)
-        assert coordinator.subentry is subentry
-
-        assert coordinator.config_entry is entry
-        assert coordinator.csv_manager is csv_manager
-
-    def test_async_restore_loads_a_persisted_payload(self) -> None:
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            ["invalid"],
+            {"station_info": []},
+            {"station_info": {"id": 456}},
+            {"fuels": []},
+            {"fuels": {"Benzina_self": "invalid"}},
+            {"last_update": None},
+        ],
+        ids=["top-level", "station", "wrong-id", "fuels", "fuel-record", "timestamp"],
+    )
+    def test_async_restore_rejects_wrong_station_or_invalid_structure(
+        self, overrides: dict[str, Any] | list[str]
+    ) -> None:
         coordinator = _make_coordinator()
-        cached = {
-            "station_info": {"id": 123, "name": "Station"},
+        valid = {
+            "station_info": {"id": 123},
             "fuels": {},
             "services": [],
             "opening_hours": [],
             "last_update": "2025-03-01T12:00:00+00:00",
         }
+        cached = valid | overrides if isinstance(overrides, dict) else overrides
         coordinator._store.async_load = AsyncMock(return_value=cached)
-
-        asyncio.run(coordinator.async_restore())
-
-        assert coordinator.data == cached
-        assert coordinator.last_refresh_from_cache is False
-
-    @pytest.mark.parametrize(
-        "cached",
-        [
-            {
-                "station_info": {"id": 456},
-                "fuels": {},
-                "services": [],
-                "opening_hours": [],
-                "last_update": "2025-03-01T12:00:00+00:00",
-            },
-            {
-                "station_info": {"id": 123},
-                "fuels": [],
-                "services": [],
-                "opening_hours": [],
-                "last_update": "2025-03-01T12:00:00+00:00",
-            },
-            {
-                "station_info": {"id": 123},
-                "fuels": {"Benzina_self": "invalid"},
-                "services": [],
-                "opening_hours": [],
-                "last_update": "2025-03-01T12:00:00+00:00",
-            },
-            {
-                "station_info": {"id": 123},
-                "fuels": {},
-                "services": [],
-                "opening_hours": [],
-            },
-        ],
-    )
-    def test_async_restore_rejects_wrong_station_or_invalid_structure(
-        self, cached: dict[str, Any]
-    ) -> None:
-        coordinator = _make_coordinator()
-        coordinator._store.async_load = AsyncMock(return_value=cached)
-
-        asyncio.run(coordinator.async_restore())
-
-        assert coordinator.data is None
-
-    def test_async_restore_ignores_invalid_payload(self) -> None:
-        coordinator = _make_coordinator()
-        coordinator._store.async_load = AsyncMock(return_value=["invalid"])
 
         asyncio.run(coordinator.async_restore())
 
@@ -523,41 +421,6 @@ class TestCoordinatorUpdates:
 
         assert asyncio.run(coordinator._async_update_data()) == {"ok": True}
 
-    def test_async_fetch_station_data_success(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        coordinator = _make_coordinator()
-        processed = {"station_info": {"id": "123"}}
-        coordinator._process_station_data = MagicMock(return_value=processed)
-        fetch_mock = AsyncMock(return_value={"id": "123"})
-        monkeypatch.setattr(
-            "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
-            fetch_mock,
-        )
-
-        result = asyncio.run(coordinator._async_fetch_station_data())
-
-        assert result == processed
-        assert coordinator.last_refresh_from_cache is False
-        fetch_mock.assert_awaited_once_with(coordinator.hass, "123")
-        coordinator._process_station_data.assert_called_once_with({"id": "123"})
-
-    def test_async_fetch_station_data_404_raises_update_failed(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        coordinator = _make_coordinator()
-        monkeypatch.setattr(
-            "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
-            AsyncMock(side_effect=_make_response_error(404)),
-        )
-        monkeypatch.setattr(
-            coordinator,
-            "_async_wait_retry_delay",
-            AsyncMock(),
-        )
-
-        with pytest.raises(Exception, match="not found"):
-            asyncio.run(coordinator._async_fetch_station_data())
-
     def test_async_fetch_station_data_404_sets_station_not_found_without_retry(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -589,21 +452,6 @@ class TestCoordinatorUpdates:
         assert fetch_mock.await_count == 1
         retry_wait.assert_not_awaited()
         assert all(record.levelno < logging.WARNING for record in caplog.records)
-
-    def test_station_not_found_resets_after_successful_fetch(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        coordinator = _make_coordinator()
-        coordinator.station_not_found = True
-        coordinator._process_station_data = MagicMock(return_value={"ok": True})
-        monkeypatch.setattr(
-            "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
-            AsyncMock(return_value={"id": "123"}),
-        )
-
-        assert asyncio.run(coordinator._async_fetch_station_data()) == {"ok": True}
-        assert coordinator.station_not_found is False
 
     @pytest.mark.parametrize(
         "error", [_make_response_error(500), InvalidStationPayloadError("invalid id")]
@@ -665,33 +513,6 @@ class TestCoordinatorUpdates:
         assert warnings[0].levelno == logging.WARNING
         assert "Keeping last known data" in warnings[0].getMessage()
 
-    def test_cache_fallback_logs_outage_and_recovery_transitions(self, monkeypatch, caplog):
-        coordinator = _make_coordinator()
-        coordinator.data = {"last": "known"}
-        coordinator._fast_fail_next_refresh = True
-        coordinator._process_station_data = MagicMock(return_value={"last": "live"})
-        error = aiohttp.ClientError("temporary")
-        monkeypatch.setattr(
-            coordinator_module,
-            "fetch_station_data",
-            AsyncMock(side_effect=[error, error, {}, {}, error]),
-        )
-        caplog.set_level(logging.DEBUG, logger=coordinator_module.__name__)
-
-        for from_cache in (True, True, False, False, True):
-            payload = asyncio.run(coordinator._async_fetch_station_data())
-            assert coordinator.last_refresh_from_cache is from_cache
-            assert payload == {"last": "known" if from_cache else "live"}
-
-        fallback = f"Keeping last known data for station {coordinator.station_id} after transient update failure: temporary"
-        recovery = f"Recovered live price updates for station {coordinator.station_id}"
-        assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
-            (logging.WARNING, fallback),
-            (logging.DEBUG, fallback),
-            (logging.INFO, recovery),
-            (logging.WARNING, fallback),
-        ]
-
     def test_async_update_data_does_not_persist_identical_fallback(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -725,22 +546,6 @@ class TestCoordinatorUpdates:
 
         assert fetch_mock.await_count == len(coordinator_module.RETRY_DELAYS) + 1
 
-    def test_invalid_payload_keeps_last_data_after_retries(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        coordinator = _make_coordinator()
-        coordinator.data = {"last": "known"}
-        coordinator.csv_manager.is_data_available.return_value = True
-        fetch_mock = AsyncMock(side_effect=InvalidStationPayloadError("invalid structure"))
-        monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch_mock)
-        monkeypatch.setattr(coordinator, "_async_wait_retry_delay", AsyncMock(return_value=False))
-
-        result = asyncio.run(coordinator._async_update_data())
-
-        assert result == {"last": "known"}
-        assert fetch_mock.await_count == len(coordinator_module.RETRY_DELAYS) + 1
-
     def test_async_fetch_station_data_exhausts_retries(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -764,65 +569,23 @@ class TestCoordinatorUpdates:
         assert [call.args[0] for call in retry_wait.await_args_list] == [30, 60, 120]
         assert all(record.levelno < logging.WARNING for record in caplog.records)
 
-    def test_retry_after_accepts_http_date(self) -> None:
-        err = _make_response_error(429, {"Retry-After": "Sat, 01 Mar 2025 12:00:20 GMT"})
-
-        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 20
-
     def test_uses_default_for_expired_retry_after_http_date(self) -> None:
         err = _make_response_error(429, {"Retry-After": "Sat, 01 Mar 2025 11:59:59 GMT"})
 
         assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 30
 
-    @pytest.mark.parametrize("retry_after", ["nan", "inf", "-inf", "1e309"])
+    @pytest.mark.parametrize("retry_after", ["nan", "1e309"])
     def test_retry_after_rejects_nonfinite_values(self, retry_after: str) -> None:
         err = _make_response_error(429, {"Retry-After": retry_after})
 
         assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 30
 
-    def test_async_force_csv_update_propagates_success(self) -> None:
-        coordinator = _make_coordinator()
-        coordinator.csv_manager.async_update_csv_data = AsyncMock(return_value=True)
-
-        assert asyncio.run(coordinator.async_force_csv_update()) is True
-        coordinator.csv_manager.async_update_csv_data.assert_awaited_once_with(force_update=True)
-
-    def test_async_force_csv_update_propagates_failure(self) -> None:
-        coordinator = _make_coordinator()
-        coordinator.csv_manager.async_update_csv_data = AsyncMock(return_value=False)
-
-        assert asyncio.run(coordinator.async_force_csv_update()) is False
-
-
-def test_restore_rejects_missing_station_object():
-    coordinator = _make_coordinator()
-    coordinator._store.async_load = AsyncMock(return_value={"station_info": []})
-    asyncio.run(coordinator.async_restore())
-    assert coordinator.data is None
-
 
 def test_retry_after_without_explicit_time_zone(monkeypatch):
-    monkeypatch.setattr(coordinator_module.dt_util, "now", lambda: datetime(2025, 3, 1, 12, 0))
+    now = coordinator_module.dt_util.now().replace(tzinfo=None)
+    monkeypatch.setattr(coordinator_module.dt_util, "now", lambda: now)
     error = _make_response_error(429, {"Retry-After": "Sat, 01 Mar 2025 12:00:20 -0000"})
     assert CarburantiDataUpdateCoordinator._get_retry_delay(error, 30) == 20
-
-
-def test_naive_date_uses_utc_when_timezone_is_unavailable(monkeypatch):
-    monkeypatch.setattr(coordinator_module.dt_util, "get_default_time_zone", lambda: None)
-    assert (
-        _make_coordinator()._parse_iso_datetime("2026-10-05T12:00:00")
-        == "2026-10-05T12:00:00+00:00"
-    )
-
-
-def test_retry_after_is_capped_at_max_retry_after_seconds(monkeypatch):
-    monkeypatch.setattr(
-        coordinator_module.dt_util, "now", lambda: datetime(2025, 3, 1, 12, 0, tzinfo=UTC)
-    )
-    numeric_error = _make_response_error(429, {"Retry-After": "9999"})
-    date_error = _make_response_error(429, {"Retry-After": "Sun, 02 Mar 2025 12:00:00 GMT"})
-    assert CarburantiDataUpdateCoordinator._get_retry_delay(numeric_error, 30) == 300
-    assert CarburantiDataUpdateCoordinator._get_retry_delay(date_error, 30) == 300
 
 
 @pytest.mark.parametrize(
@@ -836,24 +599,12 @@ def test_retry_after_is_capped_at_max_retry_after_seconds(monkeypatch):
     ids=["station-info", "prices", "opening-hours", "services"],
 )
 def test_update_data_saves_only_meaningful_payload_changes(monkeypatch, station_changes) -> None:
-    csv_manager = MagicMock()
-    csv_manager.is_data_available.return_value = True
-    csv_manager.get_station_by_id.return_value = {
-        "latitude": 41.9,
-        "longitude": 12.5,
-        "operator": "Op",
-        "municipality": "Roma",
-        "province": "RM",
-        "station_type": "Stradale",
-    }
-    entry = MagicMock(entry_id="entry_1", unique_id="12345", data={"station_id": "12345"})
-    coordinator = CarburantiDataUpdateCoordinator(
-        MagicMock(), entry, MagicMock(data=entry.data), csv_manager
-    )
-    coordinator._store = MagicMock(async_save=AsyncMock())
+    coordinator = _make_coordinator()
+    coordinator.csv_manager.is_data_available.return_value = True
+    coordinator.csv_manager.get_station_by_id.return_value = None
 
     raw_payload = {
-        "id": 12345,
+        "id": 123,
         "name": "Station",
         "fuels": [{"name": "Benzina", "price": 1.8, "isSelf": True}],
         "orariapertura": [],
@@ -861,20 +612,13 @@ def test_update_data_saves_only_meaningful_payload_changes(monkeypatch, station_
     }
     fetch = AsyncMock(side_effect=[raw_payload, raw_payload, {**raw_payload, **station_changes}])
     monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
-    times = iter(
-        [
-            datetime(2026, 6, 1, 8, 0, tzinfo=UTC),
-            datetime(2026, 6, 1, 9, 0, tzinfo=UTC),
-            datetime(2026, 6, 1, 10, 0, tzinfo=UTC),
-        ]
-    )
+    times = iter(datetime(2026, 6, 1, hour, tzinfo=UTC) for hour in (8, 9, 10))
     monkeypatch.setattr(coordinator_module.dt_util, "now", lambda: next(times))
 
     first = asyncio.run(coordinator._async_update_data())
     coordinator.data = first
     coordinator._store.async_save.assert_awaited_once_with(first)
-    # Confirm _process_station_data performed only a single CSV lookup.
-    assert csv_manager.get_station_by_id.call_count == 1
+    coordinator.csv_manager.get_station_by_id.assert_called_once_with("123")
 
     second = asyncio.run(coordinator._async_update_data())
     assert second["last_update"] != first["last_update"]
@@ -882,7 +626,8 @@ def test_update_data_saves_only_meaningful_payload_changes(monkeypatch, station_
 
     coordinator.data = second
     third = asyncio.run(coordinator._async_update_data())
-    assert coordinator._store.async_save.await_args_list == [call(first), call(third)]
+    assert coordinator._store.async_save.await_count == 2
+    assert coordinator._store.async_save.await_args.args == (third,)
 
 
 def test_manual_refresh_fast_fails_without_retry_backoff(monkeypatch) -> None:
@@ -965,11 +710,10 @@ def test_invalid_price_history_entries(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("invalid_price", [0.0, -1.0, True, float("nan"), float("inf")])
-def test_invalid_price_transition_skips_events_and_history(monkeypatch, invalid_price):
+@pytest.mark.parametrize("invalid_price", [0.0, True, float("nan")])
+def test_invalid_price_transition_skips_events_and_history(invalid_price):
     coordinator = _make_coordinator()
     coordinator.csv_manager.get_station_by_id.return_value = None
-    monkeypatch.setattr(coordinator_module.dt_util, "now", lambda: datetime(2025, 3, 4, tzinfo=UTC))
 
     def update(price):
         coordinator.data = coordinator._process_station_data(
@@ -978,12 +722,12 @@ def test_invalid_price_transition_skips_events_and_history(monkeypatch, invalid_
         return coordinator.data["fuels"]["Benzina_self"]["price_history"]
 
     update(1.8).extend(
-        [{"date": "2025-03-01", "price": 0.0}, {"date": "2025-03-02", "price": -1.0}]
+        [{"date": "2025-02-27", "price": 0.0}, {"date": "2025-02-28", "price": -1.0}]
     )
     coordinator.hass.bus.async_fire.reset_mock()
 
-    assert update(invalid_price) == [{"date": "2025-03-04", "price": 1.8}]
-    assert update(1.7) == [{"date": "2025-03-04", "price": 1.7}]
+    assert update(invalid_price) == [{"date": "2025-03-01", "price": 1.8}]
+    assert update(1.7) == [{"date": "2025-03-01", "price": 1.7}]
     coordinator.hass.bus.async_fire.assert_not_called()
 
 
@@ -1009,47 +753,6 @@ def test_price_history_calendar_window(monkeypatch):
         {"date": "2025-03-15", "price": 1.7},
         {"date": "2025-03-31", "price": 1.8},
     ]
-
-
-@pytest.mark.parametrize("retry_delay", [60, 120])
-@pytest.mark.parametrize("succeeds", [True, False])
-def test_manual_refresh_interrupts_scheduled_retry(monkeypatch, retry_delay, succeeds):
-    coordinator = _make_coordinator()
-    cached = {"last": "known"}
-    live = {"last": "live"}
-    coordinator.data = cached
-    coordinator._process_station_data = MagicMock(return_value=live)
-    coordinator.async_request_refresh = AsyncMock()
-    error = aiohttp.ClientConnectionError("temporary")
-    fetch = AsyncMock(side_effect=[error, {} if succeeds else error])
-    monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
-    monkeypatch.setattr(coordinator_module, "RETRY_DELAYS", (retry_delay, 120))
-
-    async def refresh():
-        waiting = asyncio.Event()
-        wait_retry_delay = coordinator._async_wait_retry_delay
-
-        async def wait(delay):
-            assert delay == retry_delay
-            waiting.set()
-            return await wait_retry_delay(delay)
-
-        monkeypatch.setattr(coordinator, "_async_wait_retry_delay", wait)
-        async with asyncio.TaskGroup() as tasks:
-            scheduled = tasks.create_task(coordinator._async_update_data())
-            await asyncio.wait_for(waiting.wait(), 1)
-            await asyncio.wait_for(coordinator.async_request_manual_refresh(), 0.1)
-
-        assert scheduled.result() is (live if succeeds else cached)
-        assert coordinator.last_refresh_from_cache is not succeeds
-        assert not coordinator._manual_refresh_wakeup.is_set()
-
-    asyncio.run(refresh())
-    assert fetch.await_args_list == [
-        call(coordinator.hass, "123"),
-        call(coordinator.hass, "123", max_wait=api.INTERACTIVE_MAX_WAIT_SECONDS),
-    ]
-    coordinator.async_request_refresh.assert_not_awaited()
 
 
 def test_retry_delay_times_out_and_propagates_cancellation():

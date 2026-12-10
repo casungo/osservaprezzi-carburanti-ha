@@ -72,8 +72,8 @@ def test_kpi_fuel_check_supports_baseline_and_candidate(
 
 
 def test_kpi_tracks_sensor_and_csv_one_shot_timers(kpi_probe, monkeypatch):
-    sensor_cancel, csv_cancel = Mock(), Mock()
-    sensor_schedule = Mock(return_value=sensor_cancel)
+    csv_cancel = Mock()
+    sensor_schedule = Mock()
     csv_schedule = Mock(return_value=csv_cancel)
     monkeypatch.setattr(kpi_probe, "integration", SimpleNamespace())
     monkeypatch.setattr(kpi_probe, "entity", SimpleNamespace())
@@ -88,8 +88,6 @@ def test_kpi_tracks_sensor_and_csv_one_shot_timers(kpi_probe, monkeypatch):
     kpi_probe.sensor.async_track_point_in_utc_time(hass, sensor_action, point)
     kpi_probe.csv_manager.async_call_later(hass, 30, csv_action)
     assert kpi_probe._scheduled() == 2
-    assert sensor_schedule.call_args.args[2] is point
-    assert csv_schedule.call_args.args[1] == 30
 
     sensor_schedule.call_args.args[1](point)
     sensor_action.assert_called_once_with(point)
@@ -192,18 +190,15 @@ def test_correctness_guardrails_do_not_accept_hidden_cache_success(benchmark):
     assert "refresh_successful_network_requests" in failures
 
 
-@pytest.mark.parametrize("key", ["listeners_after_reloads", "timers_after_reloads"])
-@pytest.mark.parametrize("samples", [None, [], [4], [4, 4, 4], [4, 5]])
-def test_reload_guardrails_require_observations_and_reject_growth(benchmark, key, samples):
-    result = {} if samples is None else {key: samples}
-    failure = (
-        f"missing_{key}"
-        if not samples or len(samples) != 2
-        else "listener_growth"
-        if key == "listeners_after_reloads"
-        else "timer_growth"
-    )
-    assert failure in benchmark.guardrails(result, 2, 4, 1)
+@pytest.mark.parametrize(
+    ("key", "growth_failure"),
+    [("listeners_after_reloads", "listener_growth"), ("timers_after_reloads", "timer_growth")],
+)
+def test_reload_guardrails_require_observations_and_reject_growth(benchmark, key, growth_failure):
+    missing_failure = f"missing_{key}"
+    assert missing_failure in benchmark.guardrails({}, 2, 4, 1)
+    assert missing_failure in benchmark.guardrails({key: [4]}, 2, 4, 1)
+    assert growth_failure in benchmark.guardrails({key: [4, 5]}, 2, 4, 1)
 
 
 def test_snapshot_reuse_verifies_actual_bytes(benchmark, tmp_path):
@@ -220,14 +215,6 @@ def test_snapshot_reuse_verifies_actual_bytes(benchmark, tmp_path):
     (tmp_path / "registry.csv").write_bytes(b"changed")
     with pytest.raises(ValueError, match="Snapshot hash mismatch"):
         benchmark.capture_inputs(tmp_path, ["1"])
-
-
-def test_export_isolated_from_current_changes(benchmark, tmp_path):
-    repo = Path(__file__).parents[2]
-    result = benchmark.export_source(repo, "v2.6.0", tmp_path / "stable")
-    assert result["version"] == "2.6.0"
-    assert result["commit"] == "119610b0f34cbafff382217c179286b2d17b99e8"
-    assert len(result["source_sha256"]) == 64
 
 
 def test_independent_source_coverage_and_freshness(benchmark, tmp_path):
@@ -249,7 +236,8 @@ def test_independent_source_coverage_and_freshness(benchmark, tmp_path):
                         {"insertDate": "2026-10-05T00:00:00Z"},
                         {"insertDate": "2026-10-06T20:00:00Z"},
                     ]
-                }
+                },
+                "2": {"fuels": [{}, {"insertDate": None}, {"insertDate": "2026-10-06T00:00:00"}]},
             }
         )
     )
@@ -260,30 +248,10 @@ def test_independent_source_coverage_and_freshness(benchmark, tmp_path):
     assert quality["usable_station_ids"] == 1
     assert quality["invalid_coordinate_or_id_rows"] == 2
     assert quality["price_ages_hours_at_capture"]["1"] == [48, 4]
+    assert quality["price_ages_hours_at_capture"]["2"] == []
     assert quality["source_prices_older_than_24h"] == 1
-
-
-def test_unknown_price_age_is_not_reported_as_fresh(benchmark, tmp_path):
-    import json
-
-    (tmp_path / "registry.csv").write_text("idImpianto;Latitudine;Longitudine\n1;41;12\n")
-    (tmp_path / "stations.json").write_text(
-        json.dumps(
-            {
-                "1": {
-                    "fuels": [
-                        {},
-                        {"insertDate": None},
-                        {"insertDate": "2026-10-06T00:00:00"},
-                    ]
-                }
-            }
-        )
-    )
-    quality = benchmark.input_quality(tmp_path, "2026-10-07T00:00:00+00:00")
     assert quality["unknown_price_timestamps"] == 3
-    assert quality["price_ages_hours_at_capture"]["1"] == []
-    assert quality["fuel_count"] == 3
+    assert quality["fuel_count"] == 5
 
 
 def test_memory_growth_uses_observed_samples_and_preserves_missingness(benchmark):

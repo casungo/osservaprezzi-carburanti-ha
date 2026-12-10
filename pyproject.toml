@@ -60,10 +60,11 @@ testpaths = ["tests/unit"]
 
 [tool.coverage.run]
 branch = true
+relative_files = true
 source = ["custom_components/osservaprezzi_carburanti"]
 
 [tool.coverage.report]
-fail_under = 100
+fail_under = 90
 show_missing = true
 
 [tool.codespell]

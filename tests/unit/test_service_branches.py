@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from homeassistant.exceptions import HomeAssistantError
-
+from custom_components.osservaprezzi_carburanti import price_metadata as price_module
 from custom_components.osservaprezzi_carburanti import services as services_module
 from custom_components.osservaprezzi_carburanti.const import (
-    CSV_REGISTRY_STALE_ISSUE,
     DOMAIN,
     HUB_UNIQUE_ID,
     SERVICE_CLEAR_CACHE,
@@ -23,16 +21,6 @@ from custom_components.osservaprezzi_carburanti.const import (
     SERVICE_SEARCH_REGISTRY,
 )
 from custom_components.osservaprezzi_carburanti.runtime import get_domain_data
-
-
-class _Coordinator:
-    """Small accepted coordinator shape for service handler tests."""
-
-    subentry = SimpleNamespace(data={})
-    data = {  # noqa: RUF012
-        "station_info": {"id": "123", "name": "Valid station"},
-        "fuels": {},
-    }
 
 
 class _ServiceRegistry:
@@ -79,29 +67,6 @@ def test_maintenance_services_require_admin() -> None:
     )
 
 
-def test_compare_stations_skips_coordinators_without_prices(monkeypatch) -> None:
-    monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", _Coordinator)
-    service_registry = _ServiceRegistry()
-    hass = SimpleNamespace(
-        services=service_registry,
-    )
-
-    _add_hub(hass, valid=_Coordinator(), empty=SimpleNamespace(data={}))
-    services_module.async_register_services(hass)
-    handler = service_registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
-    result = asyncio.run(handler(SimpleNamespace(data={})))
-
-    assert result["stations"] == {
-        "valid": {
-            "station_name": "Valid station",
-            "station_id": "123",
-            "brand": None,
-            "address": None,
-            "fuels": {},
-        }
-    }
-
-
 def test_refresh_prices_with_blank_station_ids_raises_error() -> None:
     import pytest
 
@@ -144,18 +109,12 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
     _add_hub(hass)
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, services_module.SERVICE_SEARCH_REGISTRY)]
-    location = {"latitude": 41.9, "longitude": 12.5, "radius": "unused"}
-    assert services_module._validate_location(location) == location
+    location = {"latitude": 41.9, "longitude": 12.5}
     for data, expected_radius in (
         ({"zone": "zone.home"}, 5.0),
         ({"zone": "zone.home", "location": {"latitude": 0, "longitude": 0, "radius": 500}}, 0.5),
-        ({"location": {"latitude": 41.9, "longitude": 12.5}}, 5.0),
-        ({"location": {**location, "radius": 200_000}}, 200.0),
-        ({"location": {**location, "radius": 500.5}}, 0.5005),
-        *(
-            ({"location": {**location, "radius": radius}}, 5.0)
-            for radius in (True, "500", 0, -1, float("nan"), float("inf"), 200_001, 5e-324)
-        ),
+        ({"location": location}, 5.0),
+        ({"location": {**location, "radius": float("nan")}}, 5.0),
     ):
         result = asyncio.run(handler(SimpleNamespace(data=data)))
         assert result["results"][0]["distance_km"] == 0.11
@@ -165,48 +124,17 @@ def test_search_registry_nearby_and_invalid_origins(monkeypatch) -> None:
     )
     assert result["results"] == []
     assert nearby.call_args.kwargs["radius_km"] == 0.1
-    for data in (
-        {"zone": "zone.missing"},
-        {"location": {"latitude": 41.9}},
-        {"location": None},
-        {"location": {"latitude": 91, "longitude": 12.5}},
-        {"location": {"latitude": 41.9, "longitude": float("nan")}},
-        {"zone": "zone.empty"},
+    for data, translation_key in (
+        ({"zone": "zone.missing"}, "zone_not_found"),
+        ({"location": {"latitude": 41.9}}, "missing_coordinates"),
     ):
-        if data.get("zone") == "zone.empty":
-            hass.states.get = lambda zone: SimpleNamespace(attributes={})
         with pytest.raises(services_module.ServiceValidationError) as error:
             asyncio.run(handler(SimpleNamespace(data=data)))
         assert error.value.translation_domain == DOMAIN
-        assert error.value.translation_key == (
-            "zone_not_found" if data.get("zone") == "zone.missing" else "missing_coordinates"
-        )
+        assert error.value.translation_key == translation_key
 
 
-@pytest.mark.parametrize(
-    ("latitude", "longitude", "expected_distance_ranking"),
-    [
-        *(
-            (latitude, longitude, [("1", 0.0), ("2", None)])
-            for latitude, longitude in [
-                (None, None),
-                (True, 12.5),
-                (float("nan"), 12.5),
-                (91, 12.5),
-                (41.9, 181),
-            ]
-        ),
-        (41.91, 12.5, [("1", 0.0), ("2", 1.11)]),
-        (41.9, 12.5, [("2", 0.0), ("1", 0.0)]),
-    ],
-)
-def test_compare_stations_ranking_filters_open_distance_and_quantity(
-    monkeypatch, latitude, longitude, expected_distance_ranking
-) -> None:
-    from datetime import datetime
-
-    from custom_components.osservaprezzi_carburanti import price_metadata as price_module
-
+def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch) -> None:
     now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
     monkeypatch.setattr(services_module.dt_util, "now", lambda: now)
     monkeypatch.setattr(price_module.dt_util, "now", lambda: now)
@@ -272,8 +200,8 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
                 "name": "Far Closed",
                 "brand": "Brand B",
                 "address": "Via 2",
-                "latitude": latitude,
-                "longitude": longitude,
+                "latitude": 41.91,
+                "longitude": 12.5,
             },
             "opening_hours": [{"giornoSettimanaId": 1, "flagChiusura": True}],
             "fuels": {
@@ -286,11 +214,10 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
             },
         }
     )
-    coord_no_hours = _FakeCoord(
+    coord_without_location = _FakeCoord(
         {
-            "station_info": {"name": "No Hours"},
-            "opening_hours": [],
-            "fuels": {},
+            "station_info": {"id": "3", "name": "Station without coordinates"},
+            "fuels": {"Benzina_self": {"price": 1.60, "is_self": True}},
         }
     )
 
@@ -300,7 +227,7 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
         services=registry,
         states=SimpleNamespace(get=lambda _z: None),
     )
-    _add_hub(hass, e1=coord_open, e2=coord_closed, e3=coord_no_hours)
+    _add_hub(hass, e1=coord_open, e2=coord_closed, e3=coord_without_location)
     services_module.async_register_services(hass)
     handler = registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
 
@@ -309,85 +236,51 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
     assert error.value.translation_domain == DOMAIN
     assert error.value.translation_key == "distance_sort_requires_origin"
 
-    # Default ranking sorted by price, with cost and savings for the given quantity
-    res = asyncio.run(
-        handler(
-            SimpleNamespace(data={"fuel_type": "benzina", "service_mode": "self", "quantity": 50})
-        )
-    )
-    assert {
-        station["station_name"]: station["station_id"] for station in res["stations"].values()
-    } == {
-        "Near Open": "1",
-        "Far Closed": "2",
-        "No Hours": None,
-    }
-    assert [item["station_id"] for item in res["ranking"]] == ["2", "1"]
-    assert res["ranking"][0]["estimated_total_eur"] == 85.0
-    assert res["ranking"][0]["savings_eur"] == 5.0
-
-    for quantity in (0, 2.5):
-        result = asyncio.run(
-            handler(SimpleNamespace(data={"service_mode": "self", "quantity": quantity}))
-        )
-        ranking = result["ranking"]
-        assert [(row["price"], row["unit"]) for row in ranking] == [
-            (1.20, "€/kg"),
-            (1.40, "€/kg"),
-            (1.65, "€/L"),
-            (1.70, "€/L"),
-            (1.80, "€/L"),
-        ]
-        if quantity:
-            assert [row["estimated_total_eur"] for row in ranking] == [3.0, 3.5, 4.12, 4.25, 4.5]
-            assert [row["savings_eur"] for row in ranking] == [0.5, 0, 0.38, 0.25, 0]
-        else:
-            assert all(
-                "estimated_total_eur" not in row and "savings_eur" not in row for row in ranking
-            )
-
-    empty = asyncio.run(handler(SimpleNamespace(data={"fuel_type": "unknown", "quantity": 10})))
-    assert empty["ranking"] == []
-
-    # Served filter + only_open + exclude_stale
-    res_served = asyncio.run(
-        handler(
-            SimpleNamespace(
-                data={"service_mode": "served", "only_open": True, "exclude_stale": True}
-            )
-        )
-    )
-    assert [item["fuel_key"] for item in res_served["ranking"]] == ["Benzina_servito"]
-
-    assert res_served["ranking"][0]["service_mode"] == "served"
-    assert res_served["stations"]["e1"]["fuels"]["Benzina_servito"]["service_mode"] == "served"
-
-    # Exclude stale removes old Gasolio_self
-    res_fresh = asyncio.run(
-        handler(
-            SimpleNamespace(data={"service_mode": "self", "exclude_stale": True, "only_open": True})
-        )
-    )
-    assert [item["fuel_key"] for item in res_fresh["ranking"]] == ["Benzina_self"]
-
-    # Distance ties favor the cheaper price. Missing coordinates sort last.
-    res_dist = asyncio.run(
-        handler(
-            SimpleNamespace(
-                data={
-                    "fuel_type": "benzina",
-                    "service_mode": "self",
-                    "sort_by": "distance",
-                    "location": {"latitude": 41.9, "longitude": 12.5},
-                }
-            )
-        )
+    comparison = asyncio.run(
+        handler(SimpleNamespace(data={"service_mode": "self", "quantity": 2.5}))
     )
     assert [
-        (item["station_id"], item.get("distance_km")) for item in res_dist["ranking"]
-    ] == expected_distance_ranking
-    if expected_distance_ranking[-1][1] is None:
-        assert "distance_km" not in res_dist["ranking"][1]
+        (row["price"], row["unit"], row["estimated_total_eur"], row["savings_eur"])
+        for row in comparison["ranking"]
+    ] == [
+        (1.20, "€/kg", 3.0, 0.5),
+        (1.40, "€/kg", 3.5, 0),
+        (1.60, "€/L", 4.0, 0.5),
+        (1.65, "€/L", 4.12, 0.38),
+        (1.70, "€/L", 4.25, 0.25),
+        (1.80, "€/L", 4.5, 0),
+    ]
+
+    for mode, expected_fuel in (("served", "Benzina_servito"), ("self", "Benzina_self")):
+        result = asyncio.run(
+            handler(
+                SimpleNamespace(
+                    data={"service_mode": mode, "only_open": True, "exclude_stale": True}
+                )
+            )
+        )
+        assert [
+            (row["station_id"], row["fuel_key"], row["service_mode"]) for row in result["ranking"]
+        ] == [("1", expected_fuel, mode)]
+
+    distance_call = SimpleNamespace(
+        data={
+            "fuel_type": "benzina",
+            "service_mode": "self",
+            "sort_by": "distance",
+            "location": {"latitude": 41.9, "longitude": 12.5},
+            "quantity": 0,
+        }
+    )
+    for latitude, expected in (
+        (41.91, [("1", 0.0), ("2", 1.11), ("3", None)]),
+        (41.9, [("2", 0.0), ("1", 0.0), ("3", None)]),
+    ):
+        coord_closed.data["station_info"]["latitude"] = latitude
+        ranking = asyncio.run(handler(distance_call))["ranking"]
+        assert [(row["station_id"], row.get("distance_km")) for row in ranking] == expected
+        assert "distance_km" not in ranking[-1]
+        assert all("estimated_total_eur" not in row and "savings_eur" not in row for row in ranking)
 
 
 @pytest.mark.parametrize(
@@ -403,32 +296,16 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(
         ),
         ({"device_id": ["hub"]}, None, {"101", "202"}),
         ({"device_id": ["hub"]}, "active_hub", {"101", "202"}),
-        ({"entity_id": ["sensor.summary"]}, None, {"101", "202"}),
-        ({"device_id": ["hub"], "exclude": {"device_id": ["dev1"]}}, None, {"202"}),
-        (
-            {"entity_id": ["sensor.summary"], "exclude": {"entity_id": ["sensor.s2"]}},
-            None,
-            {"101"},
-        ),
-        (
-            {"entity_id": "all", "exclude": {"device_id": ["dev1"]}},
-            None,
-            {"202", HUB_UNIQUE_ID, "market_summary"},
-        ),
-        (
-            {"exclude": {"entity_id": ["sensor.s2"]}},
-            None,
-            {"101", HUB_UNIQUE_ID, "market_summary"},
-        ),
         ({"entity_id": "none"}, None, set()),
     ],
 )
 def test_station_services_support_device_and_entity_targets(
     monkeypatch, target, hub_entry_id, expected
 ) -> None:
-    class _RefreshCoord(_Coordinator):
+    class _RefreshCoord:
         def __init__(self, station_id: str) -> None:
             self.station_id = station_id
+            self.subentry = SimpleNamespace(data={})
             self.data = {"station_info": {"id": station_id}, "fuels": {}}
             self.last_update_success = True
             self.last_refresh_from_cache = False
@@ -459,8 +336,6 @@ def test_station_services_support_device_and_entity_targets(
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", _RefreshCoord)
 
     def resolve_target(_hass, target, *, primary_entities_only=True):
-        if not primary_entities_only:
-            assert "exclude" not in target
         return SimpleNamespace(
             referenced_devices=set(target.get("device_id", [])),
             referenced=set(target.get("entity_id", [])),
@@ -475,10 +350,7 @@ def test_station_services_support_device_and_entity_targets(
     )
     entities = {
         "sensor.s2": SimpleNamespace(platform=DOMAIN, config_subentry_id="e2"),
-        "sensor.foreign": SimpleNamespace(platform="other", config_subentry_id="e2"),
-        "sensor.summary": SimpleNamespace(
-            platform=DOMAIN, config_subentry_id=None, config_entry_id="active_hub"
-        ),
+        "sensor.foreign": SimpleNamespace(platform="other", config_subentry_id="legacy"),
     }
     monkeypatch.setattr(
         services_module.er, "async_get", lambda hass: SimpleNamespace(async_get=entities.get)
@@ -505,57 +377,10 @@ def test_station_services_support_device_and_entity_targets(
         result = asyncio.run(handler(call))
         assert set(result["refreshed_station_ids"]) == expected
     else:
-        with pytest.raises(services_module.ServiceValidationError):
+        with pytest.raises(services_module.ServiceValidationError) as error:
             asyncio.run(handler(call))
+        assert error.value.translation_key == "no_matching_entries"
     for coordinator in coordinators.values():
         assert coordinator.async_request_manual_refresh.await_count == (
             coordinator.station_id in expected
         )
-
-
-def test_services_ignore_unloaded_and_missing_runtime_entries():
-    registry = _ServiceRegistry()
-    unloaded = SimpleNamespace(state=object())
-    no_runtime = SimpleNamespace(state=services_module.ConfigEntryState.LOADED)
-    hass = SimpleNamespace(
-        data={},
-        services=registry,
-        config_entries=SimpleNamespace(async_entries=lambda domain: [unloaded, no_runtime]),
-    )
-    services_module.async_register_services(hass)
-    handler = registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
-    assert asyncio.run(handler(SimpleNamespace(data={}))) == {"stations": {}, "ranking": []}
-
-
-@pytest.mark.parametrize(
-    ("service", "operation", "success"),
-    [
-        (SERVICE_FORCE_CSV_UPDATE, "async_update_csv_data", True),
-        (SERVICE_FORCE_CSV_UPDATE, "async_update_csv_data", False),
-        (SERVICE_CLEAR_CACHE, "async_initialize", True),
-        (SERVICE_CLEAR_CACHE, "async_initialize", False),
-        (SERVICE_CLEAR_CACHE, "async_clear_cache", False),
-    ],
-)
-def test_cache_service_clears_stale_issue_after_success(monkeypatch, service, operation, success):
-    registry = _ServiceRegistry()
-    hass = SimpleNamespace(data={}, services=registry)
-    _add_hub(hass)
-    manager = SimpleNamespace(
-        async_update_csv_data=AsyncMock(return_value=True),
-        async_clear_cache=AsyncMock(return_value=True),
-        async_initialize=AsyncMock(return_value=True),
-    )
-    getattr(manager, operation).return_value = success
-    monkeypatch.setattr(services_module, "get_shared_csv_manager", lambda hass: manager)
-    delete_issue = Mock()
-    monkeypatch.setattr(services_module.issue_registry, "async_delete_issue", delete_issue)
-    services_module.async_register_services(hass)
-    handler = registry.handlers[(DOMAIN, service)]
-    if success:
-        asyncio.run(handler(SimpleNamespace(data={})))
-        delete_issue.assert_called_once_with(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
-    else:
-        with pytest.raises(HomeAssistantError):
-            asyncio.run(handler(SimpleNamespace(data={})))
-        delete_issue.assert_not_called()

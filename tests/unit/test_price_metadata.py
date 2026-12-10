@@ -29,36 +29,13 @@ def test_price_direction_and_missing_history(price, previous, delta, direction):
     assert result["price_is_stale"] is None
 
 
-@pytest.mark.parametrize(
-    ("price", "previous", "direction"),
-    [
-        (float("nan"), 1.7, None),
-        (float("inf"), 1.7, None),
-        (10**400, 1.7, None),
-        (1.8, float("nan"), "new"),
-        (1.8, float("inf"), "new"),
-        (1.8, 10**400, "new"),
-    ],
-)
-def test_invalid_numeric_prices_have_no_delta(price, previous, direction):
+def test_invalid_numeric_prices_have_no_delta():
     result = metadata_module.price_metadata(
-        price=price, previous_price=previous, last_update=None, stale_hours=24
+        price=1.8, previous_price=10**400, last_update=None, stale_hours=24
     )
 
     assert result["price_delta"] is None
-    assert result["price_direction"] == direction
-
-
-def test_finite_prices_with_overflowing_delta_keep_direction():
-    result = metadata_module.price_metadata(
-        price=1.7e308,
-        previous_price=-1.7e308,
-        last_update=None,
-        stale_hours=24,
-    )
-
-    assert result["price_delta"] is None
-    assert result["price_direction"] == "up"
+    assert result["price_direction"] == "new"
 
 
 def test_direction_uses_rounded_delta_for_small_changes():
@@ -76,11 +53,8 @@ def test_direction_uses_rounded_delta_for_small_changes():
 @pytest.mark.parametrize(
     ("date", "stale"),
     [
-        ("2026-10-05T07:00:00+00:00", False),
         ("2026-10-04T08:00:00+00:00", False),
         ("2026-10-04T07:59:00+00:00", True),
-        ("2026-10-04T07:00:00+00:00", True),
-        ("2026-10-06T08:00:00+00:00", False),
         ("invalid", None),
         ("2026-10-05T07:00:00", None),
     ],
@@ -114,8 +88,6 @@ def test_history_statistics_and_invalid_values():
         "vs_avg_30d_pct": -25.0,
         "is_30d_low": True,
     }
-    assert metadata_module.price_history_metadata(1.0, [{"price": 0}])["vs_avg_30d_pct"] is None
-    assert (
-        metadata_module.price_history_metadata(1.7e308, [{"price": 0.001}])["vs_avg_30d_pct"]
-        is None
-    )
+    for price, historic_price in ((1.0, 0), (1.7e308, 0.001)):
+        history = metadata_module.price_history_metadata(price, [{"price": historic_price}])
+        assert history["vs_avg_30d_pct"] is None

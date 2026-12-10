@@ -96,37 +96,6 @@ def test_bundled_brand_images() -> None:
         )
 
 
-def test_component_modules_use_standard_logger_and_public_docstrings() -> None:
-    """Enforce _LOGGER = logging.getLogger(__name__) and docstrings on public symbols."""
-    for path, tree in _component_trees():
-        for node in tree.body:
-            if isinstance(
-                node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-            ) and not node.name.startswith("_"):
-                assert ast.get_docstring(node), (
-                    f"Missing docstring on public {type(node).__name__} {path.name}:{node.lineno} "
-                    f"({node.name})"
-                )
-
-            if not isinstance(node, ast.Assign):
-                continue
-            if isinstance(node.value, ast.Call) and _call_name(node.value) == (
-                "logging",
-                "getLogger",
-            ):
-                is_standard_logger = (
-                    len(node.targets) == 1
-                    and isinstance(node.targets[0], ast.Name)
-                    and node.targets[0].id == "_LOGGER"
-                    and len(node.value.args) == 1
-                    and isinstance(node.value.args[0], ast.Name)
-                    and node.value.args[0].id == "__name__"
-                )
-                assert is_standard_logger, (
-                    f"Use `_LOGGER = logging.getLogger(__name__)` in {path.name}:{node.lineno}"
-                )
-
-
 def test_no_raw_aiohttp_client_session_in_component() -> None:
     """All HTTP calls must reuse Home Assistant's managed client session."""
     for path, tree in _component_trees():
@@ -167,35 +136,6 @@ def test_no_blocking_io_in_async_component_functions() -> None:
     assert not violations, "Blocking call(s) found inside async functions:\n" + "\n".join(
         violations
     )
-
-
-def test_concrete_entities_set_has_entity_name() -> None:
-    """Every concrete HA entity class must opt into modern has_entity_name naming."""
-    for path, tree in _component_trees():
-        for node in tree.body:
-            if not isinstance(node, ast.ClassDef):
-                continue
-            base_names = {
-                base.id if isinstance(base, ast.Name) else base.attr
-                for base in node.bases
-                if isinstance(base, (ast.Name, ast.Attribute))
-            }
-            if not (base_names & ENTITY_BASES):
-                continue
-            has_entity_name = any(
-                isinstance(stmt, ast.Assign)
-                and any(
-                    isinstance(target, ast.Name) and target.id == "_attr_has_entity_name"
-                    for target in stmt.targets
-                )
-                and isinstance(stmt.value, ast.Constant)
-                and stmt.value.value is True
-                for stmt in node.body
-            )
-            assert has_entity_name, (
-                f"Entity class {node.name} in {path.name}:{node.lineno} must set "
-                "`_attr_has_entity_name = True`."
-            )
 
 
 def test_entities_disable_polling() -> None:

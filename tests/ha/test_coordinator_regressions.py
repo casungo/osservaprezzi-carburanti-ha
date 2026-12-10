@@ -93,7 +93,7 @@ async def test_refresh_keeps_last_data_and_logs_recovery(
         status=404,
     )
     fetch = AsyncMock(
-        side_effect=[live, error, not_found if station_disappears else error, live, live]
+        side_effect=[live, error, not_found if station_disappears else error, live, live, error]
     )
     monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
     monkeypatch.setattr(coordinator_module, "RETRY_DELAYS", ())
@@ -120,7 +120,9 @@ async def test_refresh_keeps_last_data_and_logs_recovery(
         assert not coordinator.last_refresh_from_cache
         assert not coordinator.station_not_found
         assert coordinator.data is not original
-    assert fetch.await_count == 5
+
+    await coordinator.async_refresh()
+    assert fetch.await_count == 6
 
     transitions = [
         record.levelno
@@ -129,16 +131,15 @@ async def test_refresh_keeps_last_data_and_logs_recovery(
         or record.getMessage().endswith("data recovered")
     ]
     if station_disappears:
-        assert transitions == [logging.WARNING, logging.INFO]
+        assert transitions == [logging.WARNING, logging.INFO, logging.WARNING]
         assert "data recovered" in caplog.text
         assert "Recovered live price" not in caplog.text
     else:
-        assert transitions == [logging.WARNING, logging.DEBUG, logging.INFO]
+        assert transitions == [logging.WARNING, logging.DEBUG, logging.INFO, logging.WARNING]
 
 
-@pytest.mark.parametrize("retry_delay", [60, 120])
 @pytest.mark.parametrize("succeeds", [True, False])
-async def test_manual_refresh_interrupts_scheduled_retry(hass, monkeypatch, retry_delay, succeeds):
+async def test_manual_refresh_interrupts_scheduled_retry(hass, monkeypatch, succeeds):
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
     subentry = ConfigSubentry(
@@ -158,7 +159,8 @@ async def test_manual_refresh_interrupts_scheduled_retry(hass, monkeypatch, retr
     live = {"id": 123, "name": "Updated station", "fuels": []}
     fetch = AsyncMock(side_effect=[error, live if succeeds else error])
     monkeypatch.setattr(coordinator_module, "fetch_station_data", fetch)
-    monkeypatch.setattr(coordinator_module, "RETRY_DELAYS", (retry_delay, 120))
+    retry_delay = 60
+    monkeypatch.setattr(coordinator_module, "RETRY_DELAYS", (retry_delay,))
 
     waiting = asyncio.Event()
     wait_retry_delay = coordinator._async_wait_retry_delay

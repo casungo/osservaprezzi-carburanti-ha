@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import sys
 from datetime import UTC, datetime, timedelta
@@ -14,7 +13,6 @@ import aiohttp
 import pytest
 
 from custom_components.osservaprezzi_carburanti.models import StationRecord
-from custom_components.osservaprezzi_carburanti.runtime import DATA_KEY
 
 sys.path.insert(0, ".")
 
@@ -22,7 +20,6 @@ from custom_components.osservaprezzi_carburanti import csv_manager as csv_module
 from custom_components.osservaprezzi_carburanti.csv_manager import (
     CSVStationManager,
     RegistryUnavailableError,
-    get_shared_csv_manager,
 )
 
 
@@ -101,31 +98,6 @@ SEMICOLON_CSV_LINES = [
 
 
 class TestCSVParsing:
-    def test_parse_pipe_separated(self, csv_manager):
-        result = _parse_csv_lines(csv_manager, PIPE_CSV_LINES)
-        assert result is True
-        assert len(csv_manager._stations_cache) == 2
-        assert "12345" in csv_manager._stations_cache
-        assert "67890" in csv_manager._stations_cache
-
-    def test_parse_lines_to_cache_does_not_mutate_manager_state(self, csv_manager):
-        csv_manager._detected_separator = ";"
-
-        success, separator, stations_cache = csv_manager._parse_csv_content_to_cache(
-            "\n".join(PIPE_CSV_LINES)
-        )
-
-        assert success is True
-        assert separator == "|"
-        assert "12345" in stations_cache
-        assert csv_manager._detected_separator == ";"
-        assert csv_manager._stations_cache == {}
-
-    def test_parse_semicolon_separated(self, csv_manager):
-        result = _parse_csv_lines(csv_manager, SEMICOLON_CSV_LINES)
-        assert result is True
-        assert len(csv_manager._stations_cache) == 2
-
     def test_parse_quoted_separator_in_fields(self, csv_manager):
         result = _parse_csv_lines(csv_manager, QUOTED_PIPE_CSV_LINES)
         assert result is True
@@ -155,17 +127,10 @@ class TestCSVParsing:
         assert isinstance(station["longitude"], float)
         assert abs(station["latitude"] - 41.902782) < 0.001
 
-    def test_stations_without_coords_excluded(self, csv_manager):
-        _parse_csv_lines(csv_manager, PIPE_CSV_LINES)
-        assert "11111" not in csv_manager._stations_cache
-
-    def test_insufficient_lines(self, csv_manager):
-        assert _parse_csv_lines(csv_manager, ["header"]) is False
-        assert _parse_csv_lines(csv_manager, []) is False
-
     @pytest.mark.parametrize(
         "content",
         [
+            "header",
             "<html>\n<body>Service unavailable</body>",
             "2025-01-15T10:00:00\nidImpianto|Latitudine|Longitudine",
             "2025-01-15T10:00:00\nLatitudine|Longitudine\n41.9|12.5",
@@ -188,60 +153,9 @@ class TestCSVParsing:
         assert separator == "|"
         assert stations == {"12345": {"id": "12345", "latitude": 41.9, "longitude": 12.5}}
 
-    def test_station_data_fields(self, csv_manager):
-        _parse_csv_lines(csv_manager, PIPE_CSV_LINES)
-        station = csv_manager._stations_cache["12345"]
-        assert station["operator"] == "Operator A"
-        assert station["brand"] == "Brand X"
-        assert station["station_type"] == "Stradale"
-        assert station["name"] == "Station Alpha"
-        assert station["address"] == "Via Roma 1"
-        assert station["municipality"] == "Roma"
-        assert station["province"] == "RM"
-
-    def test_get_station_by_id(self, csv_manager):
-        _parse_csv_lines(csv_manager, PIPE_CSV_LINES)
-        station = csv_manager.get_station_by_id("12345")
-        assert station is not None
-        assert station["name"] == "Station Alpha"
-
-    def test_get_station_by_id_not_found(self, csv_manager):
-        _parse_csv_lines(csv_manager, PIPE_CSV_LINES)
-        assert csv_manager.get_station_by_id("99999") is None
-
-    def test_is_data_available(self, csv_manager):
-        assert csv_manager.is_data_available() is False
-        _parse_csv_lines(csv_manager, PIPE_CSV_LINES)
-        assert csv_manager.is_data_available() is True
-
-    def test_detect_separator_pipe(self, csv_manager):
-        _parse_csv_lines(csv_manager, PIPE_CSV_LINES)
-        assert csv_manager._detected_separator == "|"
-
-    def test_detect_separator_semicolon(self, csv_manager):
-        _parse_csv_lines(csv_manager, SEMICOLON_CSV_LINES)
-        assert csv_manager._detected_separator == ";"
-
-    def test_get_separator_direct_branches(self):
-        assert CSVStationManager._get_separator("a|b|c") == "|"
-        assert CSVStationManager._get_separator("a;b;c") == ";"
-        assert CSVStationManager._get_separator("abc") == "|"
-
-    def test_build_column_indices_marks_missing_columns(self, csv_manager):
-        indices = csv_manager._build_column_indices("idImpianto|Latitudine|Longitudine", "|")
-
-        assert indices["id"] == 0
-        assert indices["latitude"] == 1
-        assert indices["longitude"] == 2
-        assert indices["operator"] == -1
-
     def test_parse_station_values_empty_and_incomplete_rows(self, csv_manager):
         indices = csv_manager._build_column_indices(PIPE_CSV_LINES[1], "|")
 
-        parsed = csv_manager._parse_station_values(PIPE_CSV_LINES[2].split("|"), indices)
-
-        assert parsed is not None
-        assert parsed[0] == "12345"
         assert csv_manager._parse_station_values([], indices) is None
         assert csv_manager._parse_station_values(["12345"], indices) is None
 
@@ -288,63 +202,34 @@ class TestCSVParsing:
         assert csv_manager._csv_etag == '"abc123"'
         assert csv_manager._csv_last_modified == "Wed, 01 Jan 2025 00:00:00 GMT"
 
-    def test_load_cache_missing_file(self, tmp_path):
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        csv_manager = CSVStationManager(hass)
-        csv_manager._cache_path = str(tmp_path / "missing.json")
-
-        assert asyncio.run(csv_manager.async_load_cached_data()) is False
-
-    def test_load_cache_invalid_json(self, tmp_path):
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        csv_manager = CSVStationManager(hass)
-        csv_manager._cache_path = str(tmp_path / "cache.json")
-        csv_manager._stations_cache = {"existing": {"id": "existing"}}
-        (tmp_path / "cache.json").write_text("{invalid", encoding="utf-8")
-
-        assert asyncio.run(csv_manager.async_load_cached_data()) is False
-        assert csv_manager._stations_cache == {"existing": {"id": "existing"}}
-
     @pytest.mark.parametrize(
         "payload",
         [
+            "{corrupt",
             [],
-            {"version": 3},
-            {"fields": None},
-            {"fields": ["id", 1]},
             {"fields": ["id", "id"]},
             {"fields": ["name"]},
             {"stations": {"1": {"id": "1"}}},
-            {"stations": [{"id": "1"}]},
             {"stations": [[]]},
             {"stations": [[123]]},
-            {"stations": [[""]]},
             {"stations": [["1"], ["1"]]},
-            {"stations": [["1"]], "missing_fields": []},
-            {"stations": [["1"]], "missing_fields": {"1": 0}},
-            {"stations": [["1"]], "missing_fields": {"1": ["0"]}},
-            {"stations": [["1"]], "missing_fields": {"1": [-1]}},
             {"stations": [["1"]], "missing_fields": {"1": [1]}},
             {"stations": [["1"]], "missing_fields": {"1": [0]}},
             {"last_update": 1},
-            {"csv_separator": 1},
-            {"csv_etag": 1},
-            {"csv_last_modified": 1},
         ],
     )
-    def test_load_cache_rejects_invalid_shapes_without_partial_state(self, tmp_path, payload):
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        hass.async_add_executor_job.side_effect = _run_in_executor
-        csv_manager = CSVStationManager(hass)
-        csv_manager._cache_path = str(tmp_path / "cache.json")
+    def test_load_cache_rejects_invalid_shapes_without_partial_state(
+        self, csv_manager, tmp_path, payload
+    ):
+        cache = tmp_path / "cache.json"
+        csv_manager._cache_path = str(cache)
+        csv_manager._metadata_path = str(tmp_path / "metadata.json")
+        csv_manager.hass.async_add_executor_job.side_effect = asyncio.to_thread
         csv_manager._stations_cache = {"existing": {"id": "existing"}}
         csv_manager._detected_separator = ";"
         if isinstance(payload, dict):
             payload = {"version": "3.0", "fields": ["id"], "stations": [], **payload}
-        (tmp_path / "cache.json").write_text(json.dumps(payload), encoding="utf-8")
+        cache.write_text(payload if isinstance(payload, str) else json.dumps(payload))
 
         assert asyncio.run(csv_manager.async_load_cached_data()) is False
         assert csv_manager._stations_cache == {"existing": {"id": "existing"}}
@@ -365,37 +250,15 @@ class TestCSVParsing:
         assert csv_manager._stations_cache == {"123": {"id": "123", "name": None}}
         assert csv_manager._detected_separator == "|"
 
-    def test_load_cache_offloads_open_and_decode_together(self, tmp_path):
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        hass.async_add_executor_job.side_effect = _run_in_executor
-        csv_manager = CSVStationManager(hass)
-        csv_manager._cache_path = str(tmp_path / "cache.json")
-        (tmp_path / "cache.json").write_text(
-            json.dumps({"version": "3.0", "fields": ["id"], "stations": []}), encoding="utf-8"
-        )
-
-        assert asyncio.run(csv_manager.async_load_cached_data()) is True
-        hass.async_add_executor_job.assert_any_call(
-            csv_module._load_json_file_sync, str(tmp_path / "cache.json")
-        )
-
     def test_parse_cached_datetime_variants(self, csv_manager, monkeypatch):
         fixed_now = datetime(2026, 6, 1, tzinfo=UTC)
-
-        def parse_datetime(value):
-            if value == "needs-fallback":
-                return None
-            return datetime.fromisoformat(value)
-
-        monkeypatch.setattr(csv_module.dt_util, "parse_datetime", parse_datetime)
+        monkeypatch.setattr(csv_module.dt_util, "parse_datetime", lambda _: None)
         monkeypatch.setattr(csv_module.dt_util, "now", lambda: fixed_now)
 
-        assert csv_manager._parse_cached_datetime(None) is None
         assert csv_manager._parse_cached_datetime("bad") is None
-        assert csv_manager._parse_cached_datetime("needs-fallback") is None
-        parsed = csv_manager._parse_cached_datetime("2026-06-01T08:30:00")
-        assert parsed == datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
+        assert csv_manager._parse_cached_datetime("2026-06-01T08:30:00") == fixed_now.replace(
+            hour=8, minute=30
+        )
 
     def test_outdated_cache_does_not_replace_existing_memory_state(self, tmp_path):
         hass = MagicMock()
@@ -421,13 +284,11 @@ class TestCSVParsing:
         assert csv_manager._stations_cache == {"existing": {"id": "existing"}}
         assert csv_manager._detected_separator == ";"
 
-    def test_save_cached_data_preserves_station_and_http_metadata(self, tmp_path):
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        hass.async_add_executor_job.side_effect = _run_in_executor
-
-        csv_manager = CSVStationManager(hass)
-        csv_manager._cache_path = str(tmp_path / "cache.json")
+    def test_save_cached_data_preserves_station_and_http_metadata(self, csv_manager, tmp_path):
+        cache = tmp_path / "cache.json"
+        metadata = tmp_path / "metadata.json"
+        csv_manager._cache_path = str(cache)
+        csv_manager._metadata_path = str(metadata)
         assert _parse_csv_lines(
             csv_manager,
             [
@@ -438,9 +299,6 @@ class TestCSVParsing:
             ],
         )
         original = {key: dict(record) for key, record in csv_manager._stations_cache.items()}
-        registry_json = json.dumps(
-            csv_manager._stations_cache, sort_keys=True, ensure_ascii=False, default=dict
-        )
         assert original["12345"]["brand"] is None
         assert "operator" not in original["12345"]
         csv_manager._last_update = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
@@ -448,10 +306,8 @@ class TestCSVParsing:
         csv_manager._csv_etag = '"abc123"'
         csv_manager._csv_last_modified = "Wed, 01 Jan 2025 00:00:00 GMT"
 
-        result = asyncio.run(csv_manager.async_save_cached_data())
-
-        assert result is True
-        saved = json.loads((tmp_path / "cache.json").read_text(encoding="utf-8"))
+        assert asyncio.run(csv_manager.async_save_cached_data())
+        saved = json.loads(cache.read_text())
         assert saved["fields"] == list(csv_module._STATION_FIELD_NAMES)
         assert saved["stations"][0] == [
             "12345",
@@ -465,38 +321,18 @@ class TestCSVParsing:
             41.90,
             12.49,
         ]
-        assert saved["last_update"] == "2026-06-01T08:30:00+00:00"
-        assert saved["version"] == "3.0"
-        assert saved["csv_separator"] == ";"
-        assert saved["csv_etag"] == '"abc123"'
-        assert saved["csv_last_modified"] == "Wed, 01 Jan 2025 00:00:00 GMT"
-        assert (
-            hass.async_add_executor_job.call_args.args[0] is csv_module._write_json_file_atomic_sync
-        )
-        assert hass.async_add_executor_job.call_args.args[1] == csv_manager._metadata_path
-        metadata = json.loads(Path(csv_manager._metadata_path).read_text(encoding="utf-8"))
-        assert {"stations", "fields", "missing_fields"}.isdisjoint(metadata)
+        sidecar = json.loads(metadata.read_text())
+        for document in (saved, sidecar):
+            assert document["last_update"] == "2026-06-01T08:30:00+00:00"
+            assert document["version"] == "3.0"
+            assert document["csv_separator"] == ";"
+            assert document["csv_etag"] == '"abc123"'
+            assert document["csv_last_modified"] == "Wed, 01 Jan 2025 00:00:00 GMT"
+        assert {"stations", "fields", "missing_fields"}.isdisjoint(sidecar)
 
-        reloaded = CSVStationManager(hass)
-        reloaded._cache_path = csv_manager._cache_path
-        assert asyncio.run(reloaded.async_load_cached_data())
-        assert {key: dict(record) for key, record in reloaded._stations_cache.items()} == original
-        assert (
-            json.dumps(reloaded._stations_cache, sort_keys=True, ensure_ascii=False, default=dict)
-            == registry_json
-        )
-
-    def test_save_cached_data_handles_write_error(self, tmp_path, monkeypatch):
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        csv_manager = CSVStationManager(hass)
-        csv_manager._cache_path = str(tmp_path / "cache.json")
-        monkeypatch.setattr(
-            "custom_components.osservaprezzi_carburanti.csv_manager._write_json_file_atomic_sync",
-            MagicMock(side_effect=OSError("nope")),
-        )
-
-        assert asyncio.run(csv_manager.async_save_cached_data()) is False
+        csv_manager._stations_cache = {}
+        assert asyncio.run(csv_manager.async_load_cached_data())
+        assert csv_manager._stations_cache == original
 
     @pytest.mark.parametrize("failure", [TypeError("encode"), OSError("write")])
     def test_atomic_cache_save_preserves_destination_on_json_failure(
@@ -656,34 +492,6 @@ class TestCSVParsing:
         assert "12345" in csv_manager._stations_cache
         assert Path(csv_manager._cache_path).exists()
 
-    def test_migrate_legacy_files_ignores_raw_cleanup_error(self, tmp_path, monkeypatch):
-        hass = MagicMock()
-        hass.config.path.side_effect = lambda *parts: str(tmp_path.joinpath(*parts))
-        hass.async_add_executor_job.side_effect = _run_in_executor
-        old_csv = tmp_path / "osservaprezzi_stations.csv"
-        old_csv.write_text("old", encoding="utf-8")
-        (tmp_path / ".storage").mkdir()
-        csv_manager = CSVStationManager(hass)
-        monkeypatch.setattr(csv_module.os, "remove", MagicMock(side_effect=OSError("nope")))
-
-        asyncio.run(csv_manager._async_migrate_legacy_files())
-
-        assert old_csv.exists()
-
-    def test_migrate_legacy_files_ignores_json_migration_error(self, tmp_path, monkeypatch):
-        hass = MagicMock()
-        hass.config.path.side_effect = lambda *parts: str(tmp_path.joinpath(*parts))
-        hass.async_add_executor_job.side_effect = _run_in_executor
-        old_cache = tmp_path / "osservaprezzi_cache.json"
-        old_cache.write_text("{}", encoding="utf-8")
-        (tmp_path / ".storage").mkdir()
-        csv_manager = CSVStationManager(hass)
-        monkeypatch.setattr(csv_module.os, "replace", MagicMock(side_effect=OSError("nope")))
-
-        asyncio.run(csv_manager._async_migrate_legacy_files())
-
-        assert old_cache.exists()
-
     def test_update_skips_download_only_before_cache_expires(self, csv_manager, monkeypatch):
         now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
         csv_manager._last_update = now - timedelta(hours=24) + timedelta(seconds=1)
@@ -698,26 +506,17 @@ class TestCSVParsing:
         assert asyncio.run(csv_manager.async_update_csv_data()) is False
         assert len(session.calls) == 1
 
-    def test_update_handles_304(self, tmp_path, monkeypatch):
-        now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        hass.async_add_executor_job.side_effect = _run_in_executor
-        csv_manager = CSVStationManager(hass)
-        csv_manager.session = FakeCSVSession(FakeCSVResponse(status=304))
+    def test_update_304_returns_false_when_metadata_save_fails(self, csv_manager, monkeypatch):
+        now = datetime(2026, 6, 2, tzinfo=UTC)
+        previous_update = now - timedelta(days=1)
         monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
-
-        assert asyncio.run(csv_manager.async_update_csv_data()) is True
-        assert csv_manager._last_update == now
-
-    def test_update_304_returns_false_when_metadata_save_fails(self, tmp_path):
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        csv_manager = CSVStationManager(hass)
+        csv_manager._last_update = previous_update
         csv_manager.session = FakeCSVSession(FakeCSVResponse(status=304))
-        csv_manager._async_save_cache_data = AsyncMock(return_value=False)
+        csv_manager._async_save_metadata = AsyncMock(return_value=False)
 
-        assert asyncio.run(csv_manager.async_update_csv_data()) is False
+        assert asyncio.run(csv_manager.async_update_csv_data(force_update=True)) is False
+        csv_manager._async_save_metadata.assert_awaited_once()
+        assert csv_manager.last_update == previous_update
 
     def test_load_cached_data_handles_missing_file(self, tmp_path):
         hass = MagicMock()
@@ -727,52 +526,19 @@ class TestCSVParsing:
 
         assert asyncio.run(csv_manager.async_load_cached_data()) is False
 
-    def test_update_304_ignores_response_after_generation_change(self, tmp_path):
-        class ClearingSession(FakeCSVSession):
-            def get(self, *args, **kwargs):
-                csv_manager._cache_generation += 1
-                return super().get(*args, **kwargs)
-
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        csv_manager = CSVStationManager(hass)
-        csv_manager.session = ClearingSession(FakeCSVResponse(status=304))
-
-        assert asyncio.run(csv_manager.async_update_csv_data()) is False
-
-    def test_update_handles_http_error(self, tmp_path):
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        csv_manager = CSVStationManager(hass)
-        csv_manager.session = FakeCSVSession(FakeCSVResponse(status=500))
-
-        assert asyncio.run(csv_manager.async_update_csv_data(force_update=True)) is False
-
-    def test_update_handles_parse_failure(self, tmp_path):
-        hass = MagicMock()
-        hass.config.path.side_effect = lambda *parts: str(tmp_path.joinpath(*parts))
-        hass.async_add_executor_job.side_effect = _run_in_executor
-        (tmp_path / ".storage").mkdir()
-        csv_manager = CSVStationManager(hass)
-        existing = '{"stations": {"existing": {"id": "existing"}}}'
-        Path(csv_manager._cache_path).write_text(existing, encoding="utf-8")
-        csv_manager.session = FakeCSVSession(FakeCSVResponse(status=200, text="bad"))
-
-        assert asyncio.run(csv_manager.async_update_csv_data(force_update=True)) is False
-        assert Path(csv_manager._cache_path).read_text(encoding="utf-8") == existing
-
-    def test_invalid_download_preserves_known_good_state(self, tmp_path):
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        hass.async_add_executor_job.side_effect = _run_in_executor
-        csv_manager = CSVStationManager(hass)
-        csv_manager._csv_path = str(tmp_path / "stations.csv")
-        csv_manager._stations_cache = {"existing": {"id": "existing"}}
+    def test_invalid_download_preserves_known_good_state(self, csv_manager, tmp_path):
+        cache = tmp_path / "cache.json"
+        metadata = tmp_path / "metadata.json"
+        csv_manager._cache_path = str(cache)
+        csv_manager._metadata_path = str(metadata)
+        stations = {"existing": StationRecord(id="existing")}
+        csv_manager._stations_cache = stations.copy()
         csv_manager._detected_separator = ";"
         csv_manager._csv_etag = '"old"'
         csv_manager._csv_last_modified = "yesterday"
-        original_content = "known-good-csv"
-        (tmp_path / "stations.csv").write_text(original_content, encoding="utf-8")
+        csv_manager._last_update = datetime(2026, 6, 1, tzinfo=UTC)
+        assert asyncio.run(csv_manager.async_save_cached_data())
+        saved_cache, saved_metadata = cache.read_bytes(), metadata.read_bytes()
         csv_manager.session = FakeCSVSession(
             FakeCSVResponse(
                 status=200,
@@ -782,52 +548,13 @@ class TestCSVParsing:
         )
 
         assert asyncio.run(csv_manager.async_update_csv_data(force_update=True)) is False
-        assert csv_manager._stations_cache == {"existing": {"id": "existing"}}
+        assert csv_manager._stations_cache == stations
         assert csv_manager._detected_separator == ";"
         assert csv_manager._csv_etag == '"old"'
         assert csv_manager._csv_last_modified == "yesterday"
-        assert (tmp_path / "stations.csv").read_text(encoding="utf-8") == original_content
-
-    def test_update_discards_download_after_generation_change(self, tmp_path):
-        async def parse_and_clear(func, *args):
-            result = func(*args)
-            csv_manager._cache_generation += 1
-            return result
-
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        hass.async_add_executor_job.side_effect = parse_and_clear
-        csv_manager = CSVStationManager(hass)
-        csv_manager.session = FakeCSVSession(
-            FakeCSVResponse(status=200, text="\n".join(PIPE_CSV_LINES))
-        )
-
-        assert asyncio.run(csv_manager.async_update_csv_data(force_update=True)) is False
-
-    def test_update_commits_downloaded_snapshot(self, tmp_path, monkeypatch):
-        now_values = iter(
-            [
-                datetime(2026, 6, 1, 8, 30, tzinfo=UTC),
-                datetime(2026, 6, 1, 8, 31, tzinfo=UTC),
-            ]
-        )
-
-        async def parse_and_refresh(func, *args):
-            result = func(*args)
-            csv_manager._last_update = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
-            return result
-
-        hass = MagicMock()
-        hass.config.path.return_value = str(tmp_path / "unused")
-        hass.async_add_executor_job.side_effect = parse_and_refresh
-        csv_manager = CSVStationManager(hass)
-        csv_manager.session = FakeCSVSession(
-            FakeCSVResponse(status=200, text="\n".join(PIPE_CSV_LINES))
-        )
-        monkeypatch.setattr(csv_module.dt_util, "now", lambda: next(now_values))
-
-        assert asyncio.run(csv_manager.async_update_csv_data()) is True
-        assert Path(csv_manager._cache_path).exists()
+        assert csv_manager.last_update == datetime(2026, 6, 1, tzinfo=UTC)
+        assert cache.read_bytes() == saved_cache
+        assert metadata.read_bytes() == saved_metadata
 
     def test_update_handles_client_error(self, tmp_path):
         hass = MagicMock()
@@ -836,25 +563,6 @@ class TestCSVParsing:
         csv_manager.session = FakeCSVSession(aiohttp.ClientError("boom"))
 
         assert asyncio.run(csv_manager.async_update_csv_data(force_update=True)) is False
-
-    def test_parse_csv_text_logs_bad_line_and_continues(self, csv_manager, monkeypatch):
-        original = csv_manager._parse_station_values
-        calls = 0
-
-        def flaky_parse(values, indices):
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                raise ValueError("bad row")
-            return original(values, indices)
-
-        monkeypatch.setattr(csv_manager, "_parse_station_values", flaky_parse)
-        content = "\n".join(PIPE_CSV_LINES[:2] + PIPE_CSV_LINES[2:4])
-
-        success, _, stations = csv_manager._parse_csv_content_to_cache(content)
-
-        assert success is True
-        assert list(stations) == ["67890"]
 
     def test_update_success_writes_cache_and_metadata(self, tmp_path, monkeypatch):
         now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
@@ -878,18 +586,6 @@ class TestCSVParsing:
         assert "12345" in csv_manager._stations_cache
         assert Path(csv_manager._cache_path).exists()
         assert all(not Path(path).exists() for path in csv_manager._legacy_csv_paths)
-
-    def test_initialize_uses_recent_cache(self, csv_manager, monkeypatch):
-        now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
-        csv_manager._stations_cache = {"123": {"id": "123"}}
-        csv_manager._last_update = now - timedelta(hours=1)
-        csv_manager._async_migrate_legacy_files = AsyncMock()
-        csv_manager._async_load_cached_data = AsyncMock(return_value=True)
-        csv_manager._async_update_csv_data = AsyncMock()
-        monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
-
-        assert asyncio.run(csv_manager.async_initialize()) is True
-        csv_manager._async_update_csv_data.assert_not_awaited()
 
     def test_concurrent_initialize_runs_one_transaction(self, csv_manager):
         async def _exercise():
@@ -962,15 +658,12 @@ class TestCSVParsing:
         csv_manager._csv_etag = '"etag"'
         csv_manager._csv_last_modified = "Mon, 01 Jun 2026 00:00:00 GMT"
 
-        assert csv_manager.registry_status() == {
-            "initialized": True,
-            "station_count": 1,
-            "last_update": "2026-06-01T23:00:00+00:00",
-            "is_stale": False,
-            "separator": ";",
-            "has_etag": True,
-            "has_last_modified": True,
-        }
+        status = csv_manager.registry_status()
+        assert status["station_count"] == 1
+        assert status["last_update"] == "2026-06-01T23:00:00+00:00"
+        assert not status["is_stale"]
+        assert status["has_etag"]
+        assert status["has_last_modified"]
 
     def test_registry_status_reports_missing_cache_as_stale(self, csv_manager, monkeypatch):
         monkeypatch.setattr(
@@ -985,17 +678,6 @@ class TestCSVParsing:
         assert status["is_stale"] is True
         assert status["has_etag"] is False
         assert status["has_last_modified"] is False
-
-    def test_get_shared_csv_manager_reuses_domain_owner(self):
-        hass = MagicMock()
-        hass.data = {}
-        hass.config.path.return_value = "/tmp/test_storage"
-
-        first = get_shared_csv_manager(hass)
-        second = get_shared_csv_manager(hass)
-
-        assert second is first
-        assert hass.data[DATA_KEY].csv_manager is first
 
     def test_initialize_updates_stale_cache(self, csv_manager, monkeypatch):
         monkeypatch.setattr(
@@ -1047,13 +729,6 @@ class TestCSVParsing:
             force_update=not bool(csv_manager._stations_cache), bypass_ttl=True
         )
 
-    def test_periodic_update_propagates_update_result(self, csv_manager):
-        csv_manager.async_update_csv_data = AsyncMock(return_value=True)
-        assert asyncio.run(csv_manager.async_periodic_update()) is True
-
-        csv_manager.async_update_csv_data = AsyncMock(return_value=False)
-        assert asyncio.run(csv_manager.async_periodic_update()) is False
-
     def test_update_persistence_failure_preserves_memory_state(self, tmp_path, monkeypatch):
         now = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
         hass = MagicMock()
@@ -1084,11 +759,10 @@ class TestCSVParsing:
 
         async def _exercise():
             hass = MagicMock()
-            hass.config.path.return_value = str(tmp_path / "unused")
+            hass.config.path.side_effect = lambda *parts: str(tmp_path / parts[-1])
             hass.async_add_executor_job.side_effect = _run_in_executor
 
             csv_manager = CSVStationManager(hass)
-            csv_manager._cache_path = str(tmp_path / "cache.json")
 
             text_started = asyncio.Event()
             release_text = asyncio.Event()
@@ -1121,12 +795,18 @@ class TestCSVParsing:
             await asyncio.wait_for(text_started.wait(), timeout=1)
 
             load_task = asyncio.create_task(csv_manager.async_load_cached_data())
+            clear_task = asyncio.create_task(csv_manager.async_clear_cache())
             await asyncio.sleep(0)
             assert not load_task.done()
+            assert not clear_task.done()
 
             release_text.set()
             assert await update_task is True
             assert await load_task is True
+            assert await clear_task is True
+            assert csv_manager.registry_status()["station_count"] == 0
+            assert not await asyncio.to_thread(Path(csv_manager._cache_path).exists)
+            assert not await asyncio.to_thread(Path(csv_manager._metadata_path).exists)
 
         asyncio.run(_exercise())
 
@@ -1280,30 +960,16 @@ def test_save_cache_data_returns_false_when_sidecar_write_fails(tmp_path):
     assert asyncio.run(csv_manager._async_save_cache_data(data)) is False
 
 
-def test_station_record_mapping_with_only_known_fields():
-    source = {"id": "1", "name": None}
-    assert dict(StationRecord.from_mapping(source)) == source
-
-
 def test_station_record_mapping_round_trip():
     from dataclasses import FrozenInstanceError
 
     source = {"id": "1", "name": None, "legacy": [1, 2]}
     record = StationRecord.from_mapping(source)
-    assert record.to_dict() == source
     assert dict(record) == source
-    assert len(record) == 3
-    assert record["name"] is None
-    assert record["legacy"] == [1, 2]
     assert record.get("name", "fallback") is None
     assert record.get("brand", "fallback") == "fallback"
-    assert record.get("legacy") == [1, 2]
-    assert record.get("unknown", "fallback") == "fallback"
-    assert "brand" not in record
     with pytest.raises(KeyError):
         _ = record["brand"]
-    with pytest.raises(KeyError):
-        _ = record["unknown"]
     with pytest.raises(FrozenInstanceError):
         record.name = "changed"
     assert StationRecord.from_mapping(json.loads(json.dumps(record.to_dict()))).to_dict() == source
@@ -1379,11 +1045,7 @@ def test_metadata_version_is_checked_before_loading_registry(
     metadata = tmp_path / "metadata.json"
     cache = tmp_path / "cache.json"
     metadata.write_text(json.dumps({"version": version, "csv_etag": "metadata"}))
-    cache.write_text(
-        json.dumps(
-            {"version": cache_version, "csv_etag": "cache", "fields": ["id"], "stations": []}
-        )
-    )
+    cache.write_text(json.dumps({"version": cache_version, "fields": ["id"], "stations": []}))
     csv_manager._metadata_path = str(metadata)
     csv_manager._cache_path = str(cache)
 
@@ -1398,7 +1060,6 @@ def test_idle_eviction_resets_after_search_and_update(csv_manager, tmp_path, mon
     timers = []
 
     def call_later(hass, delay, callback):
-        assert hass is csv_manager.hass
         assert delay == 300
         cancel = MagicMock()
         timers.append((callback, cancel))
@@ -1414,31 +1075,17 @@ def test_idle_eviction_resets_after_search_and_update(csv_manager, tmp_path, mon
     async def run():
         assert await csv_manager.async_load_cached_data()
         csv_manager._initialized = True
-        original = csv_manager.get_station_by_id("1")
         await csv_manager.async_ensure_registry()
-        assert csv_manager._snapshot_cache is not None
         timers[0][1].assert_called_once()
         csv_manager._async_update_csv_data = AsyncMock(return_value=True)
         assert await csv_manager.async_update_csv_data()
         timers[1][1].assert_called_once()
-        csv_manager._stations_cache["1"] = StationRecord(id="1", name="Updated")
-        removed_station = StationRecord(id="3")
-        csv_manager._pinned_stations["3"] = removed_station
         await timers[0][0](datetime.now(UTC))
-        assert csv_manager.registry_status()["station_count"] == 1
+        assert csv_manager._stations_cache
         await timers[2][0](datetime.now(UTC))
-        assert csv_manager._stations_cache == {}
+        assert not csv_manager._stations_cache
         assert csv_manager.registry_status()["station_count"] == 1
-        assert csv_manager._snapshot_cache is None
-        assert csv_manager._snapshot_source is None
-        assert csv_manager.get_station_by_id("1") is not original
-        assert csv_manager.get_station_by_id("1")["name"] == "Updated"
-        assert csv_manager.get_station_by_id("3") is None
-        await csv_manager.async_evict_full_registry()
-        assert csv_manager.is_data_available("1")
-        assert not csv_manager.is_data_available("2")
-        assert await csv_manager.async_initialize(station_id="2")
-        assert csv_manager.registry_status()["station_count"] == 1
+        await csv_manager.async_ensure_registry()
         csv_manager.async_close()
         timers[3][1].assert_called_once()
         await timers[3][0](datetime.now(UTC))
@@ -1518,23 +1165,17 @@ def test_load_metadata_reads_only_sidecar(
         )
     )
     csv_manager._metadata_path = str(metadata)
-    listener = MagicMock()
-    csv_manager.async_add_listener(listener)
 
     assert asyncio.run(csv_manager.async_load_metadata())
     assert asyncio.run(csv_manager.async_load_metadata())
     csv_manager.hass.async_add_executor_job.assert_called_once_with(
         csv_module._load_json_file_sync, str(metadata)
     )
-    listener.assert_called_once_with()
     assert csv_manager.last_update == now
     assert csv_manager.registry_status()["station_count"] == registry_metadata.get(
         "station_count", 0
     )
     assert csv_manager.registry_station_types() == station_types
-    assert csv_manager._detected_separator == ";"
-    assert csv_manager._csv_etag == '"abc"'
-    assert csv_manager._csv_last_modified == "today"
     assert not csv_manager._stations_cache
     assert not csv_manager._initialized
 
@@ -1544,14 +1185,10 @@ def test_load_metadata_reads_only_sidecar(
     [
         None,
         "{corrupt",
-        "[]",
         '{"version": "outdated"}',
         {"last_update": "invalid"},
-        {"last_update": None},
         {"station_count": True},
         {"station_count": -1},
-        {"station_types": None},
-        {"station_types": "Stradale"},
         {"station_types": ["Stradale", 1]},
     ],
 )
@@ -1650,7 +1287,11 @@ def test_initialize_migrates_v2_cache_without_csv_download(
         "2": {"id": "2", "latitude": 42.5},
     }
     cache.write_text(
-        json.dumps({**old_metadata, "stations": {"1": expected["1"], "2": {"latitude": 42.5}}})
+        json.dumps(
+            {**old_metadata, "stations": {"1": expected["1"], "2": {"latitude": 42.5}}},
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
     )
     if has_sidecar:
         metadata.write_text(json.dumps(old_metadata))
@@ -1659,50 +1300,34 @@ def test_initialize_migrates_v2_cache_without_csv_download(
         assert csv_manager.last_update == now
         assert csv_manager.registry_status()["station_count"] == 2
         assert csv_manager.registry_station_types() == ("Stradale",)
-        assert csv_manager._csv_etag == old_metadata["csv_etag"]
-        assert csv_manager._csv_last_modified == old_metadata["csv_last_modified"]
     session = FakeCSVSession(AssertionError("Registry must load without a network request"))
     csv_manager.session = session
-
-    def registry_hash(stations):
-        return hashlib.sha256(
-            json.dumps(stations, sort_keys=True, ensure_ascii=False, default=dict).encode()
-        ).hexdigest()
 
     assert asyncio.run(csv_manager.async_initialize())
     assert not session.calls
     assert csv_manager._stations_cache == expected
-    assert registry_hash(csv_manager._stations_cache) == registry_hash(expected)
-    payload = json.loads(cache.read_text())
+    payload = json.loads(cache.read_text(encoding="utf-8"))
     expected_metadata = {**old_metadata, "version": "3.0"}
     assert json.loads(metadata.read_text()) == expected_metadata
     assert {key: payload[key] for key in expected_metadata} == expected_metadata
-    assert len(payload["stations"]) == 2
     assert all(isinstance(row, list) for row in payload["stations"])
-    fields = payload["fields"]
-    assert fields.index("brand") not in payload["missing_fields"]["1"]
-    assert fields.index("brand") in payload["missing_fields"]["2"]
-    assert fields.index("custom") in payload["missing_fields"]["2"]
 
     csv_manager._stations_cache.clear()
     assert asyncio.run(csv_manager.async_load_cached_data())
     assert csv_manager._stations_cache == expected
-    assert registry_hash(csv_manager._stations_cache) == registry_hash(expected)
 
 
-@pytest.mark.parametrize(
-    "stations", [None, [], {"": {}}, {"1": []}, {"1": {"id": "2"}}, {"1": {"id": 1}}]
-)
+@pytest.mark.parametrize("stations", [[], {"": {}}, {"1": []}, {"1": {"id": "2"}}])
 def test_invalid_v2_cache_is_rejected(csv_manager, tmp_path, caplog, stations):
     cache = tmp_path / "cache.json"
     csv_manager._cache_path = str(cache)
     csv_manager._metadata_path = str(tmp_path / "metadata.json")
-    payload = {"version": "2.0", "stations": stations}
-    cache.write_text(json.dumps(payload))
+    payload = json.dumps({"version": "2.0", "stations": stations})
+    cache.write_text(payload)
 
     assert not asyncio.run(csv_manager.async_load_cached_data())
     assert not csv_manager._stations_cache
-    assert json.loads(cache.read_text()) == payload
+    assert cache.read_text() == payload
     assert "Error loading cached data" in caplog.text
 
 

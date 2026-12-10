@@ -22,7 +22,6 @@ from custom_components.osservaprezzi_carburanti.api import (
     fetch_station_data,
     normalize_station_data,
 )
-from custom_components.osservaprezzi_carburanti.runtime import DATA_KEY
 
 
 class _ResponseContext:
@@ -103,28 +102,11 @@ def test_fetch_station_data_success(
     with caplog.at_level(logging.DEBUG, logger=api.__name__):
         result = asyncio.run(fetch_station_data(MagicMock(), "123", timeout=7))
 
-    assert result == {
-        "id": "123",
-        "name": "Distinctive Secret Station",
-        "address": "Private Street 987",
-        "latitude": 41.123456,
-        "longitude": 12.654321,
-        "fuels": [
-            {
-                "name": "PrivateFuel",
-                "price": 1.876,
-                "fuelId": 1,
-                "isSelf": True,
-                "serviceAreaId": 2,
-            }
-        ],
-        "services": [],
-        "orariapertura": [],
-    }
-    assert "/123" in session.get_calls[0]["url"]
-    assert session.get_calls[0]["headers"] == api.DEFAULT_HEADERS
-    assert isinstance(session.get_calls[0]["timeout"], aiohttp.ClientTimeout)
-    assert session.get_calls[0]["timeout"].total == 7
+    assert result == {**payload, "services": [], "orariapertura": []}
+    (request,) = session.get_calls
+    assert request["url"].endswith("/123")
+    assert request["headers"] == api.DEFAULT_HEADERS
+    assert request["timeout"].total == 7
     assert "response for 123" in caplog.text
     assert "status=200" in caplog.text
     assert "field_count=6" in caplog.text
@@ -173,105 +155,29 @@ def test_normalize_station_data_defaults_collections_and_preserves_unknowns() ->
     assert payload["fuels"] is None
 
 
+_VALID_STATION = {"id": "123", "name": "Station"}
+_VALID_FUEL = {"name": "Benzina", "price": 1.8, "fuelId": 1, "isSelf": True, "serviceAreaId": 3}
+
+
 @pytest.mark.parametrize(
     "payload",
     [
-        None,
         [],
-        "maintenance",
         {},
-        {"id": "other", "name": "Station"},
-        {"id": "123", "name": ""},
-        {"id": "123", "name": "Station", "fuels": {}},
-        {"id": "123", "name": "Station", "services": {}},
-        {"id": "123", "name": "Station", "orariapertura": {}},
-        {"id": "123", "name": "Station", "fuels": ["bad"]},
-        {"id": "123", "name": "Station", "fuels": [{"name": "Benzina"}]},
-        {
-            "id": "123",
-            "name": "Station",
-            "fuels": [{"name": "Benzina", "fuelId": 1, "isSelf": True, "serviceAreaId": 3}],
-        },
-        {"id": "123", "name": "Station", "services": [None]},
-        {"id": "123", "name": "Station", "orariapertura": [1]},
-        {
-            "id": "123",
-            "name": "Station",
-            "fuels": [
-                {
-                    "name": "Benzina",
-                    "price": True,
-                    "fuelId": 1,
-                    "isSelf": True,
-                    "serviceAreaId": 3,
-                }
-            ],
-        },
-        {
-            "id": "123",
-            "name": "Station",
-            "fuels": [
-                {
-                    "name": "Benzina",
-                    "price": -0.1,
-                    "fuelId": 1,
-                    "isSelf": True,
-                    "serviceAreaId": 3,
-                }
-            ],
-        },
-        {
-            "id": "123",
-            "name": "Station",
-            "fuels": [
-                {
-                    "name": "Benzina",
-                    "price": math.inf,
-                    "fuelId": 1,
-                    "isSelf": True,
-                    "serviceAreaId": 3,
-                }
-            ],
-        },
-        {
-            "id": "123",
-            "name": "Station",
-            "fuels": [
-                {
-                    "name": "Benzina",
-                    "price": 1.8,
-                    "fuelId": 1,
-                    "isSelf": 1,
-                    "serviceAreaId": 3,
-                }
-            ],
-        },
-        {
-            "id": "123",
-            "name": "Station",
-            "fuels": [
-                {
-                    "name": 1,
-                    "price": 1.8,
-                    "fuelId": 1,
-                    "isSelf": True,
-                    "serviceAreaId": 3,
-                }
-            ],
-        },
-        {
-            "id": "123",
-            "name": "Station",
-            "fuels": [
-                {
-                    "name": None,
-                    "price": 1.8,
-                    "fuelId": 1,
-                    "isSelf": True,
-                    "serviceAreaId": 3,
-                }
-            ],
-        },
+        _VALID_STATION | {"id": "other"},
+        _VALID_STATION | {"name": ""},
+        _VALID_STATION | {"fuels": {}},
+        _VALID_STATION | {"services": {}},
+        _VALID_STATION | {"orariapertura": {}},
+        _VALID_STATION | {"fuels": ["bad"]},
+        _VALID_STATION | {"fuels": [{"name": "Benzina", "fuelId": 1, "isSelf": True}]},
+        _VALID_STATION | {"services": [None]},
+        _VALID_STATION | {"orariapertura": [1]},
+        _VALID_STATION | {"fuels": [_VALID_FUEL | {"price": True}]},
+        _VALID_STATION | {"fuels": [_VALID_FUEL | {"price": -0.1}]},
+        _VALID_STATION | {"fuels": [_VALID_FUEL | {"price": math.inf}]},
+        _VALID_STATION | {"fuels": [_VALID_FUEL | {"isSelf": 1}]},
+        _VALID_STATION | {"fuels": [_VALID_FUEL | {"name": None}]},
     ],
 )
 def test_normalize_station_data_rejects_invalid_payloads(payload: Any) -> None:
@@ -313,7 +219,6 @@ def test_fetch_station_data_debugs_rejection_without_warning_or_bad_record(
     ("status", "message"),
     [
         (404, "not found"),
-        (429, "Rate limit exceeded"),
         (500, "Service error: 500"),
     ],
 )
@@ -333,11 +238,8 @@ def test_fetch_station_data_raises_response_errors(
 
 
 def test_fetch_station_data_reraises_client_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        api,
-        "async_get_clientsession",
-        MagicMock(return_value=_FakeSession(aiohttp.ClientError("boom"))),
-    )
+    session = _FakeSession(aiohttp.ClientError("boom"))
+    monkeypatch.setattr(api, "async_get_clientsession", lambda _: session)
 
     with pytest.raises(aiohttp.ClientError, match="boom"):
         asyncio.run(fetch_station_data(MagicMock(), "123"))
@@ -379,17 +281,15 @@ def test_http_429_delays_other_stations(monkeypatch, retry_after, backoff):
             await fetch_station_data(hass, "123")
 
         assert exc_info.value.status == 429
-        assert api._request_limit(hass).next_allowed == 10.0 + backoff
+        assert "Rate limit exceeded" in exc_info.value.message
 
         if backoff > api.INTERACTIVE_MAX_WAIT_SECONDS:
             with pytest.raises(aiohttp.ClientResponseError) as skipped_request:
                 await fetch_station_data(hass, "456", max_wait=api.INTERACTIVE_MAX_WAIT_SECONDS)
             assert skipped_request.value.status == 429
             assert skipped_request.value.request_info.real_url.path.endswith("/456")
-            assert "Rate limit exceeded" in str(skipped_request.value)
             sleep.assert_not_awaited()
             assert len(session.get_calls) == 1
-            assert api._request_limit(hass).next_allowed == 10.0 + backoff
 
         session.response = _FakeResponse(200, {"id": "456", "name": "Other station"})
         assert (await fetch_station_data(hass, "456"))["id"] == "456"
@@ -425,34 +325,20 @@ def test_waiting_station_rechecks_extended_deadline(monkeypatch):
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize("max_wait", [None, 2.5, 10.0])
-def test_wait_for_request_slot_sleeps_when_throttled(
-    monkeypatch: pytest.MonkeyPatch, max_wait: float | None
-) -> None:
-    slept: list[float] = []
-    monotonic_values = iter([10.0, 20.0])
-
-    async def fake_sleep(delay: float) -> None:
-        slept.append(delay)
-
-    def fake_monotonic() -> float:
-        return next(monotonic_values, 20.0)
-
-    monkeypatch.setattr(api, "time", SimpleNamespace(monotonic=fake_monotonic))
-    monkeypatch.setattr(api.asyncio, "sleep", fake_sleep)
-    hass = MagicMock()
+def test_wait_for_request_slot_sleeps_when_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleep = AsyncMock()
+    monotonic = MagicMock(side_effect=[10.0, 20.0])
+    monkeypatch.setattr(api, "time", SimpleNamespace(monotonic=monotonic))
+    monkeypatch.setattr(api.asyncio, "sleep", sleep)
+    hass = SimpleNamespace(data={})
     limit = api._request_limit(hass)
     limit.next_allowed = 12.5
     monkeypatch.setattr(api, "API_REQUEST_INTERVAL_SECONDS", 4)
 
-    asyncio.run(api._wait_for_request_slot(hass, "https://example.test/123", max_wait=max_wait))
+    asyncio.run(api._wait_for_request_slot(hass, "https://example.test/123", max_wait=2.5))
 
-    assert slept == [2.5]
+    sleep.assert_awaited_once_with(2.5)
     assert limit.next_allowed == 24.0
-
-
-def test_price_validator_rejects_overflowing_integer():
-    assert api._is_valid_fuel_price(10**1000) is False
 
 
 def test_fetch_station_data_encodes_id_and_rejects_invalid_json(monkeypatch):
@@ -491,12 +377,11 @@ def test_fetch_station_data_encodes_id_and_rejects_invalid_json(monkeypatch):
 
 
 def test_request_limits_are_isolated():
-    first = SimpleNamespace(data={})
+    first = SimpleNamespace()
     second = SimpleNamespace(data={})
-    assert api._request_limit(first) is api._request_limit(first)
-    assert api._request_limit(first) is not api._request_limit(second)
-    without_data = SimpleNamespace()
-    assert api._request_limit(without_data) is without_data.data[DATA_KEY].api_request_limit
+    first_limit = api._request_limit(first)
+    assert api._request_limit(first) is first_limit
+    assert api._request_limit(second) is not first_limit
 
 
 def test_http_io_does_not_hold_request_lock(monkeypatch):

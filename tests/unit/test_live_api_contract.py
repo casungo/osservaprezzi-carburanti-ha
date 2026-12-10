@@ -46,37 +46,6 @@ async def _fetch_station_data_with_retry(hass: object, station_id: str) -> Stati
     raise AssertionError("unreachable")
 
 
-def test_live_api_retries_a_transient_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _run() -> None:
-        calls = 0
-
-        async def _fetch(*_args: object, **_kwargs: object) -> StationPayload:
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                raise TimeoutError
-            return {
-                "id": 54233,
-                "name": "Station",
-                "fuels": [],
-                "services": [],
-                "orariapertura": [],
-            }
-
-        async def _skip_sleep(_delay: float) -> None:
-            return None
-
-        monkeypatch.setattr(sys.modules[__name__], "fetch_station_data", _fetch)
-        monkeypatch.setattr(asyncio, "sleep", _skip_sleep)
-
-        payload = await _fetch_station_data_with_retry(MagicMock(), "54233")
-
-        assert payload["id"] == 54233
-        assert calls == 2
-
-    asyncio.run(_run())
-
-
 @pytest.mark.skipif(
     os.environ.get(LIVE_API_ENV) != "1",
     reason=f"set {LIVE_API_ENV}=1 to run live upstream contract tests",

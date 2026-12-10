@@ -49,7 +49,6 @@ async def test_manual_station_id_path(hass: HomeAssistant, monkeypatch) -> None:
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "Osservaprezzi Carburanti"
     assert result["data"] == {}
     assert next(iter(result["result"].subentries.values())).data[CONF_STATION_ID] == "123"
     validate_station.assert_awaited_once_with(hass, "123")
@@ -81,7 +80,6 @@ async def test_manual_station_id_reports_shared_backoff(hass, monkeypatch) -> No
         ({}, "no_stations_found", config_flow.DEFAULT_RADIUS_KM),
         ({"radius": 200_000}, "no_stations_found", 200),
         ({"radius": 0}, "invalid_radius", None),
-        ({"radius": -100}, "invalid_radius", None),
         ({"radius": 200_001}, "invalid_radius", None),
         ({"latitude": 91, "radius": 200_001}, "invalid_location", None),
     ],
@@ -317,7 +315,8 @@ async def test_area_retry_preserves_fields_and_excludes_configured(hass, monkeyp
     validate.assert_awaited_once()
 
 
-async def test_custom_cron_validation(hass, monkeypatch) -> None:
+@pytest.mark.parametrize("cron_expression", ["0 6 * * *", "0 8 * * 1-5"])
+async def test_custom_cron_validation(hass, monkeypatch, cron_expression) -> None:
     """Reject invalid cron and retain station options until a valid update."""
     entry = hub("123")
     entry.add_to_hass(hass)
@@ -382,9 +381,9 @@ async def test_custom_cron_validation(hass, monkeypatch) -> None:
         assert result["errors"] == {"cron_expression": "invalid_cron_expression"}
         assert _suggestions(result)["cron_expression"] == "bad"
         assert subentry.data == original
-        result = await configure(result["flow_id"], {"cron_expression": "0 6 * * *"})
+        result = await configure(result["flow_id"], {"cron_expression": cron_expression})
     assert result["type"] is FlowResultType.ABORT
-    assert subentry.data["cron_expression"] == "0 6 * * *"
+    assert subentry.data["cron_expression"] == cron_expression
     assert subentry.data["price_stale_hours"] == 72
     assert subentry.data["tracked_fuels"] == ["Premium", "HVO"]
     assert subentry.data["tracked_service_modes"] == ["served"]

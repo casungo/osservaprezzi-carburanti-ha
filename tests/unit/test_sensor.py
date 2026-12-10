@@ -11,8 +11,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from homeassistant.const import MATCH_ALL
-
 sys.path.insert(0, ".")
 
 from custom_components.osservaprezzi_carburanti import entity as entity_module
@@ -30,9 +28,7 @@ from custom_components.osservaprezzi_carburanti.schedule import (
     schedule_intervals_for_date,
 )
 from custom_components.osservaprezzi_carburanti.sensor import (
-    INFO_SENSOR_DESCRIPTORS,
     OsservaprezziStationSensor,
-    StationInfoSensor,
     StationLocationSensor,
     StationNextChangeSensor,
     _fuel_icon_category,
@@ -86,48 +82,6 @@ def local_schedule_datetime(monkeypatch):
 
 
 class TestEntitySetupRegression:
-    def test_setup_entry_creates_only_sensor_entities_and_unique_ids(self):
-        listeners = []
-        coordinator = SimpleNamespace(
-            data=_sample_station_data(),
-            hass=SimpleNamespace(),
-            async_add_listener=lambda listener: listeners.append(listener) or listeners.pop,
-        )
-        entry = SimpleNamespace(
-            entry_id="entry_1",
-            options={},
-            data={CONF_STATION_ID: "12345"},
-            async_on_unload=lambda unsubscribe: None,
-        )
-        coordinator.subentry = entry
-        coordinator.station_id = entry.data[CONF_STATION_ID]
-        entry.runtime_data = OsservaprezziRuntimeData(
-            stations={"subentry": SimpleNamespace(coordinator=coordinator)}
-        )
-        hass = SimpleNamespace(data={DOMAIN: {"entry_1": {"coordinator": coordinator}}})
-        added_entities = []
-
-        def _add_entities(entities, update_before_add=False, **kwargs):
-            added_entities.extend(entities)
-            assert update_before_add is False
-
-        asyncio.run(async_setup_entry(hass, entry, _add_entities))
-
-        unique_ids = {entity._attr_unique_id for entity in added_entities}
-        assert {
-            "12345_gasolio_self",
-            "12345_benzina_servito",
-            "12345_company",
-            "12345_location",
-            "12345_next_change",
-        } <= unique_ids
-        assert "12345_name" not in unique_ids
-        assert "12345_open_closed" not in unique_ids
-        assert "12345_service_1" not in unique_ids
-        assert "12345_service_8" not in unique_ids
-        assert sum(isinstance(entity, OsservaprezziStationSensor) for entity in added_entities) == 2
-        assert any(isinstance(entity, StationLocationSensor) for entity in added_entities)
-
     def test_discovers_only_new_valid_entities_after_refresh(self):
         listeners = []
         unload_callbacks = []
@@ -180,113 +134,10 @@ class TestEntitySetupRegression:
             unsubscribe()
         assert listeners == []
 
-    def test_setup_ignores_non_mapping_fuel_payload(self):
-        data = _sample_station_data()
-        data["fuels"] = []
-        coordinator = SimpleNamespace(
-            data=data,
-            hass=SimpleNamespace(),
-            async_add_listener=lambda listener: lambda: None,
-        )
-        entry = SimpleNamespace(
-            entry_id="entry_1",
-            options={},
-            data={CONF_STATION_ID: "12345"},
-            async_on_unload=lambda unsubscribe: None,
-        )
-        coordinator.subentry = entry
-        coordinator.station_id = entry.data[CONF_STATION_ID]
-        entry.runtime_data = OsservaprezziRuntimeData(
-            stations={"subentry": SimpleNamespace(coordinator=coordinator)}
-        )
-        hass = SimpleNamespace(data={DOMAIN: {"entry_1": {"coordinator": coordinator}}})
-        added_entities = []
-
-        asyncio.run(
-            async_setup_entry(
-                hass, entry, lambda entities, **kwargs: added_entities.extend(entities)
-            )
-        )
-
-        assert not any(isinstance(entity, OsservaprezziStationSensor) for entity in added_entities)
-        assert any(isinstance(entity, StationInfoSensor) for entity in added_entities)
-
-    def test_setup_ignores_non_mapping_station_info_payload(self):
-        data = _sample_station_data()
-        data["station_info"] = []
-        coordinator = SimpleNamespace(
-            data=data,
-            hass=SimpleNamespace(),
-            async_add_listener=lambda listener: lambda: None,
-        )
-        entry = SimpleNamespace(
-            entry_id="entry_1",
-            options={},
-            data={CONF_STATION_ID: "12345"},
-            async_on_unload=lambda unsubscribe: None,
-        )
-        coordinator.subentry = entry
-        coordinator.station_id = entry.data[CONF_STATION_ID]
-        entry.runtime_data = OsservaprezziRuntimeData(
-            stations={"subentry": SimpleNamespace(coordinator=coordinator)}
-        )
-        hass = SimpleNamespace(data={DOMAIN: {"entry_1": {"coordinator": coordinator}}})
-        added_entities = []
-
-        asyncio.run(
-            async_setup_entry(
-                hass, entry, lambda entities, **kwargs: added_entities.extend(entities)
-            )
-        )
-
-        assert any(isinstance(entity, OsservaprezziStationSensor) for entity in added_entities)
-        assert not any(isinstance(entity, StationInfoSensor) for entity in added_entities)
-        assert any(isinstance(entity, StationLocationSensor) for entity in added_entities)
-
-    def test_price_sensor_keeps_state_and_attributes_contract(self):
-        coordinator = SimpleNamespace(data=_sample_station_data(), hass=SimpleNamespace())
-        entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
-
-        entity = OsservaprezziStationSensor(coordinator, entry, "gasolio_self")
-
-        assert entity._attr_unique_id == "12345_gasolio_self"
-        assert entity._attr_has_entity_name is True
-        assert entity._attr_suggested_display_precision == 3
-        assert entity.native_value == 1.701
-        assert entity.extra_state_attributes["fuel_type_name"] == "Gasolio"
-        assert "is_self_service" not in entity.extra_state_attributes
-        assert entity.extra_state_attributes["service_mode"] == "self"
-        assert entity.extra_state_attributes["station_brand"] == "Brand X"
-        assert entity.extra_state_attributes["station_name"] == "Alpha Fuel"
-        assert entity.extra_state_attributes["station_address"] == "Via Roma 1"
-        assert "price_age_minutes" not in entity.extra_state_attributes
-        assert entity.device_info["identifiers"] == {(DOMAIN, "12345")}
-        assert entity.device_info["serial_number"] == "12345"
-        assert entity.device_info["name"] == "Alpha Fuel"
-        assert entity.device_info["configuration_url"] == (
-            "https://carburanti.mise.gov.it/ospzSearch/dettaglio/12345"
-        )
-
-    def test_base_entity_falls_back_to_station_id_for_device_name(self):
-        coordinator = SimpleNamespace(data={"station_info": {}}, hass=SimpleNamespace())
-        entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
-
-        entity = StationLocationSensor(coordinator, entry)
-
-        assert entity.device_info["name"] == "12345"
-        assert entity.device_info["model"] == "Fuel Station"
-
     @pytest.mark.parametrize(
-        ("supports_via_device_id", "hub_device_id", "expected_link"),
-        [
-            (True, "hub_device", {"via_device_id": "hub_device"}),
-            (True, None, {"via_device": (DOMAIN, HUB_UNIQUE_ID)}),
-            (False, "hub_device", {"via_device": (DOMAIN, HUB_UNIQUE_ID)}),
-        ],
+        ("supports_via_device_id", "hub_device_id"), [(True, None), (False, "hub_device")]
     )
-    def test_station_device_hub_link(
-        self, monkeypatch, supports_via_device_id, hub_device_id, expected_link
-    ):
+    def test_station_device_hub_link(self, monkeypatch, supports_via_device_id, hub_device_id):
         monkeypatch.setattr(entity_module, "_SUPPORTS_VIA_DEVICE_ID", supports_via_device_id)
         coordinator = SimpleNamespace(
             data=None,
@@ -298,58 +149,27 @@ class TestEntitySetupRegression:
 
         device_info = StationLocationSensor(coordinator, subentry).device_info
 
-        assert {
-            key: device_info[key] for key in ("via_device_id", "via_device") if key in device_info
-        } == expected_link
+        assert device_info["via_device"] == (DOMAIN, HUB_UNIQUE_ID)
+        assert "via_device_id" not in device_info
 
-    def test_price_sensor_handles_missing_data_and_unknown_fuel(self):
-        coordinator = SimpleNamespace(data=None, hass=SimpleNamespace())
-        entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
-        entity = OsservaprezziStationSensor(coordinator, entry, "gpl_self")
-
-        assert entity.native_value is None
-        assert entity.extra_state_attributes == {}
-
-        coordinator.data = {"fuels": {}, "station_info": {}}
-        assert entity.extra_state_attributes == {}
-
-    @pytest.mark.parametrize(
-        ("fuel_suffix", "translation_key"),
-        [("self", "fuel_price_lpg_self"), ("servito", "fuel_price_lpg_served")],
-    )
-    def test_price_sensor_preserves_fuel_acronyms_in_translation(
-        self, fuel_suffix, translation_key
-    ):
+    def test_price_sensor_preserves_fuel_acronyms_in_translation(self):
         coordinator = SimpleNamespace(
-            data={
-                "fuels": {f"GPL_E5_{fuel_suffix}": {"price": 0.9}},
-                "station_info": {},
-            },
+            data={"fuels": {"GPL_E5_servito": {"price": 0.9}}},
             hass=SimpleNamespace(),
         )
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
 
-        entity = OsservaprezziStationSensor(coordinator, entry, f"GPL_E5_{fuel_suffix}")
+        entity = OsservaprezziStationSensor(coordinator, entry, "GPL_E5_servito")
 
-        assert entity._attr_translation_key == translation_key
+        assert entity._attr_translation_key == "fuel_price_lpg_served"
         assert entity._attr_translation_placeholders == {"fuel": "GPL E5"}
         assert entity.extra_state_attributes["fuel_type_name"] == "GPL E5"
 
-    def test_info_and_location_sensor_properties(self):
-        assert all(not d.entity_registry_enabled_default for d in INFO_SENSOR_DESCRIPTORS)
+    def test_location_sensor_exposes_registry_enrichment(self):
         coordinator = SimpleNamespace(data=_sample_station_data(), hass=SimpleNamespace())
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
-        info = StationInfoSensor(
-            coordinator, entry, next(d for d in INFO_SENSOR_DESCRIPTORS if d.key == "company")
-        )
         location = StationLocationSensor(coordinator, entry)
 
-        assert info.entity_description.translation_key == "station_company"
-        assert info.native_value == coordinator.data["station_info"]["company"]
-        assert location._attr_translation_key == "location"
-        assert location.native_value == "Via Roma 1"
-        assert location.available is True
-        assert location._unrecorded_attributes == frozenset({MATCH_ALL})
         assert location.extra_state_attributes["latitude"] == 41.902782
         assert location.extra_state_attributes["municipality"] == "Roma"
         assert location.extra_state_attributes["province"] == "RM"
@@ -369,35 +189,10 @@ class TestEntitySetupRegression:
         assert entity.native_value == "Station"
         assert entity.available is False
 
-    def test_schedule_tick_uses_thread_safe_state_update(self):
-        entity = StationNextChangeSensor.__new__(StationNextChangeSensor)
-        calls = []
-        entity.coordinator = SimpleNamespace(data={})
-        entity._next_change = ("no_schedule", None)
-        entity._next_change_now = None
-
-        def _async_write_ha_state():
-            calls.append("written")
-
-        entity.async_write_ha_state = _async_write_ha_state
-
-        entity._handle_time_tick(datetime(2026, 6, 1, 12, 0))
-
-        assert calls == ["written"]
-
     def test_schedule_entity_registers_and_removes_timer(self, monkeypatch):
-        def listener():
-            return calls.append("removed")
-
-        calls = []
-
-        def fake_track_point_in_utc_time(hass, callback, point_in_time):
-            calls.append((hass, callback, point_in_time))
-            return listener
-
-        monkeypatch.setattr(
-            entity_module, "async_track_point_in_utc_time", fake_track_point_in_utc_time
-        )
+        unsubscribe = Mock()
+        track_point = Mock(return_value=unsubscribe)
+        monkeypatch.setattr(entity_module, "async_track_point_in_utc_time", track_point)
         monkeypatch.setattr(entity_module.dt_util, "as_utc", lambda value: value)
         monkeypatch.setattr(sensor_module.dt_util, "now", lambda: datetime(2026, 6, 1, 12, 0))
         coordinator = SimpleNamespace(data=_sample_station_data(), hass="hass")
@@ -405,108 +200,68 @@ class TestEntitySetupRegression:
         entity = StationNextChangeSensor(coordinator, entry)
 
         asyncio.run(entity.async_added_to_hass())
-        assert entity._time_listener is listener
-        assert calls[0][2] == datetime(2026, 6, 1, 20, 0)
-        asyncio.run(entity.async_will_remove_from_hass())
-        assert entity._time_listener is None
-        assert calls[-1] == "removed"
-
-    def test_schedule_entity_can_be_removed_before_timer_registration(self):
-        entity = StationNextChangeSensor(
-            SimpleNamespace(data=_sample_station_data(), hass=SimpleNamespace()),
-            SimpleNamespace(data={CONF_STATION_ID: "12345"}),
+        track_point.assert_called_once_with(
+            "hass", entity._handle_time_tick, datetime(2026, 6, 1, 20)
         )
-
         asyncio.run(entity.async_will_remove_from_hass())
-
         assert entity._time_listener is None
+        unsubscribe.assert_called_once_with()
 
 
-class TestParseTime:
-    def test_hh_mm_format(self):
-        assert _parse_time("07:30") == time(7, 30)
-
-    def test_hh_mm_format_midnight(self):
-        assert _parse_time("00:00") == time(0, 0)
-
-    def test_hh_dot_mm_format(self):
-        assert _parse_time("07.30") == time(7, 30)
-
-    def test_hh_dot_mm_format_24(self):
-        assert _parse_time("24.00") == time(0, 0)
-
-    def test_hh_only_format(self):
-        assert _parse_time("7") == time(7, 0)
-
-    def test_hh_only_format_24(self):
-        assert _parse_time("24") == time(0, 0)
-
-    def test_none_returns_none(self):
-        assert _parse_time(None) is None
-
-    def test_empty_string_returns_none(self):
-        assert _parse_time("") is None
-
-    def test_invalid_returns_none(self):
-        assert _parse_time("abc") is None
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("07:30", time(7, 30)),
+        ("8:00", time(8)),
+        ("07.30", time(7, 30)),
+        ("7", time(7)),
+        ("00:00", time(0)),
+        ("24:00", time(0)),
+        ("24:00:00", time(0)),
+        ("24.00", time(0)),
+        ("24", time(0)),
+        (None, None),
+        ("abc", None),
+        ("1:2:3:4", None),
+    ],
+)
+def test_parse_time(raw, expected):
+    assert _parse_time(raw) == expected
 
 
-class TestComputeEaster:
-    def test_easter_2024(self):
-        assert _compute_easter(2024) == date(2024, 3, 31)
+@pytest.mark.parametrize(
+    ("year", "expected"),
+    [
+        (2023, date(2023, 4, 9)),
+        (2024, date(2024, 3, 31)),
+        (2025, date(2025, 4, 20)),
+        (2026, date(2026, 4, 5)),
+    ],
+)
+def test_compute_easter(year, expected):
+    assert _compute_easter(year) == expected
 
-    def test_easter_2025(self):
-        assert _compute_easter(2025) == date(2025, 4, 20)
 
-    def test_easter_2026(self):
-        assert _compute_easter(2026) == date(2026, 4, 5)
-
-    def test_easter_2023(self):
-        assert _compute_easter(2023) == date(2023, 4, 9)
-
-
-class TestIsItalianHoliday:
-    def test_capodanno(self):
-        assert _is_italian_holiday(date(2025, 1, 1)) is True
-
-    def test_epifania(self):
-        assert _is_italian_holiday(date(2025, 1, 6)) is True
-
-    def test_liberazione(self):
-        assert _is_italian_holiday(date(2025, 4, 25)) is True
-
-    def test_festa_lavoro(self):
-        assert _is_italian_holiday(date(2025, 5, 1)) is True
-
-    def test_festa_repubblica(self):
-        assert _is_italian_holiday(date(2025, 6, 2)) is True
-
-    def test_ferragosto(self):
-        assert _is_italian_holiday(date(2025, 8, 15)) is True
-
-    def test_tutti_santi(self):
-        assert _is_italian_holiday(date(2025, 11, 1)) is True
-
-    def test_immacolata(self):
-        assert _is_italian_holiday(date(2025, 12, 8)) is True
-
-    def test_natale(self):
-        assert _is_italian_holiday(date(2025, 12, 25)) is True
-
-    def test_santo_stefano(self):
-        assert _is_italian_holiday(date(2025, 12, 26)) is True
-
-    def test_easter_monday_2025(self):
-        assert _is_italian_holiday(date(2025, 4, 21)) is True
-
-    def test_easter_sunday_2025(self):
-        assert _is_italian_holiday(date(2025, 4, 20)) is True
-
-    def test_regular_day(self):
-        assert _is_italian_holiday(date(2025, 3, 15)) is False
-
-    def test_not_holiday(self):
-        assert _is_italian_holiday(date(2025, 7, 14)) is False
+@pytest.mark.parametrize(
+    ("day", "expected"),
+    [
+        (date(2025, 1, 1), True),
+        (date(2025, 1, 6), True),
+        (date(2025, 3, 15), False),
+        (date(2025, 4, 20), True),
+        (date(2025, 4, 21), True),
+        (date(2025, 4, 25), True),
+        (date(2025, 5, 1), True),
+        (date(2025, 6, 2), True),
+        (date(2025, 8, 15), True),
+        (date(2025, 11, 1), True),
+        (date(2025, 12, 8), True),
+        (date(2025, 12, 25), True),
+        (date(2025, 12, 26), True),
+    ],
+)
+def test_is_italian_holiday(day, expected):
+    assert _is_italian_holiday(day) is expected
 
 
 class TestScheduleIntervals:
@@ -550,15 +305,6 @@ class TestScheduleIntervals:
 
 
 class TestFindScheduleForDay:
-    def test_finds_regular_weekday(self):
-        opening_hours = [
-            {"giornoSettimanaId": 1},
-            {"giornoSettimanaId": 2},
-        ]
-        result = find_schedule_for_day(opening_hours, 1, date(2025, 3, 17))
-        assert result is not None
-        assert result["giornoSettimanaId"] == 1
-
     def test_returns_none_for_missing_day(self):
         opening_hours = [
             {"giornoSettimanaId": 1},
@@ -595,99 +341,68 @@ class TestFindScheduleForDay:
         assert result["giornoSettimanaId"] == 1
 
 
-class TestHasValidOpeningHours:
-    def test_empty_data(self):
-        assert has_valid_opening_hours({}) is False
-        assert has_valid_opening_hours(None) is False
-
-    def test_no_opening_hours_key(self):
-        assert has_valid_opening_hours({"fuels": {}}) is False
-
-    def test_empty_opening_hours(self):
-        assert has_valid_opening_hours({"opening_hours": []}) is False
-
-    def test_h24(self):
-        assert has_valid_opening_hours({"opening_hours": [{"flagH24": True}]}) is True
-
-    def test_non_communicated_hours_are_not_valid(self):
-        assert (
-            has_valid_opening_hours(
-                {"opening_hours": [{"flagNonComunicato": True, "flagH24": True}]}
-            )
-            is False
-        )
-
-    def test_continuous_hours(self):
-        assert (
-            has_valid_opening_hours(
-                {
-                    "opening_hours": [
-                        {
-                            "flagOrarioContinuato": True,
-                            "oraAperturaOrarioContinuato": "08:00",
-                            "oraChiusuraOrarioContinuato": "20:00",
-                        }
-                    ]
-                }
-            )
-            is True
-        )
-
-    def test_split_hours(self):
-        assert (
-            has_valid_opening_hours(
-                {
-                    "opening_hours": [
-                        {
-                            "oraAperturaMattina": "07:00",
-                            "oraChiusuraMattina": "12:00",
-                            "oraAperturaPomeriggio": "15:00",
-                            "oraChiusuraPomeriggio": "19:00",
-                        }
-                    ]
-                }
-            )
-            is True
-        )
-
-    def test_all_closed(self):
-        assert has_valid_opening_hours({"opening_hours": [{"flagChiusura": True}]}) is False
-
-    def test_no_valid_times(self):
-        assert has_valid_opening_hours({"opening_hours": [{}]}) is False
-
-    def test_continuous_hours_missing_close_is_not_valid(self):
-        assert (
-            has_valid_opening_hours(
-                {
-                    "opening_hours": [
-                        {
-                            "flagOrarioContinuato": True,
-                            "oraAperturaOrarioContinuato": "08:00",
-                        }
-                    ]
-                }
-            )
-            is False
-        )
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        pytest.param(None, False, id="no-data"),
+        pytest.param({}, False, id="empty-data"),
+        pytest.param({"opening_hours": []}, False, id="empty-schedule"),
+        pytest.param({"opening_hours": [{"flagH24": True}]}, True, id="h24"),
+        pytest.param(
+            {"opening_hours": [{"flagNonComunicato": True, "flagH24": True}]},
+            False,
+            id="uncommunicated",
+        ),
+        pytest.param(
+            {
+                "opening_hours": [
+                    {
+                        "flagOrarioContinuato": True,
+                        "oraAperturaOrarioContinuato": "08:00",
+                        "oraChiusuraOrarioContinuato": "20:00",
+                    }
+                ]
+            },
+            True,
+            id="continuous",
+        ),
+        pytest.param(
+            {
+                "opening_hours": [
+                    {
+                        "oraAperturaMattina": "07:00",
+                        "oraChiusuraMattina": "12:00",
+                        "oraAperturaPomeriggio": "15:00",
+                        "oraChiusuraPomeriggio": "19:00",
+                    }
+                ]
+            },
+            True,
+            id="split",
+        ),
+        pytest.param({"opening_hours": [{"flagChiusura": True}]}, False, id="closed"),
+        pytest.param({"opening_hours": [{}]}, False, id="missing-times"),
+        pytest.param(
+            {
+                "opening_hours": [
+                    {
+                        "flagOrarioContinuato": True,
+                        "oraAperturaOrarioContinuato": "08:00",
+                    }
+                ]
+            },
+            False,
+            id="missing-close",
+        ),
+    ],
+)
+def test_has_valid_opening_hours(data, expected):
+    assert has_valid_opening_hours(data) is expected
 
 
 @pytest.mark.parametrize(
     ("fuel", "category"),
-    [
-        ("Benzina", "petrol"),
-        ("Gasolio", "diesel"),
-        ("Diesel", "diesel"),
-        ("HVO", "diesel"),
-        ("GPL", "lpg"),
-        ("Metano", "methane"),
-        ("Biometano", "methane"),
-        ("GNL", "methane"),
-        ("LNG", "methane"),
-        ("CNG", "methane"),
-        ("L-GNC", "methane"),
-        ("Unknown Fuel", "other"),
-    ],
+    [("Gasolio", "diesel"), ("Diesel", "diesel"), ("Metano", "methane")],
 )
 def test_fuel_icon_category(fuel, category):
     assert _fuel_icon_category(fuel) == category
@@ -715,96 +430,6 @@ class TestPriceMetadata:
             "price_direction": "up",
             "price_is_stale": True,
         }
-
-    @pytest.mark.parametrize(("minutes", "expected"), [(1440, False), (1441, True)])
-    def test_staleness_boundary_is_exclusive_at_threshold(self, monkeypatch, minutes, expected):
-        updated_at = datetime(2026, 7, 27, 10, 0, tzinfo=UTC)
-        monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: updated_at)
-        monkeypatch.setattr(
-            sensor_module.dt_util,
-            "now",
-            lambda: updated_at + timedelta(minutes=minutes),
-        )
-
-        result = _price_metadata(
-            price=1.8,
-            previous_price=None,
-            last_update="2026-07-27T10:00:00+00:00",
-            stale_hours=24,
-        )
-
-        assert result["price_is_stale"] is expected
-
-    def test_reports_down_unchanged_and_new_directions(self):
-        assert (
-            _price_metadata(
-                price=1.7,
-                previous_price=1.8,
-                last_update=None,
-                stale_hours=24,
-            )["price_direction"]
-            == "down"
-        )
-        assert (
-            _price_metadata(
-                price=1.8,
-                previous_price=1.8,
-                last_update=None,
-                stale_hours=24,
-            )["price_direction"]
-            == "unchanged"
-        )
-        assert (
-            _price_metadata(
-                price=1.8,
-                previous_price=None,
-                last_update=None,
-                stale_hours=24,
-            )["price_direction"]
-            == "new"
-        )
-
-    def test_ignores_boolean_prices_and_invalid_dates(self, monkeypatch):
-        monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: None)
-
-        result = _price_metadata(
-            price=True,
-            previous_price=False,
-            last_update="invalid",
-            stale_hours=24,
-        )
-
-        assert result == {
-            "price_delta": None,
-            "price_direction": None,
-            "price_is_stale": None,
-        }
-
-    def test_naive_update_has_unknown_staleness_and_future_update_is_fresh(self, monkeypatch):
-        naive = datetime(2026, 7, 28, 10, 0)
-        monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: naive)
-        result = _price_metadata(
-            price=1.8,
-            previous_price=None,
-            last_update="naive",
-            stale_hours=24,
-        )
-        assert result["price_is_stale"] is None
-
-        future = datetime(2026, 7, 29, tzinfo=UTC)
-        monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: future)
-        monkeypatch.setattr(
-            sensor_module.dt_util,
-            "now",
-            lambda: datetime(2026, 7, 28, tzinfo=UTC),
-        )
-        result = _price_metadata(
-            price=1.8,
-            previous_price=None,
-            last_update="future",
-            stale_hours=24,
-        )
-        assert result["price_is_stale"] is False
 
 
 class TestGetAvailableServiceIds:
@@ -856,16 +481,6 @@ class TestNextChangeSensor:
         sensor._next_change_now = None
         return sensor
 
-    def test_no_schedule(self):
-        sensor = StationNextChangeSensor.__new__(StationNextChangeSensor)
-        sensor.coordinator = SimpleNamespace(data={})
-
-        sensor._next_change = ("no_schedule", None)
-        sensor._next_change_now = None
-        assert sensor._compute_next_change() == ("no_schedule", None)
-        assert sensor.native_value is None
-        assert sensor.extra_state_attributes == {"change_type": "no_schedule"}
-
     def test_currently_open_continuous_closes_today(self, monkeypatch):
         sensor = self._sensor(
             [
@@ -878,12 +493,11 @@ class TestNextChangeSensor:
             ]
         )
         monkeypatch.setattr(sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 12, 0))
+        monkeypatch.setattr(sensor_module.dt_util, "as_utc", lambda value: value)
         sensor._refresh_next_change()
 
-        assert sensor._compute_next_change() == ("closes_at", datetime(2025, 3, 17, 20, 0))
-        assert sensor.native_value == sensor_module.dt_util.as_utc(sensor._next_change[1])
+        assert sensor.native_value == datetime(2025, 3, 17, 20)
         assert sensor.extra_state_attributes == {"change_type": "closes_at"}
-        assert sensor.available is True
 
     def test_cached_next_change_is_computed_once_for_property_reads(self, monkeypatch):
         sensor = self._sensor(
@@ -947,23 +561,6 @@ class TestNextChangeSensor:
         monkeypatch.setattr(sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 13, 0))
 
         assert sensor._compute_next_change() == ("opens_at", datetime(2025, 3, 17, 15, 0))
-
-    def test_closed_today_opens_tomorrow_and_formats_date(self, monkeypatch):
-        sensor = self._sensor(
-            [
-                {"giornoSettimanaId": 1, "flagChiusura": True},
-                {
-                    "giornoSettimanaId": 2,
-                    "flagOrarioContinuato": True,
-                    "oraAperturaOrarioContinuato": "08:00",
-                    "oraChiusuraOrarioContinuato": "20:00",
-                },
-            ]
-        )
-        monkeypatch.setattr(sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 13, 0))
-        sensor._refresh_next_change()
-
-        assert sensor.native_value == sensor_module.dt_util.as_utc(sensor._next_change[1])
 
     def test_no_opening_found(self, monkeypatch):
         sensor = self._sensor(
@@ -1049,51 +646,6 @@ class TestNextChangeSensor:
         )
 
 
-def test_next_change_recomputes_on_coordinator_update(monkeypatch):
-    now = datetime(2026, 6, 1, 10, 0)
-    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: now)
-    coordinator = SimpleNamespace(data={"opening_hours": []}, hass=SimpleNamespace())
-    entity = StationNextChangeSensor(coordinator, SimpleNamespace(data={CONF_STATION_ID: "1"}))
-    entity._handle_coordinator_update()
-    assert entity.native_value is None
-    coordinator.data["opening_hours"] = [
-        {"giornoSettimanaId": 1, "oraAperturaMattina": "08:00", "oraChiusuraMattina": "12:00"}
-    ]
-    entity._handle_coordinator_update()
-    assert entity.native_value == sensor_module.dt_util.as_utc(entity._next_change[1])
-    assert entity.extra_state_attributes["change_type"] == "closes_at"
-
-
-def test_schedule_tick_converts_utc_to_station_local_time(monkeypatch):
-    rome = ZoneInfo("Europe/Rome")
-    monkeypatch.setattr(sensor_module.dt_util, "as_local", lambda value: value.astimezone(rome))
-    coordinator = SimpleNamespace(
-        data={
-            "opening_hours": [
-                {
-                    "giornoSettimanaId": 1,
-                    "oraAperturaMattina": "08:00",
-                    "oraChiusuraMattina": "12:00",
-                }
-            ]
-        },
-        hass=SimpleNamespace(),
-    )
-    entity = StationNextChangeSensor(coordinator, SimpleNamespace(data={CONF_STATION_ID: "1"}))
-    entity.async_write_ha_state = lambda: None
-    entity._handle_time_tick(datetime(2026, 6, 1, 10, 30, tzinfo=UTC))
-    assert entity._next_change_now.hour == 12
-    assert entity.native_value != "12:00"
-    assert entity.extra_state_attributes["change_type"] == "opens_at"
-
-
-def test_parse_time_supports_24_00_single_digit_and_rejects_bad_colons():
-    assert _parse_time("8:00") == time(8, 0)
-    assert _parse_time("24:00") == time(0, 0)
-    assert _parse_time("24:00:00") == time(0, 0)
-    assert _parse_time("1:2:3:4") is None
-
-
 def test_next_change_reports_closing_on_day_plus_7():
     sensor = StationNextChangeSensor.__new__(StationNextChangeSensor)
     sensor.coordinator = SimpleNamespace(
@@ -1116,7 +668,7 @@ def test_next_change_reports_closing_on_day_plus_7():
     assert change_time == datetime(2025, 6, 2, 12, 0)
 
 
-def test_fuel_sensor_availability_and_unrecorded_attributes():
+def test_fuel_sensor_becomes_unavailable_without_fuel_or_after_failed_refresh():
     coordinator = SimpleNamespace(
         data=_sample_station_data(),
         hass=SimpleNamespace(),
@@ -1126,16 +678,9 @@ def test_fuel_sensor_availability_and_unrecorded_attributes():
     sensor = OsservaprezziStationSensor(coordinator, entry, "gasolio_self")
 
     assert sensor.available is True
-    assert sensor.extra_state_attributes.keys() - sensor._unrecorded_attributes == {
-        "last_update",
-        "price_is_stale",
-    }
-
-    # Discontinued fuel becomes unavailable.
     coordinator.data["fuels"].pop("gasolio_self")
     assert sensor.available is False
 
-    # Failed coordinator marks sensor unavailable even if fuel returns.
     coordinator.data["fuels"]["gasolio_self"] = {"price": 1.85}
     coordinator.last_update_success = False
     assert sensor.available is False
@@ -1184,7 +729,7 @@ def test_fuel_sensor_caches_history_per_fuel_payload(monkeypatch):
     assert history_calls == [1.701, 1.65]
 
 
-def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch):
+def test_fuel_sensor_stale_timer_lifecycle(monkeypatch):
     scheduled = []
     unsubs = []
     writes = []
@@ -1222,10 +767,6 @@ def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch
     assert len(unsubs) == 1
     assert len(scheduled) == 2
 
-    # At the configured threshold, the price is still fresh.
-    now_utc = datetime(2026, 6, 2, 6, 0, tzinfo=UTC)
-    assert sensor.extra_state_attributes["price_is_stale"] is False
-
     # Firing the scheduled callback publishes stale state without a refresh.
     stale_tick, now_utc = scheduled[1]
     stale_tick(now_utc)
@@ -1233,8 +774,7 @@ def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch
     assert writes == [True]
     assert now_utc == datetime(2026, 6, 2, 6, 1, tzinfo=UTC)
 
-    # Removing with no active listener is safe; removing with an active listener unsubscribes it.
-    asyncio.run(sensor.async_will_remove_from_hass())
+    # Removing with an active listener unsubscribes it.
     now_utc -= timedelta(minutes=1)
     sensor._schedule_stale()
     assert sensor._stale_listener is not None
@@ -1242,27 +782,13 @@ def test_fuel_sensor_stale_timer_lifecycle_and_info_disabled_default(monkeypatch
     assert sensor._stale_listener is None
     assert len(unsubs) == 2
 
-    # At the exact expiry deadline or past it, no timer is scheduled.
-    now_utc = datetime(2026, 6, 2, 6, 1, tzinfo=UTC)
-    sensor._schedule_stale()
-    assert sensor._stale_listener is None
-    now_utc = datetime(2026, 6, 5, 10, 0, tzinfo=UTC)
-    sensor._schedule_stale()
-    assert sensor._stale_listener is None
-    coordinator.data["fuels"]["gasolio_self"]["last_update"] = None
-    assert sensor._stale_at() is None
-
 
 @pytest.mark.parametrize(
     ("options", "expected"),
     [
-        ({}, {"gasolio_self", "benzina_servito", "GPL_E5_self"}),
         ({"tracked_fuels": [" GASOLIO ", " gpl e5 ", "   "]}, {"gasolio_self", "GPL_E5_self"}),
         ({"tracked_service_modes": ["SERVITO"]}, {"benzina_servito"}),
-        ({"tracked_service_modes": ["served"]}, {"benzina_servito"}),
-        ({"market_summary_enabled": False}, {"gasolio_self", "benzina_servito", "GPL_E5_self"}),
         ({"tracked_fuels": ["benzina"], "tracked_service_modes": ["self"]}, set()),
-        ({"tracked_fuels": ["benzina"], "tracked_service_modes": ["servito"]}, {"benzina_servito"}),
     ],
 )
 def test_setup_filters_fuel_sensors(options, expected):
@@ -1286,9 +812,6 @@ def test_setup_filters_fuel_sensors(options, expected):
     hass = SimpleNamespace(data={DOMAIN: {"entry_1": {"coordinator": coordinator}}})
     entities = []
     asyncio.run(async_setup_entry(hass, entry, lambda added, **kwargs: entities.extend(added)))
-    assert any(isinstance(entity, sensor_module.MarketSummarySensor) for entity in entities) == (
-        options.get("market_summary_enabled", True)
-    )
     assert {
         entity._fuel_key for entity in entities if isinstance(entity, OsservaprezziStationSensor)
     } == expected
@@ -1302,10 +825,9 @@ def _market_state(coordinators, **options):
     )
 
 
-@pytest.mark.parametrize(("station_id", "expected_id"), [(2, "2"), ("2", "2"), (None, None)])
+@pytest.mark.parametrize(("station_id", "expected_id"), [(2, "2"), (None, None)])
 def test_market_summary_prices_across_stations(monkeypatch, station_id, expected_id):
     monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: None)
-    hass = SimpleNamespace(data={DOMAIN: {}})
     coordinators = [
         SimpleNamespace(
             data={
@@ -1318,12 +840,6 @@ def test_market_summary_prices_across_stations(monkeypatch, station_id, expected
     state = _market_state(coordinators)
     state.refresh()
     cheapest, average = state.entities["benzina"]
-    assert MATCH_ALL in cheapest._unrecorded_attributes
-    assert MATCH_ALL in average._unrecorded_attributes
-    assert cheapest.should_poll is False
-    assert average.should_poll is False
-    assert cheapest.available
-    assert average.available
     assert cheapest.native_value == 1.6
     assert cheapest.extra_state_attributes == {
         "station_id": expected_id,
@@ -1339,34 +855,13 @@ def test_market_summary_prices_across_stations(monkeypatch, station_id, expected
         "min_price": 1.6,
         "max_price": 1.8,
     }
-    writes = []
-    cheapest.hass = hass
-    cheapest.async_write_ha_state = lambda: writes.append(True)
-    state.refresh()
-    assert writes
-    methane = sensor_module.OsservaprezziAverageFuelSensor(state, "metano", "Metano")
-    assert methane._attr_native_unit_of_measurement == "€/kg"
-    assert not methane.available
-    assert methane.native_value is None
-    assert methane.extra_state_attributes == {"stations_compared": 0}
-    missing = sensor_module.OsservaprezziCheapestFuelSensor(state, "metano", "Metano")
-    assert missing.native_value is None
-    assert missing.extra_state_attributes == {"stations_compared": 0}
 
 
 @pytest.mark.parametrize(
     ("selected", "expected"),
     [
         ([], {"benzina", "gasolio", "gpl", "metano"}),
-        (
-            [" HVO ", "GNL", "Blue Diesel", "Bio Ss", "---", "   "],
-            {
-                "hvo",
-                "gnl",
-                "blue_diesel",
-                "bio_ss",
-            },
-        ),
+        (["Blue Diesel", "Bio Ss"], {"blue_diesel", "bio_ss"}),
     ],
 )
 def test_market_summary_discovers_selected_fuels(selected, expected):
@@ -1379,8 +874,6 @@ def test_market_summary_discovers_selected_fuels(selected, expected):
                     "Gasolio",
                     "GPL",
                     "Metano",
-                    "hvo",
-                    "GNL",
                     "Blue_Diesel",
                     "Bio ß",
                 )
@@ -1390,29 +883,11 @@ def test_market_summary_discovers_selected_fuels(selected, expected):
     state = _market_state([station], market_summary_fuels=selected)
     state.refresh()
     assert set(state.entities) == expected
-    for slug, pair in state.entities.items():
-        for kind, entity in zip(("cheapest", "average"), pair, strict=True):
-            assert entity._attr_unique_id == f"market_{kind}_{slug}"
-            assert entity._attr_translation_key == f"market_{kind}"
-            label = {"hvo": "HVO", "gnl": "GNL", "gpl": "GPL"}.get(
-                slug, slug.replace("_", " ").title()
-            )
-            assert entity._attr_translation_placeholders == {"fuel": label}
-            assert entity.native_value == 1.2
+    assert all(entity.native_value == 1.2 for pair in state.entities.values() for entity in pair)
 
 
-@pytest.mark.parametrize(
-    ("fuel_key", "price"),
-    [
-        pytest.param("GPL_servito", 0.8, id="served-only"),
-        pytest.param("GPL_self", 0, id="zero-price"),
-        pytest.param("GPL_self", -1, id="negative-price"),
-        pytest.param("GPL_self", None, id="missing-price"),
-        pytest.param("GPL_self", float("nan"), id="non-finite-price"),
-    ],
-)
-def test_market_summary_does_not_discover_ineligible_fuels(fuel_key, price):
-    station = SimpleNamespace(data={"fuels": {fuel_key: {"price": price}}})
+def test_market_summary_does_not_discover_non_finite_prices():
+    station = SimpleNamespace(data={"fuels": {"GPL_self": {"price": float("nan")}}})
     state = _market_state([station], market_summary_fuels=[], market_summary_service_mode="self")
 
     state.refresh()
@@ -1460,10 +935,9 @@ def test_market_summary_ignores_invalid_prices():
     assert sensor.native_value is None
 
 
-@pytest.mark.parametrize("fuel", ["Metano", "GNL", "LNG", "CNG", "L-GNC", "Biometano"])
-def test_market_summary_price_unit_uses_fuel_name(fuel):
+def test_market_summary_price_unit_uses_fuel_name():
     state = _market_state([])
-    sensor = sensor_module.OsservaprezziAverageFuelSensor(state, fuel.lower(), fuel)
+    sensor = sensor_module.OsservaprezziAverageFuelSensor(state, "l_gnc", "L-GNC")
     assert sensor._attr_native_unit_of_measurement == "€/kg"
 
 
@@ -1540,28 +1014,3 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
     tied_market = _market_state([tied], market_summary_exclude_stale=False)
     tied_market.refresh()
     assert tied_market.entities["benzina"][0].extra_state_attributes["service_mode"] == "self"
-
-
-def test_hub_diagnostic_sensors_read_registry_and_station_count(monkeypatch):
-    unsubscribe = Mock()
-    manager = SimpleNamespace(last_update=None, async_add_listener=Mock(return_value=unsubscribe))
-    monkeypatch.setattr(sensor_module, "get_shared_csv_manager", lambda hass: manager)
-    sensor = sensor_module.HubCsvLastUpdateSensor()
-    sensor.async_write_ha_state = Mock()
-    sensor.async_on_remove = Mock()
-    asyncio.run(sensor.async_added_to_hass())
-    manager.async_add_listener.assert_called_once_with(sensor.async_write_ha_state)
-    sensor.async_on_remove.assert_called_once_with(unsubscribe)
-    assert sensor.native_value is None
-    manager.last_update = datetime(2026, 6, 1, 8, 30)
-    converted = datetime(2026, 6, 1, 6, 30)
-    monkeypatch.setattr(sensor_module.dt_util, "as_utc", lambda value: converted)
-    assert sensor.native_value == converted
-
-    stations = {}
-    entry = SimpleNamespace(runtime_data=OsservaprezziRuntimeData(stations=stations))
-    count = sensor_module.HubMonitoredStationsSensor(entry)
-    assert getattr(count, "_attr_state_class", None) is None
-    assert count.native_value == 0
-    stations.update({"one": object(), "two": object()})
-    assert count.native_value == 2

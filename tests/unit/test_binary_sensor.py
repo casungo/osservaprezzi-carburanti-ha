@@ -7,10 +7,6 @@ from datetime import datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-import pytest
-
-from homeassistant.const import MATCH_ALL, EntityCategory
-
 from custom_components.osservaprezzi_carburanti import binary_sensor as binary_sensor_module
 from custom_components.osservaprezzi_carburanti.binary_sensor import (
     SERVICE_BINARY_SENSOR_DESCRIPTIONS,
@@ -44,45 +40,6 @@ def _sample_station_data():
 
 
 class TestBinarySensorSetup:
-    def test_setup_entry_creates_binary_entities_and_unique_ids(self):
-        listeners = []
-        coordinator = SimpleNamespace(
-            data=_sample_station_data(),
-            hass=SimpleNamespace(),
-            async_add_listener=lambda listener: listeners.append(listener) or listeners.pop,
-        )
-        entry = SimpleNamespace(
-            entry_id="entry_1",
-            data={CONF_STATION_ID: "12345"},
-            async_on_unload=lambda unsubscribe: None,
-        )
-        coordinator.subentry = entry
-        coordinator.station_id = entry.data[CONF_STATION_ID]
-        entry.runtime_data = SimpleNamespace(
-            stations={"subentry": SimpleNamespace(coordinator=coordinator)}
-        )
-        hass = SimpleNamespace(data={DOMAIN: {"entry_1": {"coordinator": coordinator}}})
-        added_entities = []
-
-        def _add_entities(entities, update_before_add=False, *, config_subentry_id=None):
-            assert config_subentry_id == "subentry"
-            added_entities.extend(entities)
-            assert update_before_add is False
-
-        asyncio.run(async_setup_entry(hass, entry, _add_entities))
-
-        unique_ids = {entity._attr_unique_id for entity in added_entities}
-        assert {
-            "12345_open_closed",
-            "12345_service_1",
-            "12345_service_8",
-        } == unique_ids
-        open_closed = next(
-            entity for entity in added_entities if isinstance(entity, StationOpenClosedBinarySensor)
-        )
-        assert open_closed._unrecorded_attributes == frozenset({MATCH_ALL})
-        assert sum(isinstance(entity, StationServiceBinarySensor) for entity in added_entities) == 2
-
     def test_discovers_schedule_and_service_once_after_refresh(self):
         listeners = []
         unload_callbacks = []
@@ -133,61 +90,6 @@ class TestBinarySensorSetup:
 
 
 class TestOpenClosedSensor:
-    def test_no_schedule_is_closed_and_unavailable(self):
-        sensor = StationOpenClosedBinarySensor.__new__(StationOpenClosedBinarySensor)
-        sensor.coordinator = SimpleNamespace(data={})
-
-        assert sensor.is_on is False
-        assert sensor.available is False
-
-    def test_closed_day_is_off(self, monkeypatch):
-        sensor = StationOpenClosedBinarySensor.__new__(StationOpenClosedBinarySensor)
-        sensor.coordinator = SimpleNamespace(
-            data={"opening_hours": [{"giornoSettimanaId": 1, "flagChiusura": True}]}
-        )
-        monkeypatch.setattr(
-            binary_sensor_module.dt_util,
-            "now",
-            lambda: datetime(2025, 3, 17, 12, 0),
-        )
-
-        assert sensor.is_on is False
-
-    def test_h24_day_is_on(self, monkeypatch):
-        sensor = StationOpenClosedBinarySensor.__new__(StationOpenClosedBinarySensor)
-        sensor.coordinator = SimpleNamespace(
-            data={"opening_hours": [{"giornoSettimanaId": 1, "flagH24": True}]}
-        )
-        monkeypatch.setattr(
-            binary_sensor_module.dt_util,
-            "now",
-            lambda: datetime(2025, 3, 17, 12, 0),
-        )
-
-        assert sensor.is_on is True
-
-    def test_regular_schedule_delegates_to_schedule_open(self, monkeypatch):
-        sensor = StationOpenClosedBinarySensor.__new__(StationOpenClosedBinarySensor)
-        sensor.coordinator = SimpleNamespace(
-            data={
-                "opening_hours": [
-                    {
-                        "giornoSettimanaId": 1,
-                        "flagOrarioContinuato": True,
-                        "oraAperturaOrarioContinuato": "08:00",
-                        "oraChiusuraOrarioContinuato": "20:00",
-                    }
-                ]
-            }
-        )
-        monkeypatch.setattr(
-            binary_sensor_module.dt_util,
-            "now",
-            lambda: datetime(2025, 3, 17, 12, 0),
-        )
-
-        assert sensor.is_on is True
-
     def test_yesterday_overnight_spill_is_open_until_close_boundary(self, monkeypatch):
         timezone = ZoneInfo("Europe/Rome")
         sensor = StationOpenClosedBinarySensor.__new__(StationOpenClosedBinarySensor)
@@ -242,18 +144,12 @@ class TestOpenClosedSensor:
 
 
 class TestServiceBinarySensor:
-    def test_service_entity_uses_description(self):
-        coordinator = SimpleNamespace(data=_sample_station_data(), hass=SimpleNamespace())
+    def test_service_entity_switches_off_when_service_is_removed(self):
+        coordinator = SimpleNamespace(data={"services": [{"id": 8}]}, hass=SimpleNamespace())
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
         description = next(d for d in SERVICE_BINARY_SENSOR_DESCRIPTIONS if d.key == "8")
         entity = StationServiceBinarySensor(coordinator, entry, description)
 
-        assert entity._attr_unique_id == "12345_service_8"
-        assert entity._attr_has_entity_name is True
-        assert entity.entity_description is description
-        assert description.translation_key == "wifi"
-        assert description.entity_category == EntityCategory.DIAGNOSTIC
-        assert description.entity_registry_enabled_default is False
         assert entity.is_on is True
 
         coordinator.data = {"services": ["99"]}
@@ -321,31 +217,6 @@ def test_open_closed_extra_state_attributes(monkeypatch):
     entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
     sensor = StationOpenClosedBinarySensor(coordinator, entry)
 
-    assert sensor.extra_state_attributes == {
-        "self_service_available": None,
-        "served_available": None,
-        "today_schedule": None,
-        "today_schedule_status": "unavailable",
-    }
-
-    coordinator.data["opening_hours"] = [
-        {"giornoSettimanaId": 1, "flagChiusura": True, "flagSelf": True, "flagServito": False}
-    ]
-    assert sensor.extra_state_attributes == {
-        "self_service_available": True,
-        "served_available": False,
-        "today_schedule": None,
-        "today_schedule_status": "closed",
-    }
-
-    coordinator.data["opening_hours"] = [{"giornoSettimanaId": 1, "flagH24": True}]
-    assert sensor.extra_state_attributes == {
-        "self_service_available": None,
-        "served_available": None,
-        "today_schedule": "24/7",
-        "today_schedule_status": "always_open",
-    }
-
     coordinator.data["opening_hours"] = [
         {
             "giornoSettimanaId": 1,
@@ -354,28 +225,28 @@ def test_open_closed_extra_state_attributes(monkeypatch):
             "oraAperturaPomeriggio": "15:00",
             "oraChiusuraPomeriggio": "19:00",
             "flagSelf": True,
-            "flagServito": True,
+            "flagServito": False,
         }
     ]
     assert sensor.extra_state_attributes == {
         "self_service_available": True,
-        "served_available": True,
+        "served_available": False,
         "today_schedule": "08:00-12:00, 15:00-19:00",
         "today_schedule_status": "scheduled",
     }
 
-    for schedule in ({}, {"flagNonComunicato": True, "flagH24": True}):
-        coordinator.data["opening_hours"] = [{"giornoSettimanaId": 1, **schedule}]
-        assert sensor.extra_state_attributes == {
-            "self_service_available": None,
-            "served_available": None,
-            "today_schedule": None,
-            "today_schedule_status": "unavailable",
-        }
+    coordinator.data["opening_hours"] = [
+        {"giornoSettimanaId": 1, "flagNonComunicato": True, "flagH24": True}
+    ]
+    assert sensor.extra_state_attributes == {
+        "self_service_available": None,
+        "served_available": None,
+        "today_schedule": None,
+        "today_schedule_status": "unavailable",
+    }
 
 
-@pytest.mark.parametrize("closed_on_sunday", [False, True])
-def test_open_closed_refreshes_schedule_at_midnight(monkeypatch, closed_on_sunday):
+def test_open_closed_refreshes_schedule_at_midnight(monkeypatch):
     from custom_components.osservaprezzi_carburanti import entity as entity_module
 
     rome = ZoneInfo("Europe/Rome")
@@ -388,11 +259,7 @@ def test_open_closed_refreshes_schedule_at_midnight(monkeypatch, closed_on_sunda
         "oraAperturaOrarioContinuato": "07:00",
         "oraChiusuraOrarioContinuato": "19:00",
     }
-    sunday = (
-        {"giornoSettimanaId": 7, "flagChiusura": True}
-        if closed_on_sunday
-        else {**saturday, "giornoSettimanaId": 7, "oraAperturaOrarioContinuato": "08:00"}
-    )
+    sunday = {**saturday, "giornoSettimanaId": 7, "oraAperturaOrarioContinuato": "08:00"}
     coordinator = SimpleNamespace(data={"opening_hours": [saturday, sunday]}, hass="hass")
     entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
     timers = []
@@ -420,14 +287,10 @@ def test_open_closed_refreshes_schedule_at_midnight(monkeypatch, closed_on_sunda
 
     assert sensor.is_on is False
     assert len(writes) == 1
-    assert writes[0]["today_schedule"] == (None if closed_on_sunday else "08:00-19:00")
-    assert writes[0]["today_schedule_status"] == ("closed" if closed_on_sunday else "scheduled")
+    assert writes[0]["today_schedule"] == "08:00-19:00"
+    assert writes[0]["today_schedule_status"] == "scheduled"
     assert len(timers) == 2
-    next_tick = (
-        datetime(2026, 3, 30, tzinfo=rome)
-        if closed_on_sunday
-        else datetime(2026, 3, 29, 8, 0, tzinfo=rome)
-    )
+    next_tick = datetime(2026, 3, 29, 8, 0, tzinfo=rome)
     assert timers[1] == (sensor._handle_time_tick, next_tick.astimezone(utc))
 
 

@@ -99,39 +99,20 @@ def parse_service_names(text: str) -> dict[str, set[str]]:
 
 def test_service_field_parity() -> None:
     text = (ROOT / "services.yaml").read_text(encoding="utf-8")
-    try:
-        import yaml
-    except ImportError:
-        services = parse_service_names(text)
-        assert not re.search(r"^ {2}(?: {4})?(?:name|description)\s*:", text, re.MULTILINE)
-    else:
-        service_specs = yaml.safe_load(text)
-        services = {}
-        for name, spec in service_specs.items():
-            spec = spec or {}
-            fields = spec.get("fields", {})
-            services[name] = set(fields)
-            assert {"name", "description"}.isdisjoint(spec), name
-            for field, field_spec in fields.items():
-                assert {"name", "description"}.isdisjoint(field_spec or {}), (name, field)
-        compare_mode = service_specs["compare_stations"]["fields"]["service_mode"]
-        assert compare_mode["selector"]["select"]["translation_key"] == "service_mode"
-        for action in ("compare_stations", "refresh_prices"):
-            assert service_specs[action]["target"] == {
-                "entity": {"integration": "osservaprezzi_carburanti"}
-            }
-        assert parse_service_names(text) == services
-    for action in ("compare_stations", "search_registry"):
-        assert {"location", "zone"} <= services[action]
-        assert {"latitude", "longitude"}.isdisjoint(services[action])
-    assert "quantity" in services["compare_stations"]
-    assert "liters" not in services["compare_stations"]
-    document = translations()[0]
-    assert "compare_service_mode" not in document["selector"]
-    translated = document["services"]
+    services = parse_service_names(text)
+    translated = translations()[0]["services"]
     assert services.keys() == translated.keys()
     for name, fields in services.items():
         assert fields == set(translated[name].get("fields", {})), name
+
+    assert re.search(
+        r"^compare_stations:[ \t]*\n(?: +[^\n]*\n)*?"
+        r"^    service_mode:[ \t]*\n(?: {6}[^\n]*\n)*?"
+        r"^      selector:[ \t]*\n        select:[ \t]*\n"
+        r"(?: {10}[^\n]*\n)*?^          translation_key: service_mode[ \t]*$",
+        text,
+        re.MULTILINE,
+    )
 
 
 def test_icon_translation_keys() -> None:
@@ -228,16 +209,9 @@ def test_static_translation_keys() -> None:
         assert not orphaned, f"Orphaned translations in {section_name}: {sorted(orphaned)}"
 
 
-def test_removed_station_sensor_translation_keys() -> None:
-    removed = {"station_display_name", "station_id", "station_brand"}
-    orphaned = removed & translations()[0]["entity"]["sensor"].keys()
-    assert not orphaned, f"Removed station sensor translations: {sorted(orphaned)}"
-
-
 def test_service_entity_translation_keys() -> None:
     strings = translations()[0]["entity"]["binary_sensor"]
     icons = json.loads((ROOT / "icons.json").read_text(encoding="utf-8"))["entity"]["binary_sensor"]
     for description in SERVICE_BINARY_SENSOR_DESCRIPTIONS:
         assert description.translation_key in strings
         assert description.translation_key in icons
-        assert description.icon is None

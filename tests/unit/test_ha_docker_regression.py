@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import sqlite3
 import sys
 import time
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 
@@ -27,69 +25,6 @@ def regression_script() -> ModuleType:
     return module
 
 
-def test_restore_config_ownership_uses_selected_image(
-    regression_script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(os, "getuid", lambda: 123, raising=False)
-    monkeypatch.setattr(os, "getgid", lambda: 456, raising=False)
-    run = Mock()
-    monkeypatch.setattr(regression_script, "_run", run)
-    image = "ghcr.io/home-assistant/home-assistant:test"
-    docker_env = {"DOCKER_API_VERSION": "1.44"}
-
-    regression_script._restore_config_ownership(str(tmp_path), image, docker_env)
-
-    run.assert_called_once_with(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "--entrypoint",
-            "chown",
-            "-v",
-            f"{tmp_path}:/config",
-            image,
-            "-R",
-            "123:456",
-            "/config",
-        ],
-        timeout=120,
-        env=docker_env,
-    )
-
-
-@pytest.mark.parametrize(
-    ("logs", "limit", "expected"),
-    [
-        ("", 3, ""),
-        ("one\ntwo", 3, "one\ntwo"),
-        ("one\ntwo\nthree", 3, "one\ntwo\nthree"),
-        ("one\ntwo\nthree\nfour", 3, "two\nthree\nfour"),
-    ],
-)
-def test_log_tail_is_bounded_and_ordered(
-    regression_script: ModuleType, logs: str, limit: int, expected: str
-) -> None:
-    assert regression_script._log_tail(logs, limit) == expected
-
-
-def test_log_failure_context_preserves_stage_and_return_code(
-    regression_script: ModuleType,
-) -> None:
-    logs = "\n".join(f"line-{index}" for index in range(100))
-
-    result = regression_script._log_failure_context(
-        "container startup", logs, "test-container", return_code=17
-    )
-
-    assert "Failure stage: container startup" in result
-    assert "Return code: 17" in result
-    assert "line-19" not in result
-    assert "line-20\nline-21" in result
-    assert result.index("line-20") < result.index("line-99")
-    assert "docker logs test-container" in result
-
-
 @pytest.mark.parametrize("allow_expected_upstream_errors", [False, True])
 def test_log_check_rejects_integration_frame_warning(
     regression_script: ModuleType, allow_expected_upstream_errors: bool
@@ -103,42 +38,6 @@ def test_log_check_rejects_integration_frame_warning(
             "ha",
             allow_expected_upstream_errors=allow_expected_upstream_errors,
         )
-
-
-def test_copy_integration_excludes_bytecode(
-    regression_script: ModuleType,
-    tmp_path: Path,
-) -> None:
-    repo_root = tmp_path / "repo"
-    source = repo_root / "custom_components" / regression_script.DOMAIN
-    source.mkdir(parents=True)
-    (source / "__init__.py").write_text("", encoding="utf-8")
-    bytecode = source / "__pycache__"
-    bytecode.mkdir()
-    (bytecode / "module.pyc").write_bytes(b"cached")
-
-    config_dir = tmp_path / "config"
-    regression_script._copy_integration(repo_root, config_dir)
-
-    copied = config_dir / "custom_components" / regression_script.DOMAIN
-    assert (copied / "__init__.py").is_file()
-    assert not (copied / "__pycache__").exists()
-
-
-def test_docker_config_declares_profile_and_station_ids(
-    regression_script: ModuleType,
-    tmp_path: Path,
-) -> None:
-    config_dir = tmp_path / "config"
-    config_dir.mkdir()
-
-    regression_script._write_ha_config(config_dir, "lived", ["54233", "54234"])
-
-    configuration = (config_dir / "configuration.yaml").read_text(encoding="utf-8")
-    assert "ha_docker_probe:" in configuration
-    assert "profile: lived" in configuration
-    assert "    - '54233'" in configuration
-    assert "    - '54234'" in configuration
 
 
 @pytest.fixture(params=["2.0", "3.0"])

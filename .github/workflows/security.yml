@@ -33,17 +33,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version-file: .python-version
-
-      - name: Install pip-audit
-        run: python -m pip install pip-audit
+          enable-cache: true
+          cache-dependency-glob: requirements-*.txt
 
       - name: Audit test dependencies
-        run: |
-          pip-audit -r requirements-test.txt
+        run: uvx pip-audit -r requirements-test.txt
 
       # The HA contract harness pins Home Assistant Core and its transitive
       # dependencies. Upstream currently pins vulnerable versions that cannot
@@ -51,4 +49,4 @@ jobs:
       # The integration itself declares no runtime requirements.
       - name: Report Home Assistant test harness vulnerabilities
         continue-on-error: true
-        run: pip-audit -r requirements-ha-test.txt
+        run: uvx pip-audit -r requirements-ha-test.txt

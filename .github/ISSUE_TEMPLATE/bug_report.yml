@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a bug in the Osservaprezzi Carburanti integration
+labels: ["bug"]
+body:
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: e.g. 2026.12.0
+    validations:
+      required: true
+
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+      placeholder: e.g. 3.0.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue, expected behavior, and steps to reproduce.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Paste any relevant lines from Home Assistant logs (`custom_components.osservaprezzi_carburanti`).
+      render: text
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics download
+      description: >-
+        Optionally drag and drop or paste the redacted diagnostics JSON
+        (Settings -> Devices & Services -> Osservaprezzi Carburanti -> Download diagnostics).

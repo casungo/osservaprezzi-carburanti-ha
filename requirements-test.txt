@@ -1,4 +1,6 @@
+actionlint-py
 aiohttp
+codespell
 coverage
 cronsim>=2.7
 mypy

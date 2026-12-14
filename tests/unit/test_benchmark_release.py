@@ -296,3 +296,93 @@ def test_recorder_comparison_matches_unique_ids_across_fresh_names(benchmark):
     benchmark.add_entity_scope_metrics(report)
     assert report["common_entity_count"] == 1
     assert [run["result"]["recorder_rows_common_entities"] for run in report["runs"]] == [10, 11]
+
+
+def test_baseline_cache_key_changes_when_inputs_change(benchmark):
+    base = {
+        "baseline_source_sha256": "aaa",
+        "image_id": "sha256:img1",
+        "probe_sha256": "bbb",
+        "station_ids": ["54233"],
+        "rounds": 1,
+        "repeats": 5,
+        "reloads": 3,
+        "idle_seconds": 15,
+        "cpus": 2.0,
+        "memory": "1g",
+    }
+    key = benchmark.baseline_cache_key(**base)
+    assert key == benchmark.baseline_cache_key(**base)
+    assert len(key) == 16
+    assert benchmark.baseline_cache_key(**{**base, "image_id": "sha256:img2"}) != key
+    assert benchmark.baseline_cache_key(**{**base, "probe_sha256": "ccc"}) != key
+    assert benchmark.baseline_cache_key(**{**base, "idle_seconds": 60}) != key
+
+
+def test_baseline_cache_roundtrip_expiry_and_guardrail_skip(benchmark, tmp_path):
+    import hashlib
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    inputs_dir = tmp_path / "inputs"
+    inputs_dir.mkdir()
+    (inputs_dir / "registry.csv").write_bytes(b"csv-bytes")
+    (inputs_dir / "stations.json").write_bytes(b"{}")
+    (inputs_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "captured_at": datetime.now(UTC).isoformat(),
+                "station_ids": ["54233"],
+                "sha256": {
+                    "registry.csv": hashlib.sha256(b"csv-bytes").hexdigest(),
+                    "stations.json": hashlib.sha256(b"{}").hexdigest(),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    profile_dir = tmp_path / "round-1-baseline"
+    (profile_dir / ".storage").mkdir(parents=True)
+    (profile_dir / ".storage/core.config_entries").write_text("{}", encoding="utf-8")
+    (profile_dir / "home-assistant_v2.db").write_bytes(b"sqlite")
+
+    cache_entry = tmp_path / "cache" / "abc123"
+    runs = [{"role": "baseline", "round": 1, "result": {"setup_to_entities_ms": 120}}]
+
+    # Failing baseline guardrails must never populate the cache.
+    benchmark.save_baseline_cache(
+        cache_entry,
+        runs=runs,
+        guardrail_failures={"round-1-baseline": ["fuel_mismatches"]},
+        inputs_dir=inputs_dir,
+        round_1_profile=profile_dir,
+    )
+    assert not cache_entry.exists()
+
+    # Passing baseline populates the cache and loads cleanly.
+    benchmark.save_baseline_cache(
+        cache_entry,
+        runs=runs,
+        guardrail_failures={"round-1-baseline": []},
+        inputs_dir=inputs_dir,
+        round_1_profile=profile_dir,
+    )
+    loaded = benchmark.load_baseline_cache(
+        cache_entry, max_age_days=7, station_ids=["54233"], rounds=1
+    )
+    assert loaded is not None
+    assert loaded["runs"] == runs
+
+    # Mismatched rounds or corrupted snapshot invalidates the cache.
+    assert (
+        benchmark.load_baseline_cache(cache_entry, max_age_days=7, station_ids=["54233"], rounds=2)
+        is None
+    )
+    meta_path = cache_entry / "cache.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["created_at"] = (datetime.now(UTC) - timedelta(days=8)).isoformat()
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    assert (
+        benchmark.load_baseline_cache(cache_entry, max_age_days=7, station_ids=["54233"], rounds=1)
+        is None
+    )

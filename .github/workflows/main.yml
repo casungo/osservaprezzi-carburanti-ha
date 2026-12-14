@@ -304,10 +304,12 @@ jobs:
 
       - name: Compare release KPIs against preceding stable release
         env:
-          FAST_KPI: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-kpi') }}
+          FULL_KPI: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-kpi')) }}
         run: |
           args=()
-          if [ "$FAST_KPI" = true ]; then args=(--rounds 1 --repeats 5 --reloads 3 --idle-seconds 15); fi
+          if [ "$FULL_KPI" != true ]; then
+            args=(--rounds 1 --repeats 5 --reloads 3 --idle-seconds 15 --baseline-cache-dir "${HOME}/.cache/osservaprezzi-kpi-baseline")
+          fi
           uv run --no-project --python "$(cat .python-version)" scripts/benchmark_release.py --output artifacts/kpi/ci "${args[@]}"
 
       - name: Diagnose upstream connectivity after failure

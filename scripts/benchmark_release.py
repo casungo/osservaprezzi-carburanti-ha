@@ -19,7 +19,7 @@ import time
 import urllib.request
 import uuid
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -504,6 +504,108 @@ def guardrails(
     return failures
 
 
+BASELINE_CACHE_SCHEMA_VERSION = 1
+
+
+def baseline_cache_key(
+    *,
+    baseline_source_sha256: str,
+    image_id: str,
+    probe_sha256: str,
+    station_ids: list[str],
+    rounds: int,
+    repeats: int,
+    reloads: int,
+    idle_seconds: int,
+    cpus: float,
+    memory: str,
+) -> str:
+    """Compute a deterministic key for reusing baseline KPI measurements."""
+    payload = {
+        "schema_version": BASELINE_CACHE_SCHEMA_VERSION,
+        "baseline_source_sha256": baseline_source_sha256,
+        "image_id": image_id,
+        "probe_sha256": probe_sha256,
+        "station_ids": station_ids,
+        "rounds": rounds,
+        "repeats": repeats,
+        "reloads": reloads,
+        "idle_seconds": idle_seconds,
+        "cpus": cpus,
+        "memory": memory,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()[:16]
+
+
+def load_baseline_cache(
+    cache_entry: Path,
+    *,
+    max_age_days: int,
+    station_ids: list[str],
+    rounds: int,
+) -> dict[str, Any] | None:
+    """Return validated cached baseline data if fresh and intact, else None."""
+    meta_path = cache_entry / "cache.json"
+    inputs_dir = cache_entry / "inputs"
+    profile_dir = cache_entry / "round-1-baseline"
+    required = (
+        meta_path,
+        inputs_dir / "manifest.json",
+        profile_dir / ".storage/core.config_entries",
+        profile_dir / "home-assistant_v2.db",
+    )
+    if not all(path.is_file() for path in required):
+        return None
+    try:
+        meta = cast(dict[str, Any], json.loads(meta_path.read_text(encoding="utf-8")))
+        if meta.get("schema_version") != BASELINE_CACHE_SCHEMA_VERSION:
+            return None
+        created_at = datetime.fromisoformat(meta["created_at"])
+        if datetime.now(UTC) - created_at > timedelta(days=max_age_days):
+            return None
+        runs = meta.get("runs")
+        if not isinstance(runs, list) or len(runs) != rounds:
+            return None
+        # Verify cached upstream snapshot hashes and station IDs before trusting them.
+        capture_inputs(inputs_dir, station_ids)
+    except KeyError, TypeError, ValueError, OSError:
+        return None
+    return meta
+
+
+def save_baseline_cache(
+    cache_entry: Path,
+    *,
+    runs: list[dict[str, Any]],
+    guardrail_failures: dict[str, list[str]],
+    inputs_dir: Path,
+    round_1_profile: Path,
+) -> None:
+    """Persist baseline runs, snapshot, and round-1 storage atomically."""
+    if any(guardrail_failures.values()):
+        return
+    cache_entry.parent.mkdir(parents=True, exist_ok=True)
+    staging = cache_entry.parent / f".{cache_entry.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    try:
+        staging.mkdir(parents=True, exist_ok=False)
+        shutil.copytree(inputs_dir, staging / "inputs")
+        shutil.copytree(round_1_profile, staging / "round-1-baseline")
+        meta = {
+            "schema_version": BASELINE_CACHE_SCHEMA_VERSION,
+            "created_at": datetime.now(UTC).isoformat(),
+            "runs": runs,
+            "guardrail_failures": guardrail_failures,
+        }
+        (staging / "cache.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        if cache_entry.exists():
+            shutil.rmtree(cache_entry)
+        staging.rename(cache_entry)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
 def write_report(output: Path, report: dict[str, Any]) -> None:
     """Write machine-readable evidence and a compact human-readable comparison."""
     (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -544,6 +646,14 @@ def write_report(output: Path, report: dict[str, Any]) -> None:
             f"Recorder comparison on common entities uses {report['common_entity_count']} shared unique IDs. "
             "Total rows also include entities introduced by the candidate.",
         ]
+    if isinstance(report.get("baseline_cache"), dict):
+        cache_info = report["baseline_cache"]
+        status = (
+            f"hit (key `{cache_info['key']}`, cached at `{cache_info['cached_at']}`)"
+            if cache_info.get("hit")
+            else f"miss (key `{cache_info['key']}`)"
+        )
+        lines += ["", f"Baseline cache: {status}."]
     lines += [
         "",
         "Correctness guardrails: " + json.dumps(report["guardrail_failures"]),
@@ -580,9 +690,21 @@ def main() -> None:
     parser.add_argument("--timeout", type=int, default=1200)
     parser.add_argument("--cpus", type=float, default=2)
     parser.add_argument("--memory", default="1g")
+    parser.add_argument("--baseline-cache-dir", type=Path)
+    parser.add_argument("--baseline-cache-max-age-days", type=int, default=7)
     parser.add_argument("--fail-on-performance", action="store_true")
     args = parser.parse_args()
-    if min(args.rounds, args.repeats, args.reloads, args.idle_seconds, args.timeout) < 1:
+    if (
+        min(
+            args.rounds,
+            args.repeats,
+            args.reloads,
+            args.idle_seconds,
+            args.timeout,
+            args.baseline_cache_max_age_days,
+        )
+        < 1
+    ):
         parser.error("Counts and durations must be positive")
     repo = Path(__file__).resolve().parents[1]
     output = args.output.resolve()
@@ -610,7 +732,35 @@ def main() -> None:
     sources = {}
     for role, ref in [("baseline", args.baseline), ("candidate", args.candidate)]:
         sources[role] = export_source(repo, ref, output / f"source-{role}")
+    probe_sha256 = hashlib.sha256((output / "scripts/ha_kpi_probe.py").read_bytes()).hexdigest()
+    cache_key: str | None = None
+    cache_entry: Path | None = None
+    cached_baseline: dict[str, Any] | None = None
+    if args.baseline_cache_dir is not None and args.inputs is None:
+        cache_key = baseline_cache_key(
+            baseline_source_sha256=sources["baseline"]["source_sha256"],
+            image_id=image["Id"],
+            probe_sha256=probe_sha256,
+            station_ids=args.station_ids,
+            rounds=args.rounds,
+            repeats=args.repeats,
+            reloads=args.reloads,
+            idle_seconds=args.idle_seconds,
+            cpus=args.cpus,
+            memory=args.memory,
+        )
+        cache_entry = args.baseline_cache_dir.expanduser().resolve() / cache_key
+        cached_baseline = load_baseline_cache(
+            cache_entry,
+            max_age_days=args.baseline_cache_max_age_days,
+            station_ids=args.station_ids,
+            rounds=args.rounds,
+        )
     inputs = (args.inputs or output / "inputs").resolve()
+    if cached_baseline is not None and cache_entry is not None:
+        print(f"Reusing cached baseline KPI runs (key {cache_key})", flush=True)
+        shutil.copytree(cache_entry / "inputs", inputs)
+        shutil.copytree(cache_entry / "round-1-baseline", output / "round-1-baseline")
     print("Capturing/verifying upstream snapshot", flush=True)
     snapshot = capture_inputs(inputs, args.station_ids)
     report: dict[str, Any] = {
@@ -622,9 +772,7 @@ def main() -> None:
         "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "input_quality": input_quality(inputs, snapshot["captured_at"]),
         "inputs": snapshot,
-        "probe_sha256": hashlib.sha256(
-            (output / "scripts/ha_kpi_probe.py").read_bytes()
-        ).hexdigest(),
+        "probe_sha256": probe_sha256,
         "settings": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
         "runs": [],
         "guardrail_failures": {},
@@ -639,22 +787,54 @@ def main() -> None:
             "OS-level disk write bytes",
         ],
     }
+    if cache_key is not None:
+        report["baseline_cache"] = {
+            "hit": cached_baseline is not None,
+            "key": cache_key,
+            "cached_at": cached_baseline["created_at"] if cached_baseline is not None else None,
+        }
     (output / "provenance.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    cached_by_round: dict[int, dict[str, Any]] = (
+        {int(entry["round"]): entry["result"] for entry in cached_baseline["runs"]}
+        if cached_baseline is not None
+        else {}
+    )
     for round_index in range(args.rounds):
         order = ("baseline", "candidate") if round_index % 2 == 0 else ("candidate", "baseline")
         for role in order:
-            name = f"round-{round_index + 1}-{role}"
-            print(f"Measuring {name}", flush=True)
-            result = measure(
-                image["Id"], output / f"source-{role}", output / name, inputs, args, output
-            )
-            report["runs"].append({"role": role, "round": round_index + 1, "result": result})
-            report["guardrail_failures"][name] = guardrails(
-                result, args.repeats, len(args.station_ids), args.reloads, role=role
-            )
+            round_num = round_index + 1
+            name = f"round-{round_num}-{role}"
+            if role == "baseline" and cached_baseline is not None:
+                print(f"Using cached {name}", flush=True)
+                result = cached_by_round[round_num]
+                failures = list(cached_baseline["guardrail_failures"].get(name, []))
+            else:
+                print(f"Measuring {name}", flush=True)
+                result = measure(
+                    image["Id"], output / f"source-{role}", output / name, inputs, args, output
+                )
+                failures = guardrails(
+                    result, args.repeats, len(args.station_ids), args.reloads, role=role
+                )
+            report["runs"].append({"role": role, "round": round_num, "result": result})
+            report["guardrail_failures"][name] = failures
             (output / "partial-results.json").write_text(
                 json.dumps(report, indent=2), encoding="utf-8"
             )
+    if cache_entry is not None and cached_baseline is None:
+        baseline_runs = [entry for entry in report["runs"] if entry["role"] == "baseline"]
+        baseline_failures = {
+            name: failures
+            for name, failures in report["guardrail_failures"].items()
+            if name.endswith("-baseline")
+        }
+        save_baseline_cache(
+            cache_entry,
+            runs=baseline_runs,
+            guardrail_failures=baseline_failures,
+            inputs_dir=inputs,
+            round_1_profile=output / "round-1-baseline",
+        )
     print("Measuring stable-to-candidate upgrade with preserved HA storage", flush=True)
     upgraded = measure(
         image["Id"],

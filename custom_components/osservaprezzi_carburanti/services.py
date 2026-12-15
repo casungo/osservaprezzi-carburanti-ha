@@ -24,6 +24,7 @@ from homeassistant.helpers.target import (
 )
 from homeassistant.util import dt as dt_util
 
+from .api import INTERACTIVE_MAX_WAIT_SECONDS, api_backoff_remaining_seconds
 from .const import (
     CONF_PRICE_STALE_HOURS,
     CSV_REGISTRY_STALE_ISSUE,
@@ -146,20 +147,28 @@ def _resolve_origin_coordinates(
 
 
 async def async_refresh_coordinators(
+    hass: HomeAssistant,
     coordinators: list[tuple[str, CarburantiDataUpdateCoordinator]],
     action: str,
 ) -> None:
     """Refresh each coordinator and report the aggregate failures."""
-    failed_entry_ids: list[str] = []
-    for entry_id, coordinator in coordinators:
+    failed_count = 0
+    for index, (entry_id, coordinator) in enumerate(coordinators):
+        if api_backoff_remaining_seconds(hass) > INTERACTIVE_MAX_WAIT_SECONDS:
+            skipped = len(coordinators) - index
+            failed_count += skipped
+            _LOGGER.warning(
+                "Skipped %d station refresh(es) during API backoff after %s", skipped, action
+            )
+            break
         try:
             await coordinator.async_request_manual_refresh()
         except Exception:
-            failed_entry_ids.append(entry_id)
+            failed_count += 1
             _LOGGER.exception("Station refresh failed for entry %s after %s", entry_id, action)
         else:
             if not coordinator.last_update_success or coordinator.last_refresh_from_cache:
-                failed_entry_ids.append(entry_id)
+                failed_count += 1
                 _LOGGER.warning(
                     "Station refresh did not retrieve prices for entry %s after %s",
                     entry_id,
@@ -168,12 +177,12 @@ async def async_refresh_coordinators(
             else:
                 _LOGGER.info("%s completed for entry %s", action, entry_id)
 
-    if failed_entry_ids:
+    if failed_count:
         raise HomeAssistantError(
-            f"{len(failed_entry_ids)} station refresh(es) failed after {action}",
+            f"{failed_count} station refresh(es) failed after {action}",
             translation_domain=DOMAIN,
             translation_key="station_refresh_failed",
-            translation_placeholders={"count": str(len(failed_entry_ids))},
+            translation_placeholders={"count": str(failed_count)},
         )
 
 
@@ -291,7 +300,7 @@ async def _handle_force_csv_update(hass: HomeAssistant, call: ServiceCall) -> No
         )
 
     issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
-    await async_refresh_coordinators(coordinators, "CSV update")
+    await async_refresh_coordinators(hass, coordinators, "CSV update")
 
 
 async def _handle_clear_cache(hass: HomeAssistant, call: ServiceCall) -> None:
@@ -324,7 +333,7 @@ async def _handle_clear_cache(hass: HomeAssistant, call: ServiceCall) -> None:
         )
 
     issue_registry.async_delete_issue(hass, DOMAIN, CSV_REGISTRY_STALE_ISSUE)
-    await async_refresh_coordinators(coordinators, "Cache reset")
+    await async_refresh_coordinators(hass, coordinators, "Cache reset")
 
 
 def _comparison_fuels(
@@ -500,7 +509,7 @@ async def _handle_refresh_prices(hass: HomeAssistant, call: ServiceCall) -> Serv
             translation_key="no_matching_entries",
         )
 
-    await async_refresh_coordinators(coordinators, "Price refresh")
+    await async_refresh_coordinators(hass, coordinators, "Price refresh")
     refreshed_station_ids = [coordinator.station_id for _, coordinator in coordinators]
     return cast(
         ServiceResponse,
@@ -514,7 +523,8 @@ async def _handle_refresh_prices(hass: HomeAssistant, call: ServiceCall) -> Serv
 async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """Search the shared official station registry by location or text."""
     try:
-        snapshot = await get_shared_csv_manager(hass).async_ensure_registry(allow_stale=True)
+        manager = get_shared_csv_manager(hass)
+        snapshot = await manager.async_ensure_registry(allow_stale=True)
     except RegistryUnavailableError as err:
         raise HomeAssistantError(
             "The station registry is unavailable",
@@ -548,9 +558,14 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
             limit=int(call.data.get("limit", 20)),
         )
     else:
+        stations = (
+            await manager.async_stations_for_province(snapshot, province)
+            if province
+            else snapshot.stations
+        )
         search = partial(
             find_stations_by_area,
-            snapshot.stations,
+            stations,
             municipality=municipality,
             province=province,
             text_filter=str(call.data.get("query", "")),

@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from random import uniform
 from typing import Any, cast
 
 import aiohttp
@@ -14,7 +15,12 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import INTERACTIVE_MAX_WAIT_SECONDS, fetch_station_data, parse_retry_after_seconds
+from .api import (
+    INTERACTIVE_MAX_WAIT_SECONDS,
+    STATION_NOT_FOUND_STATUSES,
+    fetch_station_data,
+    parse_retry_after_seconds,
+)
 from .const import (
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
@@ -215,7 +221,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                     self._in_outage_fallback = False
                 return processed_data
             except aiohttp.ClientResponseError as err:
-                if err.status == 404:
+                if err.status in STATION_NOT_FOUND_STATUSES:
                     self.station_not_found = True
                     self._in_outage_fallback = False
                     raise UpdateFailed(f"Station with ID {station_id} not found") from err
@@ -228,7 +234,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
 
             delay = self._get_retry_delay(last_err, retry_delays[attempts - 1])
             _LOGGER.debug(
-                "Attempt %d/%d failed for station %s, retrying in %ds: %s",
+                "Attempt %d/%d failed for station %s, retrying in %.1fs: %s",
                 attempts,
                 len(retry_delays) + 1,
                 station_id,
@@ -252,7 +258,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
 
         raise UpdateFailed(f"Error fetching station data after {attempts} attempts: {last_err}")
 
-    async def _async_wait_retry_delay(self, delay: int) -> bool:
+    async def _async_wait_retry_delay(self, delay: float) -> bool:
         """Return whether an interactive refresh interrupted the retry delay."""
         try:
             async with asyncio.timeout(delay):
@@ -264,11 +270,15 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         return woken
 
     @staticmethod
-    def _get_retry_delay(err: Exception | None, default_delay: int) -> int:
+    def _get_retry_delay(err: Exception | None, default_delay: int) -> float:
         """Return the retry delay, preferring Retry-After when available."""
-        if isinstance(err, aiohttp.ClientResponseError) and err.status == 429:
-            return parse_retry_after_seconds(err.headers) or default_delay
-        return default_delay
+        if (
+            isinstance(err, aiohttp.ClientResponseError)
+            and err.status == 429
+            and (retry_after := parse_retry_after_seconds(err.headers)) is not None
+        ):
+            return retry_after
+        return default_delay * uniform(0.85, 1.15)  # noqa: S311 - network retry jitter
 
     @staticmethod
     def _is_transient_error(err: Exception | None) -> bool:
@@ -276,7 +286,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         if isinstance(err, TimeoutError):
             return True
         if isinstance(err, aiohttp.ClientResponseError):
-            return err.status != 404
+            return err.status not in STATION_NOT_FOUND_STATUSES
         return isinstance(err, aiohttp.ClientError)
 
     def _get_station_coordinates(

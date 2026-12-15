@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -162,6 +163,15 @@ class MarketSummaryState:
         self.summaries: dict[str, MarketFuelSummary] = {}
         self.entities: dict[str, tuple[MarketSummarySensor, MarketSummarySensor]] = {}
         self._expiry_listener: Callable[[], None] | None = None
+        self._pending_refresh: asyncio.Handle | None = None
+
+    @callback
+    def async_stop(self) -> None:
+        """Cancel pending refresh and expiry callbacks on unload."""
+        if self._pending_refresh is not None:
+            self._pending_refresh.cancel()
+            self._pending_refresh = None
+        self.cancel_expiry()
 
     @callback
     def cancel_expiry(self) -> None:
@@ -245,7 +255,22 @@ class MarketSummaryState:
 
     @callback
     def refresh(self) -> None:
+        """Coalesce coordinator updates on the Home Assistant event loop."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        hass_loop: asyncio.AbstractEventLoop | None = getattr(self.hass, "loop", None)
+        if loop is hass_loop and hass_loop is not None:
+            if self._pending_refresh is None:
+                self._pending_refresh = hass_loop.call_soon(self._refresh)
+        else:
+            self._refresh()
+
+    @callback
+    def _refresh(self) -> None:
         """Scan the coordinator payloads once and publish the resulting snapshot."""
+        self._pending_refresh = None
         self.cancel_expiry()
         next_expiry = None
         allowed_fuels = self.selected_fuels or MARKET_SUMMARY_FUELS
@@ -493,10 +518,10 @@ async def async_setup_entry(
         setup_station(subentry_id, station.coordinator)
     if entry.options.get(CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED):
         market = MarketSummaryState(hass, coordinators, entry, async_add_entities)
-        entry.async_on_unload(market.cancel_expiry)
+        entry.async_on_unload(market.async_stop)
         for coordinator in coordinators:
             entry.async_on_unload(coordinator.async_add_listener(market.refresh))
-        market.refresh()
+        market._refresh()
 
     async_add_entities(
         [HubCsvLastUpdateSensor(), HubMonitoredStationsSensor(entry)],
@@ -724,6 +749,8 @@ class StationLocationSensor(OsservaprezziBaseEntity, SensorEntity):
 
 class StationNextChangeSensor(ScheduleAwareEntity, SensorEntity):
     """Sensor indicating when the station will next open or close."""
+
+    _unrecorded_attributes = frozenset({"change_type"})
 
     _attr_has_entity_name = True
     _attr_device_class = SensorDeviceClass.TIMESTAMP

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, cast
+from zlib import crc32
 
 import homeassistant.helpers.config_validation as cv
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
@@ -262,6 +263,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
         )
     stations: dict[str, StationRuntimeData] = {}
     entry.runtime_data = OsservaprezziRuntimeData(stations=stations)
+    station_subentries = [
+        subentry
+        for subentry in entry.subentries.values()
+        if subentry.subentry_type == SUBENTRY_TYPE_STATION
+    ]
 
     async def _setup_station(subentry: ConfigSubentry) -> None:
         station_options = {**entry.options, **subentry.data}
@@ -271,6 +277,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
         await coordinator.async_restore()
         cron = station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
         stop_event = asyncio.Event()
+        offset = timedelta(
+            seconds=crc32(station.station_id.encode()) % 30 if len(station_subentries) > 1 else 0
+        )
 
         def schedule() -> None:
             if subentry.subentry_id not in stations:
@@ -285,9 +294,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
                     DEFAULT_CRON_EXPRESSION,
                 )
                 next_run = get_next_run_time(DEFAULT_CRON_EXPRESSION)
-            station.listener = async_track_point_in_utc_time(
-                hass, refresh, dt_util.as_utc(next_run)
-            )
+            scheduled_at = dt_util.as_utc(next_run) + offset
+            station.next_scheduled_refresh = scheduled_at
+            station.listener = async_track_point_in_utc_time(hass, refresh, scheduled_at)
 
         async def refresh(now: datetime) -> None:
             try:
@@ -322,9 +331,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
     try:
         await csv_manager.async_load_metadata()
         await _async_cleanup_orphaned_stations(hass)
-        for subentry in entry.subentries.values():
-            if subentry.subentry_type == SUBENTRY_TYPE_STATION:
-                await _setup_station(subentry)
+        for subentry in station_subentries:
+            await _setup_station(subentry)
         device_registry = dr.async_get(hass)
         hub_device = device_registry.async_get_or_create(
             config_entry_id=entry.entry_id, **hub_device_kwargs()

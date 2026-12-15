@@ -50,7 +50,9 @@ def registry_status(monkeypatch):
 
 def _entry(coordinator) -> SimpleNamespace:
     return SimpleNamespace(
-        runtime_data=SimpleNamespace(stations={"sub": SimpleNamespace(coordinator=coordinator)}),
+        runtime_data=SimpleNamespace(
+            stations={"sub": SimpleNamespace(coordinator=coordinator, next_scheduled_refresh=None)}
+        ),
         subentries={
             "sub": SimpleNamespace(
                 subentry_type=SUBENTRY_TYPE_STATION,
@@ -157,7 +159,9 @@ def test_station_device_diagnostics(loaded, registry_status) -> None:
     if loaded:
         other = _Coordinator()
         other.data = None
-        entry.runtime_data.stations["other"] = SimpleNamespace(coordinator=other)
+        entry.runtime_data.stations["other"] = SimpleNamespace(
+            coordinator=other, next_scheduled_refresh=None
+        )
     device = SimpleNamespace(identifiers={(DOMAIN, "67890")})
 
     result = asyncio.run(diagnostics.async_get_device_diagnostics(hass, entry, device))

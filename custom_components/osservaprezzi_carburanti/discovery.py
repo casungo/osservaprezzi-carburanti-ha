@@ -52,7 +52,7 @@ def _station_sort_id(station_id: str) -> tuple[int, int | str]:
     return 1, station_id.casefold()
 
 
-def _normalize_text(value: object) -> str:
+def normalize_search_text(value: object) -> str:
     """Normalize text for accent-insensitive local matching."""
     text = unicodedata.normalize("NFKD", str(value or ""))
     return "".join(
@@ -69,13 +69,13 @@ def _station_matches_filters(
     station_type: str | None,
 ) -> bool:
     """Return whether a station matches already-normalized query filters."""
-    if municipality and municipality not in _normalize_text(station.get("municipality")):
+    if municipality and municipality not in normalize_search_text(station.get("municipality")):
         return False
-    if province and province not in _normalize_text(station.get("province")):
+    if province and province not in normalize_search_text(station.get("province")):
         return False
     if text_filter:
         searchable = " ".join(
-            _normalize_text(station.get(field))
+            normalize_search_text(station.get(field))
             for field in (
                 "name",
                 "brand",
@@ -88,7 +88,9 @@ def _station_matches_filters(
         if text_filter not in searchable:
             return False
 
-    return not (station_type and station_type not in _normalize_text(station.get("station_type")))
+    return not (
+        station_type and station_type not in normalize_search_text(station.get("station_type"))
+    )
 
 
 def _candidate_from_station(
@@ -146,10 +148,10 @@ def find_nearby_stations(
     ):
         return ()
 
-    municipality_filter = _normalize_text(municipality).strip()
-    province_filter = _normalize_text(province).strip()
-    normalized_text_filter = _normalize_text(text_filter).strip() or None
-    normalized_station_type = _normalize_text(station_type).strip() or None
+    municipality_filter = normalize_search_text(municipality).strip()
+    province_filter = normalize_search_text(province).strip()
+    normalized_text_filter = normalize_search_text(text_filter).strip() or None
+    normalized_station_type = normalize_search_text(station_type).strip() or None
     # Expand slightly to avoid excluding points on the boundary due to rounding.
     angular_radius = min(radius_km, pi * EARTH_RADIUS_KM) / EARTH_RADIUS_KM
     latitude_span = degrees(angular_radius) + 1e-9
@@ -211,10 +213,10 @@ def find_stations_by_area(
     limit: int,
 ) -> tuple[StationCandidate, ...]:
     """Return stations matching a municipality and optional province."""
-    municipality_filter = _normalize_text(municipality).strip()
-    province_filter = _normalize_text(province).strip()
-    normalized_text_filter = _normalize_text(text_filter).strip()
-    normalized_station_type = _normalize_text(station_type).strip()
+    municipality_filter = normalize_search_text(municipality).strip()
+    province_filter = normalize_search_text(province).strip()
+    normalized_text_filter = normalize_search_text(text_filter).strip()
+    normalized_station_type = normalize_search_text(station_type).strip()
     if (
         isinstance(limit, bool)
         or not isinstance(limit, int)

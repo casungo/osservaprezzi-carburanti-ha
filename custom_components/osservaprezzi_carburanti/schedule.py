@@ -103,9 +103,16 @@ def find_schedule_for_day(
 ) -> dict[str, Any] | None:
     """Find the schedule entry for a given weekday, considering holidays."""
     if _is_italian_holiday(check_date):
+        holiday_unreported = False
         for day in opening_hours:
             if day.get("giornoSettimanaId") == HOLIDAY_SCHEDULE_ID:
-                return day
+                if not day.get("flagNonComunicato"):
+                    return day
+                holiday_unreported = True
+        if holiday_unreported:
+            for day in opening_hours:
+                if day.get("giornoSettimanaId") == 7 and not day.get("flagNonComunicato"):
+                    return day
 
     for day in opening_hours:
         if day.get("giornoSettimanaId") == weekday:

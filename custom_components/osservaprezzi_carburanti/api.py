@@ -33,6 +33,7 @@ from .runtime import get_domain_data
 _LOGGER = logging.getLogger(__name__)
 MAX_RETRY_AFTER_SECONDS = 300
 INTERACTIVE_MAX_WAIT_SECONDS = 10.0
+STATION_NOT_FOUND_STATUSES = frozenset({404, 410})
 REQUIRED_FUEL_FIELDS = frozenset({"name", "price", "fuelId", "isSelf", "serviceAreaId"})
 
 
@@ -151,6 +152,7 @@ async def fetch_station_data(
     _LOGGER.debug("Fetching station data from: %s", url)
 
     await _wait_for_request_slot(hass, url, max_wait=max_wait)
+    _request_limit(hass).total_requests += 1
     async with session.get(
         url,
         headers=DEFAULT_HEADERS,
@@ -184,7 +186,7 @@ async def fetch_station_data(
             except InvalidStationPayloadError as err:
                 _LOGGER.debug("Invalid station API response structure: %s", err)
                 raise
-        if response.status == 404:
+        if response.status in STATION_NOT_FOUND_STATUSES:
             raise aiohttp.ClientResponseError(
                 request_info=response.request_info,
                 history=response.history,
@@ -219,6 +221,14 @@ class _RequestLimit:
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
         self.next_allowed = 0.0
+        self.backoff_until = 0.0
+        self.rate_limit_429_count = 0
+        self.total_requests = 0
+
+    @property
+    def backoff_remaining_seconds(self) -> float:
+        """Return the remaining time from upstream 429 responses."""
+        return max(0.0, self.backoff_until - time.monotonic())
 
 
 def _request_limit(hass: HomeAssistant) -> _RequestLimit:
@@ -228,11 +238,30 @@ def _request_limit(hass: HomeAssistant) -> _RequestLimit:
     return domain_data.api_request_limit
 
 
+def api_request_status(hass: HomeAssistant) -> dict[str, int | float | bool]:
+    """Return aggregate API request statistics for diagnostics."""
+    limit = _request_limit(hass)
+    remaining = limit.backoff_remaining_seconds
+    return {
+        "rate_limit_429_count": limit.rate_limit_429_count,
+        "backoff_active": remaining > 0,
+        "backoff_remaining_seconds": remaining,
+        "total_requests": limit.total_requests,
+    }
+
+
+def api_backoff_remaining_seconds(hass: HomeAssistant) -> float:
+    """Return the shared 429 backoff without counting ordinary request spacing."""
+    return _request_limit(hass).backoff_remaining_seconds
+
+
 async def _apply_rate_limit_backoff(hass: HomeAssistant, delay_seconds: float) -> None:
     """Defer new station requests until at least the requested deadline."""
     limit = _request_limit(hass)
     async with limit.lock:
-        limit.next_allowed = max(limit.next_allowed, time.monotonic() + delay_seconds)
+        limit.rate_limit_429_count += 1
+        limit.backoff_until = max(limit.backoff_until, time.monotonic() + delay_seconds)
+        limit.next_allowed = max(limit.next_allowed, limit.backoff_until)
 
 
 async def _wait_for_request_slot(

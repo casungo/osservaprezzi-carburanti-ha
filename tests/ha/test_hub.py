@@ -1141,7 +1141,10 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     assert reloaded_manager._listeners == []
 
 
-async def test_hub_startup_restores_registry_metadata_with_fresh_station_cache(hass, monkeypatch):
+@pytest.mark.parametrize("registry_exists", [True, False])
+async def test_hub_startup_restores_registry_metadata_with_fresh_station_cache(
+    hass, monkeypatch, registry_exists
+):
     entry = hub("123")
     entry.add_to_hass(hass)
     subentry_id = next(iter(entry.subentries))
@@ -1161,12 +1164,16 @@ async def test_hub_startup_restores_registry_metadata_with_fresh_station_cache(h
 
     def write_metadata():
         metadata.parent.mkdir(exist_ok=True)
+        if registry_exists:
+            metadata.with_name(f"{DOMAIN}_cache.json").write_text(
+                json.dumps({"version": CACHE_VERSION, "fields": ["id"], "stations": [["123"]]})
+            )
         metadata.write_text(
             json.dumps(
                 {
                     "version": CACHE_VERSION,
                     "last_update": registry_updated_at.isoformat(),
-                    "station_count": 22000,
+                    "station_count": 1,
                     "station_types": ["Autostradale", "Stradale"],
                 }
             )
@@ -1185,12 +1192,19 @@ async def test_hub_startup_restores_registry_metadata_with_fresh_station_cache(h
     initialize.assert_not_called()
     manager = get_shared_csv_manager(hass)
     assert not manager._stations_cache
-    assert manager.registry_status()["station_count"] == 22000
-    assert manager.registry_station_types() == ("Autostradale", "Stradale")
     timestamp_id = er.async_get(hass).async_get_entity_id(
         "sensor", DOMAIN, f"{HUB_UNIQUE_ID}_csv_registry_last_update"
     )
-    assert dt_util.parse_datetime(hass.states.get(timestamp_id).state) == registry_updated_at
+    timestamp = hass.states.get(timestamp_id).state
+    if registry_exists:
+        assert manager.registry_status()["station_count"] == 1
+        assert manager.registry_station_types() == ("Autostradale", "Stradale")
+        assert dt_util.parse_datetime(timestamp) == registry_updated_at
+    else:
+        assert manager.registry_status()["station_count"] == 0
+        assert manager.registry_station_types() == ()
+        assert timestamp == STATE_UNKNOWN
+        assert not await hass.async_add_executor_job(metadata.exists)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

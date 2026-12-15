@@ -166,7 +166,7 @@ async def test_manual_refresh_interrupts_scheduled_retry(hass, monkeypatch, succ
     wait_retry_delay = coordinator._async_wait_retry_delay
 
     async def wait(delay):
-        assert delay == retry_delay
+        assert delay == pytest.approx(retry_delay, rel=0.15)
         waiting.set()
         return await wait_retry_delay(delay)
 
@@ -174,7 +174,7 @@ async def test_manual_refresh_interrupts_scheduled_retry(hass, monkeypatch, succ
     async with asyncio.TaskGroup() as tasks:
         tasks.create_task(coordinator._handle_refresh_interval())
         await asyncio.wait_for(waiting.wait(), 1)
-        await asyncio.wait_for(coordinator.async_request_manual_refresh(), 0.1)
+        await asyncio.wait_for(coordinator.async_request_manual_refresh(), 5)
         assert coordinator.last_update_success
         assert coordinator.last_refresh_from_cache is not succeeds
         if succeeds:

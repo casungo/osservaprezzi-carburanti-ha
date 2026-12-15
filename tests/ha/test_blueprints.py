@@ -116,7 +116,6 @@ def test_blueprints_are_consistent() -> None:
         for field in ("name", "description"):
             assert isinstance(metadata.get(field), str), (path, field)
             assert metadata[field].strip(), (path, field)
-        assert metadata["homeassistant"]["min_version"] == "2026.3.0"
         for field in ("triggers", "conditions", "actions"):
             assert isinstance(blueprint[field], list), (path, field)
         assert all(

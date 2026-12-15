@@ -5,4 +5,5 @@ coverage
 cronsim>=2.7
 mypy
 pytest
+PyYAML
 ruff

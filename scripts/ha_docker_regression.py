@@ -38,7 +38,7 @@ LOG_TAIL_LINE_LIMIT = 80
 LIVED_HISTORY_DAYS = 14
 LIVED_BOOT_COUNT = 4
 _CONTAINER_NAMES_LOCK = Lock()
-UPGRADE_FROM_TAG = "v2.8.0"
+DEFAULT_UPGRADE_TAGS = ("v2.8.0", "v3.0.0")
 
 
 def _log_tail(logs: str, line_limit: int = LOG_TAIL_LINE_LIMIT) -> str:
@@ -160,7 +160,7 @@ def _extract_tagged_integration(repo_root: Path, destination: Path, tag: str) ->
     destination.mkdir(parents=True, exist_ok=True)
     with archive_path.open("wb") as archive_file:
         result = subprocess.run(
-            ["git", "archive", "--format=tar", tag, f"custom_components/{DOMAIN}"],
+            ["git", "archive", "--format=tar", f"refs/tags/{tag}", f"custom_components/{DOMAIN}"],
             cwd=repo_root,
             stdout=archive_file,
             stderr=subprocess.PIPE,
@@ -794,7 +794,12 @@ def _run_profile(
 
 
 def run_regression(
-    image: str, timeout: int, keep: bool, station_ids: list[str], workers: int = 2
+    image: str,
+    timeout: int,
+    keep: bool,
+    station_ids: list[str],
+    workers: int = 2,
+    upgrade_tags: tuple[str, ...] = DEFAULT_UPGRADE_TAGS,
 ) -> None:
     """Run the Docker regression workflow."""
     docker_env = os.environ.copy()
@@ -813,44 +818,45 @@ def run_regression(
     temp_dir = Path(tempfile.mkdtemp(prefix=f"{DOMAIN}_ha_"))
     container_names: list[str] = []
     try:
-        previous_source = _extract_tagged_integration(
-            repo_root, temp_dir / "previous-source", UPGRADE_FROM_TAG
-        )
-        previous_version = _integration_version(previous_source)
         current_version = _integration_version(repo_root)
-        if previous_version == current_version:
-            raise AssertionError(
-                f"Upgrade profile is not testing a version change: {previous_version}"
-            )
+        previous_sources = [
+            (tag, _extract_tagged_integration(repo_root, temp_dir / f"source-{index}", tag))
+            for index, tag in enumerate(dict.fromkeys(upgrade_tags), start=1)
+        ]
 
         def upgrade_and_fresh() -> None:
-            upgrade_output = temp_dir / "upgrade"
-            upgrade_output.mkdir()
-            upgrade_dir, upgrade_persisted, upgrade_aged = _build_lived_profile(
-                repo_root,
-                upgrade_output,
-                image,
-                timeout,
-                station_ids,
-                docker_env,
-                integration_root=previous_source,
-            )
-            _replace_integration(repo_root, upgrade_dir)
-            _copy_probe(repo_root, upgrade_dir)
-            _restore_config_ownership(str(upgrade_dir), image, docker_env)
-            _assert_persisted_profile(upgrade_dir)
-            _assert_aged_profile(upgrade_dir)
-            print(f"Upgrade profile: {previous_version} -> {current_version}")
-            _run_profile(
-                upgrade_dir,
-                "upgrade",
-                image,
-                timeout,
-                station_ids,
-                docker_env,
-                container_names,
-                keep,
-            )
+            for index, (tag, previous_source) in enumerate(previous_sources, start=1):
+                previous_version = _integration_version(previous_source)
+                upgrade_output = temp_dir / f"upgrade-{index}"
+                upgrade_output.mkdir()
+                upgrade_dir, upgrade_persisted, upgrade_aged = _build_lived_profile(
+                    repo_root,
+                    upgrade_output,
+                    image,
+                    timeout,
+                    station_ids,
+                    docker_env,
+                    integration_root=previous_source,
+                )
+                _replace_integration(repo_root, upgrade_dir)
+                _copy_probe(repo_root, upgrade_dir)
+                _restore_config_ownership(str(upgrade_dir), image, docker_env)
+                _assert_persisted_profile(upgrade_dir)
+                _assert_aged_profile(upgrade_dir)
+                print(
+                    f"Upgrade profile: {tag} ({previous_version}) -> checkout ({current_version})"
+                )
+                _run_profile(
+                    upgrade_dir,
+                    "upgrade",
+                    image,
+                    timeout,
+                    station_ids,
+                    docker_env,
+                    container_names,
+                    keep,
+                )
+                print(f"Upgrade profile before run: {upgrade_persisted}, {upgrade_aged}")
             fresh_dir = temp_dir / "fresh"
             fresh_dir.mkdir()
             _copy_integration(repo_root, fresh_dir)
@@ -858,7 +864,6 @@ def run_regression(
             _run_profile(
                 fresh_dir, "fresh", image, timeout, station_ids, docker_env, container_names, keep
             )
-            print(f"Upgrade profile before run: {upgrade_persisted}, {upgrade_aged}")
 
         def lived_and_recovery() -> None:
             lived_dir, persisted_summary, aged_summary = _build_lived_profile(
@@ -939,6 +944,13 @@ def main() -> int:
         dest="station_ids",
         help="Station ID to configure; repeat for multiple stations",
     )
+    parser.add_argument(
+        "--upgrade-from",
+        action="append",
+        metavar="TAG",
+        help="Build a persisted profile from this tag; repeat to select multiple source tags "
+        "(default: v2.8.0 and v3.0.0)",
+    )
     parser.add_argument("--workers", type=int, default=2, help="Parallel profile branches")
     args = parser.parse_args()
     if args.workers < 1:
@@ -946,7 +958,14 @@ def main() -> int:
     station_ids = args.station_ids or list(DEFAULT_STATION_IDS)
 
     try:
-        run_regression(args.image, args.timeout, args.keep, station_ids, args.workers)
+        run_regression(
+            args.image,
+            args.timeout,
+            args.keep,
+            station_ids,
+            args.workers,
+            tuple(args.upgrade_from) if args.upgrade_from else DEFAULT_UPGRADE_TAGS,
+        )
     except Exception as err:
         print(f"Home Assistant Docker regression failed: {err}", file=sys.stderr)
         return 1

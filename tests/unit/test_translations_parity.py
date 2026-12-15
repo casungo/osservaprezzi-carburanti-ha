@@ -119,10 +119,13 @@ def test_icon_translation_keys() -> None:
     strings = translations()[0]
     icons = json.loads((ROOT / "icons.json").read_text(encoding="utf-8"))
     assert icons["services"].keys() == strings["services"].keys()
-    for platform, entities in icons["entity"].items():
-        assert platform in strings["entity"]
-        orphaned = entities.keys() - strings["entity"][platform].keys()
+    assert icons["entity"].keys() == strings["entity"].keys()
+    for platform, entities in strings["entity"].items():
+        icon_keys = icons["entity"][platform].keys()
+        orphaned = icon_keys - entities.keys()
         assert not orphaned, f"Orphaned {platform} icons: {sorted(orphaned)}"
+        missing = entities.keys() - icon_keys
+        assert not missing, f"Missing {platform} icons: {sorted(missing)}"
 
 
 def test_static_translation_keys() -> None:

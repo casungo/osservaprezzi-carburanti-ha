@@ -5,8 +5,8 @@ __pycache__/
 *.so
 
 # Virtual environments
-.venv/
-.venv-ha/
+.venv
+.venv-ha
 venv/
 env/
 
@@ -15,6 +15,8 @@ env/
 .coverage
 .coverage.*
 htmlcov/
+/coverage-unit
+/coverage-ha
 .mypy_cache/
 .ruff_cache/
 

@@ -14,8 +14,10 @@ import pytest
 
 sys.path.insert(0, ".")
 
-from custom_components.osservaprezzi_carburanti import api
+from custom_components.osservaprezzi_carburanti import api, csv_manager
 from custom_components.osservaprezzi_carburanti.api import fetch_station_data
+from custom_components.osservaprezzi_carburanti.const import CSV_URL
+from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
 from custom_components.osservaprezzi_carburanti.models import (
     StationPayload,
 )
@@ -23,6 +25,11 @@ from custom_components.osservaprezzi_carburanti.models import (
 LIVE_API_ENV = "OSSERVAPREZZI_LIVE_API"
 KNOWN_STATION_ID = os.environ.get("OSSERVAPREZZI_LIVE_STATION_ID", "54233")
 _LOGGER = logging.getLogger(__name__)
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get(LIVE_API_ENV) != "1",
+    reason=f"set {LIVE_API_ENV}=1 to run live upstream contract tests",
+)
 
 
 async def _fetch_station_data_with_retry(hass: object, station_id: str) -> StationPayload:
@@ -46,10 +53,6 @@ async def _fetch_station_data_with_retry(hass: object, station_id: str) -> Stati
     raise AssertionError("unreachable")
 
 
-@pytest.mark.skipif(
-    os.environ.get(LIVE_API_ENV) != "1",
-    reason=f"set {LIVE_API_ENV}=1 to run live upstream contract tests",
-)
 def test_live_station_api_shape_is_compatible(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _run() -> None:
         async with aiohttp.ClientSession() as session:
@@ -67,3 +70,39 @@ def test_live_station_api_shape_is_compatible(monkeypatch: pytest.MonkeyPatch) -
         assert isinstance(payload.get("services"), list)
 
     asyncio.run(_run())
+
+
+async def _fetch_registry_with_retry(session: aiohttp.ClientSession) -> str:
+    for attempt in (1, 2):
+        try:
+            async with session.get(CSV_URL, timeout=aiohttp.ClientTimeout(total=20)) as response:
+                # Retry upstream errors, but require 200 even for other successful statuses.
+                if response.status >= 500:
+                    response.raise_for_status()
+                assert response.status == 200, f"Registry returned HTTP {response.status}"
+                return await response.text()
+        except (aiohttp.ClientConnectionError, aiohttp.ClientResponseError, TimeoutError) as err:
+            if attempt == 2:
+                raise
+            _LOGGER.warning("Live registry request failed, retrying: %s", err)
+            await asyncio.sleep(5)
+
+    raise AssertionError("unreachable")
+
+
+def test_live_registry_csv_is_compatible(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _run() -> str:
+        async with aiohttp.ClientSession() as session:
+            return await _fetch_registry_with_retry(session)
+
+    content = asyncio.run(_run())
+    lines = content.splitlines()
+    assert len(lines) >= 3, "Expected a preamble, header, and station rows"
+    monkeypatch.setattr(csv_manager, "async_get_clientsession", MagicMock())
+    manager = CSVStationManager(MagicMock())
+    success, separator, stations = manager._parse_csv_content_to_cache(content)
+    assert separator in {"|", ";"}
+    columns = manager._build_column_indices(lines[1], separator)
+    assert all(index >= 0 for index in columns.values()), f"Unexpected CSV header: {lines[1]}"
+    assert success, "The integration could not parse the live registry"
+    assert stations

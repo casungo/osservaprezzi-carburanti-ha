@@ -492,7 +492,7 @@ entity reads. Existing entity IDs and config-entry data remain compatible, with 
 - The live MIMIT payload contract passed. The Home Assistant Docker regression passed `fresh`,
   `lived`, `upgrade`, `outage`, and `recovery`, including upgrade from `v2.6.0-beta.1`.
 - Ruff, mypy, and hassfest passed locally. The release comparison procedure is documented in
-  [docs/release-validation.md](docs/release-validation.md); raw samples accompanied the
+  [docs/release-validation.md](https://github.com/casungo/osservaprezzi-carburanti-ha/blob/v2.7.0-beta.1/docs/release-validation.md); raw samples accompanied the
   `v2.7.0-beta.1` release.
 - Add `make soak` for a separately supervised duration comparison of the two versions. It
   records cron timing, reload behavior, controlled outage and recovery, RSS, and Recorder growth.
@@ -501,7 +501,7 @@ entity reads. Existing entity IDs and config-entry data remain compatible, with 
   responses in about eight seconds after service returned. Both observed eight cron callbacks,
   three reloads, and no leftover timers, listeners or named tasks. This run is too short to
   estimate memory slope; no 24-hour result is claimed. See
-  [docs/release-validation.md](docs/release-validation.md).
+  [docs/release-validation.md](https://github.com/casungo/osservaprezzi-carburanti-ha/blob/v2.7.0-beta.1/docs/release-validation.md).
 
 The performance numbers are synthetic microbenchmarks, not end-to-end startup or MIMIT latency
 measurements.

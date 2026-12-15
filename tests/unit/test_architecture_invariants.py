@@ -5,7 +5,12 @@ from __future__ import annotations
 import ast
 import json
 import re
+import struct
+from functools import cache
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import yaml
 
 from custom_components.osservaprezzi_carburanti import const
 
@@ -80,7 +85,7 @@ def test_manifest_invariants() -> None:
 
 
 def test_bundled_brand_images() -> None:
-    """Require the local integration brand images to be PNGs."""
+    """Check brand PNG metadata and size without an image decoder."""
     for filename in (
         "icon.png",
         "icon@2x.png",
@@ -91,9 +96,78 @@ def test_bundled_brand_images() -> None:
     ):
         path = COMPONENT_ROOT / "brand" / filename
         assert path.is_file(), f"Missing brand image {filename}"
-        assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), (
-            f"Invalid PNG signature in brand image {filename}"
-        )
+        png = path.read_bytes()
+        assert len(png) <= 250_000, f"{filename} exceeds 250 KB"
+        assert png.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), filename
+        assert len(png) >= 33, f"Incomplete IHDR in {filename}"
+        width, height = struct.unpack_from(">II", png, 16)
+        side = 512 if "@2x" in filename else 256
+        assert height == side, filename
+        if filename.startswith("icon"):
+            assert width == side, filename
+        else:
+            assert side <= width <= 5 * side, filename
+
+
+def test_hacs_blueprint_and_manifest_metadata() -> None:
+    """Check shared identity, HA compatibility, and the integration release version."""
+    hacs = json.loads((REPO_ROOT / "hacs.json").read_text(encoding="utf-8"))
+    manifest = json.loads((COMPONENT_ROOT / "manifest.json").read_text(encoding="utf-8"))
+    assert hacs["name"] == manifest["name"]
+    assert manifest["domain"] == const.DOMAIN == COMPONENT_ROOT.name
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert re.search(rf"^## \[{re.escape(manifest['version'])}\](?:\s|$)", changelog, re.M)
+
+    blueprint_root = REPO_ROOT / "blueprints"
+    blueprints = sorted(blueprint_root.rglob("*.yaml")) + sorted(blueprint_root.rglob("*.yml"))
+    assert blueprints, "No blueprints found"
+    for path in blueprints:
+        # Metadata only. BaseLoader leaves HA's tagged !input references as plain scalars.
+        document = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)  # noqa: S506
+        metadata = document["blueprint"]
+        assert metadata["homeassistant"]["min_version"] == hacs["homeassistant"], path
+        assert path.relative_to(blueprint_root).parts[:-1] == (
+            metadata["domain"],
+            manifest["domain"],
+        ), path
+
+
+def test_quality_scale_rules() -> None:
+    """Validate rule states and verify the artifacts of completed rules."""
+    quality_scale = yaml.safe_load(
+        (COMPONENT_ROOT / "quality_scale.yaml").read_text(encoding="utf-8")
+    )
+    assert isinstance(quality_scale, dict)
+    assert quality_scale.keys() == {"rules"}
+    rules = quality_scale["rules"]
+    assert isinstance(rules, dict)
+    assert rules
+    statuses = {}
+    for rule, entry in rules.items():
+        assert isinstance(rule, str)
+        assert rule.strip()
+        assert isinstance(entry, (str, dict)), rule
+        if isinstance(entry, dict):
+            assert "status" in entry, rule
+            assert entry.keys() <= {"status", "comment"}, rule
+            status = entry["status"]
+        else:
+            status = entry
+        assert status in ("done", "exempt", "todo"), rule
+        if status == "exempt":
+            assert isinstance(entry, dict), rule
+            comment = entry.get("comment")
+            assert isinstance(comment, str), rule
+            assert comment.strip(), rule
+        statuses[rule] = status
+
+    for rule, artifact in {
+        "diagnostics": "diagnostics.py",
+        "repair-issues": "repairs.py",
+        "icon-translations": "icons.json",
+        "brands": "brand/icon.png",
+    }.items():
+        assert (statuses[rule] == "done") == (COMPONENT_ROOT / artifact).is_file(), rule
 
 
 def test_no_raw_aiohttp_client_session_in_component() -> None:
@@ -263,27 +337,56 @@ def test_unit_requirements_exclude_home_assistant_and_voluptuous() -> None:
         )
 
 
+@cache
+def _markdown_content(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    return re.sub(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ 	]*$", "", text, flags=re.M | re.S)
+
+
+@cache
+def _markdown_anchors(path: Path) -> set[str]:
+    text = _markdown_content(path)
+    anchors = set(re.findall(r"""<a\b[^>]*\b(?:name|id)=["']([^"']+)["']""", text))
+    headings = re.finditer(r"^ {0,3}#{1,6}[ \t]+(.+?)\s*#*\s*$|^([^\n]+)\n[=-]+[ \t]*$", text, re.M)
+    generated: set[str] = set()
+    for match in headings:
+        heading = match.group(1) or match.group(2)
+        heading = re.sub(r"\[([^\]]+)\]\([^)]*\)|<[^>]+>", r"\1", heading)
+        slug = re.sub(r"[^\w -]", "", heading.strip().lower()).replace(" ", "-")
+        anchor = slug
+        suffix = 1
+        while anchor in generated:
+            anchor = f"{slug}-{suffix}"
+            suffix += 1
+        generated.add(anchor)
+    return anchors | generated
+
+
 def test_markdown_local_links_resolve() -> None:
-    """Ensure every local relative link in repository Markdown docs resolves to an existing path."""
+    """Ensure local Markdown links and images resolve, including heading fragments."""
     markdown_files = [
         REPO_ROOT / "README.md",
         REPO_ROOT / "README.it.md",
-        *sorted((REPO_ROOT / "docs").glob("*.md")),
+        REPO_ROOT / "CHANGELOG.md",
+        *sorted((REPO_ROOT / "docs").rglob("*.md")),
     ]
-    link_pattern = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
+    # Match the destination after the label so a linked image exposes both targets.
+    link_pattern = re.compile(r"\]\([ \t]*(?:<([^>\n]*)>|((?:[^()\s]|\([^()\n]*\))+))(?=\s|\))")
     broken: list[str] = []
     for doc_path in markdown_files:
-        if not doc_path.is_file():
-            continue
-        text = doc_path.read_text(encoding="utf-8")
-        for match in link_pattern.finditer(text):
-            raw_target = match.group(1).strip().split()[0]
-            if raw_target.startswith(("http://", "https://", "mailto:", "#")) or not raw_target:
+        for match in link_pattern.finditer(_markdown_content(doc_path)):
+            raw_target = match.group(1) or match.group(2) or ""
+            target = urlsplit(raw_target)
+            if target.scheme or target.netloc:
                 continue
-            path_part = raw_target.split("#", maxsplit=1)[0]
-            if not path_part:
-                continue
-            resolved = (doc_path.parent / path_part).resolve()
-            if not resolved.exists():
+            resolved = (
+                (doc_path.parent / unquote(target.path)).resolve() if target.path else doc_path
+            )
+            fragment = unquote(target.fragment)
+            if not resolved.exists() or (
+                fragment
+                and resolved.suffix.lower() == ".md"
+                and fragment not in _markdown_anchors(resolved)
+            ):
                 broken.append(f"{doc_path.relative_to(REPO_ROOT)} -> {raw_target}")
     assert not broken, "Broken local Markdown link(s):\n" + "\n".join(broken)

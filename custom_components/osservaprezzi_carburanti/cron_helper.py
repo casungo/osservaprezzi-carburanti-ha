@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-from datetime import datetime
+from typing import TYPE_CHECKING
 
 from cronsim import CronSim
 from cronsim import CronSimError as CronSimError
 
 from homeassistant.util import dt as dt_util
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 
 def validate_cron_expression(cron_expr: str) -> bool:

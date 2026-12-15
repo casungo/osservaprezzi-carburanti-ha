@@ -610,7 +610,9 @@ def test_search_registry_service_handles_missing_timestamp_and_error(
 def test_two_entries_share_one_manager_and_registry_timer(monkeypatch) -> None:
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(csv_module, "CSVStationManager", FakeCSVManager)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module, "async_track_point_in_utc_time", lambda *args: lambda: None)
     registry_listener = MagicMock()
     track_registry = MagicMock(return_value=registry_listener)
@@ -719,7 +721,9 @@ def test_setup_entry_rolls_back_when_platform_forwarding_fails(
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", TrackingCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", TrackingCoordinator)
     monkeypatch.setattr(init_module, "get_shared_csv_manager", get_shared_manager)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
 
     def track_registry(hass, callback, interval):
         listener = MagicMock()
@@ -892,7 +896,9 @@ def test_setup_entry_adds_registry_timer_to_manager_created_by_config_flow(
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(csv_module, "CSVStationManager", FakeCSVManager)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module, "async_track_point_in_utc_time", lambda *args: lambda: None)
     registry_listener = MagicMock()
     track_registry = MagicMock(return_value=registry_listener)
@@ -1173,7 +1179,7 @@ def test_setup_entry_scheduled_refresh_reschedules(monkeypatch, caplog, schedule
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     cron = "invalid cron" if schedule_error else "0 6 * * *"
-    next_run = datetime(2026, 1, 1)
+    next_run = datetime(2026, 1, 1, tzinfo=UTC)
 
     def get_next_run_time(expression):
         if schedule_error and expression == cron:
@@ -1211,7 +1217,7 @@ def test_setup_entry_scheduled_refresh_reschedules(monkeypatch, caplog, schedule
 
     assert asyncio.run(init_module.async_setup_entry(hass, _as_hub(entry))) is True
     coordinator = next(iter(entry.runtime_data.stations.values())).coordinator
-    asyncio.run(callbacks[0](datetime(2026, 1, 1)))
+    asyncio.run(callbacks[0](datetime(2026, 1, 1, tzinfo=UTC)))
 
     assert coordinator.refresh_calls == 1
     assert len(callbacks) == 2
@@ -1236,7 +1242,9 @@ def test_scheduled_refresh_does_not_rearm_after_unload(monkeypatch) -> None:
 
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", BlockingCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", BlockingCoordinator)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: FakeEntityRegistry({}))
     callbacks = []
 
@@ -1260,7 +1268,7 @@ def test_scheduled_refresh_does_not_rearm_after_unload(monkeypatch) -> None:
 
     async def run_race() -> None:
         assert await init_module.async_setup_entry(hass, _as_hub(entry)) is True
-        refresh = asyncio.create_task(callbacks[0](datetime(2026, 1, 1)))
+        refresh = asyncio.create_task(callbacks[0](datetime(2026, 1, 1, tzinfo=UTC)))
         await started.wait()
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
         assert await init_module.async_unload_entry(hass, entry)
@@ -1284,7 +1292,9 @@ def test_old_scheduled_refresh_does_not_overwrite_reload_listener(monkeypatch) -
 
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", BlockingCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", BlockingCoordinator)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: FakeEntityRegistry({}))
     callbacks = []
 
@@ -1310,7 +1320,7 @@ def test_old_scheduled_refresh_does_not_overwrite_reload_listener(monkeypatch) -
 
     async def run_race() -> None:
         assert await init_module.async_setup_entry(hass, _as_hub(entry)) is True
-        refresh = asyncio.create_task(callbacks[0](datetime(2026, 1, 1)))
+        refresh = asyncio.create_task(callbacks[0](datetime(2026, 1, 1, tzinfo=UTC)))
         await started.wait()
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
         assert await init_module.async_unload_entry(hass, entry)
@@ -1367,7 +1377,9 @@ def test_setup_entry_runs_refresh_in_background(monkeypatch) -> None:
 
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", DelayedCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", DelayedCoordinator)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module, "async_track_point_in_utc_time", lambda *args: lambda: None)
     monkeypatch.setattr(init_module, "async_track_time_interval", lambda *args: lambda: None)
     hass, _ = _build_hass_with_services()
@@ -1396,7 +1408,9 @@ def test_setup_entry_runs_refresh_in_background(monkeypatch) -> None:
 def test_unsuccessful_refresh_leaves_station_not_found_issue_unchanged(monkeypatch) -> None:
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module, "async_track_point_in_utc_time", lambda *args: lambda: None)
     monkeypatch.setattr(init_module, "async_track_time_interval", lambda *args: lambda: None)
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: FakeEntityRegistry({}))

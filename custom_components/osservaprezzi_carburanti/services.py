@@ -5,9 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterator, Mapping
 from functools import partial
-from typing import Any, cast
-
-import voluptuous as vol
+from typing import TYPE_CHECKING, Any, cast
 
 import homeassistant.helpers.config_validation as cv
 from homeassistant.config_entries import ConfigEntryState
@@ -25,11 +23,10 @@ from homeassistant.helpers.target import (
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_PRICE_STALE_HOURS,
     CSV_REGISTRY_STALE_ISSUE,
-    DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     HUB_UNIQUE_ID,
+    LEGACY_MARKET_SUMMARY_DEVICE_ID,
     SERVICE_CLEAR_CACHE,
     SERVICE_COMPARE_STATIONS,
     SERVICE_FORCE_CSV_UPDATE,
@@ -37,20 +34,25 @@ from .const import (
     SERVICE_SEARCH_REGISTRY,
     ServiceMode,
 )
-from .coordinator import CarburantiDataUpdateCoordinator
+from .coordinator import CarburantiDataUpdateCoordinator as CarburantiDataUpdateCoordinator  # noqa: TC001
 from .csv_manager import RegistryUnavailableError, get_shared_csv_manager
 from .data_helpers import (
     as_coordinate,
     fuel_display_name,
     fuel_unit,
     parse_coordinate,
+    parse_fuel_key,
     station_display_name,
 )
 from .discovery import find_nearby_stations, find_stations_by_area, haversine_distance_km
-from .models import ProcessedPayload, ProcessedStationInfo
+from .options_helpers import effective_station_options
 from .price_metadata import finite_price, price_metadata
 from .runtime import get_domain_data
 from .schedule import is_station_open
+from .schema import automation_schema as vol
+
+if TYPE_CHECKING:
+    from .models import ProcessedPayload, ProcessedStationInfo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -211,7 +213,8 @@ def _station_targets(
             station_ids.update(
                 identifier
                 for domain, identifier in device.identifiers
-                if domain == DOMAIN and identifier not in {HUB_UNIQUE_ID, "market_summary"}
+                if domain == DOMAIN
+                and identifier not in {HUB_UNIQUE_ID, LEGACY_MARKET_SUMMARY_DEVICE_ID}
             )
     entities = er.async_get(hass)
     for entity_id in selected.referenced | selected.indirectly_referenced:
@@ -331,20 +334,18 @@ def _comparison_fuels(
     coordinator: CarburantiDataUpdateCoordinator, payload: ProcessedPayload
 ) -> dict[str, dict[str, Any]]:
     """Build the fuel prices and metadata shown for a station."""
-    station_options = {
-        **getattr(getattr(coordinator, "config_entry", None), "options", {}),
-        **coordinator.subentry.data,
-    }
-    configured_stale_hours = station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS)
+    station_options = effective_station_options(
+        getattr(coordinator, "config_entry", None), coordinator.subentry
+    )
     fuels: dict[str, dict[str, Any]] = {}
     for fuel_key, fuel_info in payload.get("fuels", {}).items():
         meta = price_metadata(
             price=fuel_info.get("price"),
             previous_price=fuel_info.get("previous_price"),
             last_update=fuel_info.get("last_update"),
-            stale_hours=configured_stale_hours,
+            stale_hours=cast("int", station_options.stale_hours),
         )
-        fuel_name_raw = fuel_key.rsplit("_", 1)[0]
+        fuel_name_raw, _ = parse_fuel_key(fuel_key)
         fuels[fuel_key] = {
             "price": fuel_info.get("price"),
             "unit": fuel_unit(fuel_name_raw),
@@ -386,7 +387,7 @@ def _rank_station_fuels(
             continue
         if exclude_stale and fuel_entry.get("price_is_stale") is True:
             continue
-        fuel_name_raw = fuel_key.rsplit("_", 1)[0]
+        fuel_name_raw, _ = parse_fuel_key(fuel_key)
         display_fuel = fuel_display_name(fuel_name_raw)
         if (
             fuel_filter
@@ -487,7 +488,7 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
                 (max_price_by_unit[item["unit"]] - item["price"]) * quantity, 2
             )
 
-    return cast(ServiceResponse, {"stations": comparison, "ranking": ranking})
+    return cast("ServiceResponse", {"stations": comparison, "ranking": ranking})
 
 
 async def _handle_refresh_prices(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
@@ -503,7 +504,7 @@ async def _handle_refresh_prices(hass: HomeAssistant, call: ServiceCall) -> Serv
     await async_refresh_coordinators(coordinators, "Price refresh")
     refreshed_station_ids = [coordinator.station_id for _, coordinator in coordinators]
     return cast(
-        ServiceResponse,
+        "ServiceResponse",
         {
             "refreshed_station_ids": refreshed_station_ids,
             "refreshed_count": len(refreshed_station_ids),

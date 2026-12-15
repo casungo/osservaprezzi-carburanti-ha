@@ -26,8 +26,8 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.osservaprezzi_carburanti import (
     async_migrate_entry,
-    config_flow,
     diagnostics,
+    flow_discovery,
 )
 from custom_components.osservaprezzi_carburanti.const import (
     CONF_CRON_EXPRESSION,
@@ -361,7 +361,7 @@ async def test_subentry_add_and_reconfigure(hass, monkeypatch):
     entry = hub("123")
     entry.add_to_hass(hass)
     monkeypatch.setattr(
-        config_flow, "_validate_station", AsyncMock(return_value={"name": "Station"})
+        flow_discovery, "_validate_station", AsyncMock(return_value={"name": "Station"})
     )
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
@@ -683,6 +683,10 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
             hass, entry, station_device
         )
         assert station_diagnostics == {
+            **{
+                key: config_diagnostics[key]
+                for key in ("integration_version", "ha_version", "python_version")
+            },
             "loaded": True,
             "station": config_diagnostics["stations"][subentry.subentry_id],
             "registry": hub_diagnostics["registry"],

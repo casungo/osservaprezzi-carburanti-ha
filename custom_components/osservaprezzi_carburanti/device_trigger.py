@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-import voluptuous as vol
+from typing import TYPE_CHECKING
 
 from homeassistant.components.device_automation import DEVICE_TRIGGER_BASE_SCHEMA
 from homeassistant.components.device_automation.exceptions import InvalidDeviceAutomationConfig
 from homeassistant.components.homeassistant.triggers import event as event_trigger
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant
-from homeassistant.helpers.trigger import TriggerActionType, TriggerInfo
-from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, EVENT_PRICE_CHANGED, PriceDirection
 from .entity import station_id_for_device
+from .schema import automation_schema as vol
+
+if TYPE_CHECKING:
+    from homeassistant.core import CALLBACK_TYPE, HomeAssistant
+    from homeassistant.helpers.trigger import TriggerActionType, TriggerInfo
+    from homeassistant.helpers.typing import ConfigType
 
 _PRICE_DIRECTIONS = {
     "price_changed": None,

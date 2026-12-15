@@ -14,11 +14,15 @@ import pytest
 
 sys.path.insert(0, ".")
 
+from typing import TYPE_CHECKING
+
 from custom_components.osservaprezzi_carburanti import api
 from custom_components.osservaprezzi_carburanti.api import fetch_station_data
-from custom_components.osservaprezzi_carburanti.models import (
-    StationPayload,
-)
+
+if TYPE_CHECKING:
+    from custom_components.osservaprezzi_carburanti.models import (
+        StationPayload,
+    )
 
 LIVE_API_ENV = "OSSERVAPREZZI_LIVE_API"
 KNOWN_STATION_ID = os.environ.get("OSSERVAPREZZI_LIVE_STATION_ID", "54233")

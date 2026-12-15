@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
+from platform import python_version
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -70,6 +73,10 @@ def test_diagnostics_redacts_station_and_omits_location() -> None:
     entry.subentries["sub"].data["latitude"] = 41.9
     result = asyncio.run(diagnostics.async_get_config_entry_diagnostics(SimpleNamespace(), entry))
 
+    manifest = Path(diagnostics.__file__).with_name("manifest.json")
+    assert result["integration_version"] == json.loads(manifest.read_text())["version"]
+    assert result["ha_version"] == "2026.3.0"
+    assert result["python_version"] == python_version()
     station = result["stations"]["sub"]
     assert result["entry"]["data"][CONF_STATION_ID] == "**REDACTED**"
     assert "address" not in result["entry"]["data"]
@@ -171,7 +178,14 @@ def test_station_device_diagnostics(loaded, registry_status) -> None:
         assert result["station"]["coordinator"]["fuel_count"] == 0
     else:
         assert result["station"]["coordinator"] is None
-    assert set(result) == {"loaded", "station", "registry"}
+    assert set(result) == {
+        "loaded",
+        "station",
+        "registry",
+        "integration_version",
+        "ha_version",
+        "python_version",
+    }
 
 
 def test_unknown_device_diagnostics(registry_status) -> None:
@@ -182,5 +196,11 @@ def test_unknown_device_diagnostics(registry_status) -> None:
         diagnostics.async_get_device_diagnostics(SimpleNamespace(data={}), entry, device)
     )
 
-    assert result == {"loaded": False, "station": None}
+    assert result == {
+        "loaded": False,
+        "station": None,
+        "integration_version": diagnostics._integration_version(),
+        "ha_version": "2026.3.0",
+        "python_version": python_version(),
+    }
     registry_status.assert_not_called()

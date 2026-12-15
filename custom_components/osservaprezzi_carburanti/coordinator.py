@@ -2,14 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import aiohttp
 
-from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -17,18 +14,31 @@ from homeassistant.util import dt as dt_util
 from .api import INTERACTIVE_MAX_WAIT_SECONDS, fetch_station_data, parse_retry_after_seconds
 from .const import (
     CONF_STATION_ID,
-    CONF_TRACKED_FUELS,
-    CONF_TRACKED_SERVICE_MODES,
     DOMAIN,
     EVENT_PRICE_CHANGED,
+    LEGACY_SERVICE_MODE_SERVED,
     PriceDirection,
     ServiceMode,
 )
-from .csv_manager import CSVStationManager
-from .data_helpers import fuel_display_name, fuel_unit, normalize_service_mode, parse_coordinate
+from .data_helpers import (
+    fuel_display_name,
+    fuel_unit,
+    is_fuel_tracked,
+    normalize_service_mode,
+    parse_coordinate,
+)
 from .models import ProcessedFuel, ProcessedPayload, ProcessedStationInfo, StationPayload
+from .options_helpers import effective_station_options
 from .price_metadata import finite_price
-from .runtime import OsservaprezziConfigEntry
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.core import HomeAssistant
+
+    from .csv_manager import CSVStationManager
+    from .runtime import OsservaprezziConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,7 +100,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             )
             return
         if self._is_valid_cached_data(data):
-            self.data = cast(ProcessedPayload, data)
+            self.data = cast("ProcessedPayload", data)
             _LOGGER.info(
                 "Restored cached station payload for %s",
                 self.station_id,
@@ -293,7 +303,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         resolved_station = (
             self.csv_manager.get_station_by_id(str(station_id))
             if csv_station is _UNSET
-            else cast(Mapping[str, Any] | None, csv_station)
+            else cast("Mapping[str, Any] | None", csv_station)
         )
         if not resolved_station:
             _LOGGER.warning("Station %s not found in CSV data", station_id)
@@ -367,16 +377,16 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             "phoneNumber": data.get("phoneNumber"),
             "email": data.get("email"),
             "website": data.get("website"),
-            "latitude": cast(float, coordinates["latitude"]) if coordinates else None,
-            "longitude": cast(float, coordinates["longitude"]) if coordinates else None,
+            "latitude": cast("float", coordinates["latitude"]) if coordinates else None,
+            "longitude": cast("float", coordinates["longitude"]) if coordinates else None,
             "operator": csv_station.get("operator") if csv_station else None,
             "station_type": csv_station.get("station_type") if csv_station else None,
             "municipality": csv_station.get("municipality") if csv_station else None,
             "province": csv_station.get("province") if csv_station else None,
-            "coordinate_source": cast(str, coordinates.get("source")) if coordinates else None,
+            "coordinate_source": cast("str", coordinates.get("source")) if coordinates else None,
         }
         processed_data = cast(
-            ProcessedPayload,
+            "ProcessedPayload",
             {
                 "station_info": station_info,
                 "fuels": {},
@@ -386,21 +396,13 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             },
         )
 
-        station_options = {**self.config_entry.options, **self.subentry.data}
-        tracked_fuels = {
-            cleaned.lower()
-            for fuel in station_options.get(CONF_TRACKED_FUELS, [])
-            if (cleaned := str(fuel).strip())
-        }
-        tracked_service_modes = {
-            normalize_service_mode(mode)
-            for mode in station_options.get(CONF_TRACKED_SERVICE_MODES, [])
-        }
+        station_options = effective_station_options(self.config_entry, self.subentry)
+        tracked_fuels, tracked_service_modes = station_options.fuel_filters()
 
         for fuel in data.get("fuels", []):
             fuel_name = fuel.get("name", "Unknown")
             # Preserve the "servito" suffix in stored fuel keys and entity IDs.
-            service_type = ServiceMode.SELF if fuel.get("isSelf") else "servito"
+            service_type = ServiceMode.SELF if fuel.get("isSelf") else LEGACY_SERVICE_MODE_SERVED
             service_mode = normalize_service_mode(service_type)
             fuel_key = f"{fuel_name}_{service_type}"
             new_price = fuel.get("price")
@@ -420,11 +422,8 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                     and finite_new_price is not None
                     and finite_new_price > 0
                     and bus is not None
-                    and (not tracked_service_modes or service_mode in tracked_service_modes)
-                    and (
-                        not tracked_fuels
-                        or fuel_name.lower() in tracked_fuels
-                        or fuel_display_name(fuel_name).lower() in tracked_fuels
+                    and is_fuel_tracked(
+                        fuel_name, service_mode, tracked_fuels, tracked_service_modes
                     )
                 ):
                     bus.async_fire(

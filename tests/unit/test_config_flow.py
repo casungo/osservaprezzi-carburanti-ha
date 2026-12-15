@@ -62,11 +62,11 @@ def real_local_datetime(monkeypatch):
 def _make_response_error(status: int) -> aiohttp.ClientResponseError:
     """Create a minimal response error for tests."""
     return aiohttp.ClientResponseError(
-        request_info=cast(Any, None),
+        request_info=cast("Any", None),
         history=(),
         status=status,
         message="test",
-        headers=cast(Any, None),
+        headers=cast("Any", None),
     )
 
 
@@ -74,7 +74,7 @@ def test_validate_station_success(monkeypatch):
     hass_mock = AsyncMock()
     fetch_mock = AsyncMock(return_value={"id": "1234", "name": "Test Station"})
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.fetch_station_data",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.fetch_station_data",
         fetch_mock,
     )
 
@@ -87,7 +87,7 @@ def test_validate_station_success(monkeypatch):
 
 def test_validate_station_invalid_payload(monkeypatch):
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.fetch_station_data",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.fetch_station_data",
         AsyncMock(return_value={"id": "1234"}),
     )
 
@@ -97,7 +97,7 @@ def test_validate_station_invalid_payload(monkeypatch):
 
 def test_validate_station_not_found(monkeypatch):
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.fetch_station_data",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.fetch_station_data",
         AsyncMock(side_effect=_make_response_error(404)),
     )
 
@@ -111,7 +111,7 @@ def test_validate_station_not_found(monkeypatch):
 
 def test_validate_station_service_error(monkeypatch):
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.fetch_station_data",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.fetch_station_data",
         AsyncMock(side_effect=_make_response_error(500)),
     )
 
@@ -121,7 +121,7 @@ def test_validate_station_service_error(monkeypatch):
 
 def test_validate_station_rate_limit_has_distinct_error(monkeypatch):
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.fetch_station_data",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.fetch_station_data",
         AsyncMock(side_effect=_make_response_error(429)),
     )
 
@@ -131,7 +131,7 @@ def test_validate_station_rate_limit_has_distinct_error(monkeypatch):
 
 def test_validate_station_connection_error(monkeypatch):
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.fetch_station_data",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.fetch_station_data",
         AsyncMock(side_effect=aiohttp.ClientError("boom")),
     )
 
@@ -183,7 +183,7 @@ def test_config_flow_user_errors_show_form(
 ) -> None:
     flow = _make_config_flow(monkeypatch)
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow._validate_station",
+        "custom_components.osservaprezzi_carburanti.flow_discovery._validate_station",
         AsyncMock(side_effect=side_effect),
     )
 
@@ -214,7 +214,7 @@ def test_config_flow_validates_and_adds_duplicate_selection_once(
     flow._nearby_candidates = (_candidate(),)
     validate_mock = AsyncMock(return_value={"name": "Station"})
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow._validate_station",
+        "custom_components.osservaprezzi_carburanti.flow_discovery._validate_station",
         validate_mock,
     )
 
@@ -259,7 +259,7 @@ def test_config_flow_home_uses_stale_registry_notice(
         )
     )
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.get_shared_csv_manager",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.get_shared_csv_manager",
         lambda hass: manager,
     )
 
@@ -284,7 +284,7 @@ def test_config_flow_home_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     manager.registry_station_types = MagicMock(return_value=())
     manager.async_ensure_registry = AsyncMock(side_effect=RegistryUnavailableError("unavailable"))
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.get_shared_csv_manager",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.get_shared_csv_manager",
         lambda hass: manager,
     )
 
@@ -361,7 +361,7 @@ def test_config_flow_coordinates_search_with_filters(
         ),
     )
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.get_shared_csv_manager",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.get_shared_csv_manager",
         lambda hass: manager,
     )
 
@@ -403,7 +403,7 @@ def test_config_flow_area_reports_registry_error(
         async_ensure_registry=AsyncMock(side_effect=RegistryUnavailableError("offline")),
     )
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.get_shared_csv_manager",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.get_shared_csv_manager",
         lambda hass: manager,
     )
 
@@ -417,7 +417,7 @@ def test_home_search_retains_values_after_failure(monkeypatch) -> None:
     flow.hass.config.longitude = None
     manager = SimpleNamespace(registry_station_types=lambda: ())
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.get_shared_csv_manager",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.get_shared_csv_manager",
         lambda hass: manager,
     )
     flow.add_suggested_values_to_schema = MagicMock(side_effect=lambda schema, values: schema)
@@ -434,7 +434,7 @@ def test_failed_batch_selection_retains_choices_without_creating_hub(monkeypatch
     flow._nearby_candidates = (_candidate("123"), _candidate("456", name="Second station"))
     validate = AsyncMock(side_effect=[{"name": "First"}, CannotConnect("offline")])
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow._validate_station", validate
+        "custom_components.osservaprezzi_carburanti.flow_discovery._validate_station", validate
     )
     flow.add_suggested_values_to_schema = MagicMock(side_effect=lambda schema, values: schema)
     result = asyncio.run(flow.async_step_select_station({CONF_STATION_ID: ["123", "456"]}))
@@ -462,7 +462,7 @@ def test_stale_selection_of_only_configured_station_is_rejected(monkeypatch) -> 
     flow._configured_station_ids = MagicMock(return_value={"123"})
     validate = AsyncMock()
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow._validate_station", validate
+        "custom_components.osservaprezzi_carburanti.flow_discovery._validate_station", validate
     )
     flow.add_suggested_values_to_schema = MagicMock(side_effect=lambda schema, values: schema)
     result = asyncio.run(flow.async_step_select_station({CONF_STATION_ID: ["123"]}))
@@ -478,7 +478,7 @@ def test_station_type_selector_uses_cache_suggestions_without_loading_registry(
     manager = MagicMock()
     manager.registry_station_types = MagicMock(return_value=("Stradale", "Autostradale"))
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.get_shared_csv_manager",
+        "custom_components.osservaprezzi_carburanti.flow_discovery.get_shared_csv_manager",
         lambda hass: manager,
     )
 
@@ -500,7 +500,7 @@ def test_single_selected_station_validation_error(monkeypatch, exception, error)
     flow = _make_config_flow(monkeypatch)
     flow._nearby_candidates = (_candidate(),)
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow._validate_station",
+        "custom_components.osservaprezzi_carburanti.flow_discovery._validate_station",
         AsyncMock(side_effect=exception),
     )
     result = asyncio.run(flow.async_step_select_station({CONF_STATION_ID: ["123"]}))
@@ -554,7 +554,7 @@ def test_station_subentry_rejects_duplicate_without_validation(monkeypatch):
     flow, _, _ = _make_station_flow(monkeypatch)
     validate = AsyncMock()
     monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow._validate_station", validate
+        "custom_components.osservaprezzi_carburanti.flow_discovery._validate_station", validate
     )
     assert (
         asyncio.run(flow.async_step_station_id({CONF_STATION_ID: "123"}))["reason"]
@@ -749,6 +749,10 @@ def test_hub_options_offer_reported_and_saved_fuels(monkeypatch):
         selector_config,
     )
 
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.flow_schedule.SelectSelectorConfig",
+        selector_config,
+    )
     asyncio.run(flow.async_step_init())
 
     assert selector_config.call_args_list[2].kwargs["options"] == [

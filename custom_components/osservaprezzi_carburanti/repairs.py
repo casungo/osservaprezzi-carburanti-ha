@@ -1,17 +1,20 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
-from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowContext
 from homeassistant.helpers import issue_registry
 from homeassistant.helpers.storage import Store
 
-from .config_flow import DISCOVERY_STEPS, _StationDiscoveryMixin
 from .const import CONF_STATION_ID, DOMAIN, SUBENTRY_TYPE_STATION
-from .runtime import OsservaprezziConfigEntry
+from .flow_discovery import DISCOVERY_STEPS, _StationDiscoveryMixin
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.core import HomeAssistant
+
+    from .runtime import OsservaprezziConfigEntry
 
 
 async def async_create_fix_flow(

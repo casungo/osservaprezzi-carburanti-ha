@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from homeassistant.config_entries import SOURCE_USER
-from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.selector import LocationSelector, SelectSelector
 
-from custom_components.osservaprezzi_carburanti import config_flow
+from custom_components.osservaprezzi_carburanti import config_flow, flow_discovery
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
 from tests.ha.test_hub import hub
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 
 @pytest.mark.parametrize("home_latitude", [41.9, 91.0])
@@ -27,7 +30,7 @@ async def test_coordinate_selectors(
     hass.config.longitude = 12.5
     manager = MagicMock()
     manager.registry_station_types.return_value = ("Stradale", "Autostradale")
-    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
+    monkeypatch.setattr(flow_discovery, "get_shared_csv_manager", lambda hass: manager)
 
     result = await hass.config_entries.flow.async_init(
         DOMAIN,
@@ -70,7 +73,7 @@ async def test_reconfigure_duplicate_is_rejected_before_station_api(
     entry.add_to_hass(hass)
     subentry = next(s for s in entry.subentries.values() if s.unique_id == "123")
     validate_station = AsyncMock(return_value={"name": "Should not be used"})
-    monkeypatch.setattr(config_flow, "_validate_station", validate_station)
+    monkeypatch.setattr(flow_discovery, "_validate_station", validate_station)
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, "station"),
         context={"source": "reconfigure", "subentry_id": subentry.subentry_id},
@@ -101,8 +104,10 @@ async def test_capped_search_selection_uses_real_flow_handler(hass, monkeypatch)
             is_stale=True,
         )
     )
-    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
-    monkeypatch.setattr(config_flow, "_validate_station", AsyncMock(return_value={"name": "Alpha"}))
+    monkeypatch.setattr(flow_discovery, "get_shared_csv_manager", lambda hass: manager)
+    monkeypatch.setattr(
+        flow_discovery, "_validate_station", AsyncMock(return_value={"name": "Alpha"})
+    )
     monkeypatch.setattr(hass.config_entries, "async_setup", AsyncMock(return_value=True))
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(
@@ -160,9 +165,9 @@ async def test_repair_replaces_station_from_local_registry(hass: HomeAssistant, 
             is_stale=False,
         )
     )
-    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
+    monkeypatch.setattr(flow_discovery, "get_shared_csv_manager", lambda hass: manager)
     validate_station = AsyncMock(return_value={"name": "Verified replacement"})
-    monkeypatch.setattr(config_flow, "_validate_station", validate_station)
+    monkeypatch.setattr(flow_discovery, "_validate_station", validate_station)
 
     flow_manager = hass.data[REPAIRS_DOMAIN]["flow_manager"]
     result = await flow_manager.async_init(DOMAIN, data={"issue_id": issue_id})

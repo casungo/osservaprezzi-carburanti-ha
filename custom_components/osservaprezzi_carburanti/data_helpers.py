@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from typing import SupportsFloat, SupportsIndex, cast
+from typing import TYPE_CHECKING, SupportsFloat, SupportsIndex, cast
 
-from .const import ServiceMode
+from .const import LEGACY_SERVICE_MODE_SERVED, ServiceMode
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Set
 
 _WEIGHT_BASED_FUEL = re.compile(r"\b(?:biometano|metano|l-gnc|gnl|lng|cng)", re.IGNORECASE)
 
@@ -37,7 +39,7 @@ def parse_coordinate(value: object, minimum: float, maximum: float) -> float | N
     try:
         # Let float validate the external value and reject unsupported types.
         numeric = value.replace(",", ".") if isinstance(value, str) else value
-        coordinate = float(cast(str | bytes | bytearray | SupportsFloat | SupportsIndex, numeric))
+        coordinate = float(cast("str | bytes | bytearray | SupportsFloat | SupportsIndex", numeric))
     except TypeError, ValueError, OverflowError:
         return None
     return as_coordinate(coordinate, minimum, maximum)
@@ -52,12 +54,40 @@ def station_display_name(station: Mapping[str, object], fallback: str = "") -> s
     return fallback
 
 
+_FUEL_DISPLAY_NAMES = {
+    **{
+        fuel.lower(): fuel
+        for fuel in (
+            "GPL",
+            "GNL",
+            "LNG",
+            "CNG",
+            "HVO",
+            "E5",
+            "E10",
+            "B7",
+            "B10",
+            "GNC",
+            "L-GNC",
+            "SSP",
+            "B100",
+            "XTL",
+            "H2",
+            "E85",
+            "GP",
+            "Hi-Q",
+            "V-Power",
+            "AdBlue",
+            "HVOlution",
+        )
+    },
+}
+
+
 def fuel_display_name(name: str) -> str:
     """Format fuel labels while preserving common acronyms."""
-    acronyms = {"GPL", "GNL", "LNG", "CNG", "HVO", "E5", "E10", "B7", "B10"}
-    special_names = {"hvolution": "HVOlution"}
     return " ".join(
-        special_names.get(word.lower(), word.upper() if word.upper() in acronyms else word.title())
+        _FUEL_DISPLAY_NAMES.get(word.lower(), word.title())
         for word in name.replace("_", " ").split()
     )
 
@@ -65,4 +95,21 @@ def fuel_display_name(name: str) -> str:
 def normalize_service_mode(mode: str) -> str:
     """Match the API and legacy Italian spelling to the options value."""
     mode = mode.lower()
-    return ServiceMode.SERVED if mode == "servito" else mode
+    return ServiceMode.SERVED if mode == LEGACY_SERVICE_MODE_SERVED else mode
+
+
+def parse_fuel_key(fuel_key: str) -> tuple[str, str]:
+    """Split a stored fuel key, using an empty mode for unqualified names."""
+    name, separator, mode = fuel_key.rpartition("_")
+    return (name, normalize_service_mode(mode)) if separator else (fuel_key, "")
+
+
+def is_fuel_tracked(
+    fuel_name: str, service_mode: str, tracked_fuels: Set[str], tracked_modes: Set[str]
+) -> bool:
+    """Match a fuel against normalized filters, where an empty filter tracks all."""
+    return (not tracked_modes or normalize_service_mode(service_mode) in tracked_modes) and (
+        not tracked_fuels
+        or fuel_name.lower() in tracked_fuels
+        or fuel_display_name(fuel_name).lower() in tracked_fuels
+    )

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+import asyncio
+import json
+from pathlib import Path
+from platform import python_version
+from typing import TYPE_CHECKING, Any
 
+from homeassistant import const as ha_const
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
 
 from .const import (
     ATTR_PRICE_IS_STALE,
@@ -21,11 +23,9 @@ from .const import (
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
-    DEFAULT_CRON_EXPRESSION,
     DEFAULT_MARKET_SUMMARY_ENABLED,
     DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
     DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
-    DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     HUB_UNIQUE_ID,
     MARKET_SUMMARY_FUELS,
@@ -33,9 +33,22 @@ from .const import (
 )
 from .cron_helper import CronSimError, get_next_run_time
 from .csv_manager import get_shared_csv_manager
-from .data_helpers import fuel_display_name, market_fuel_slug, normalize_service_mode
+from .data_helpers import (
+    fuel_display_name,
+    market_fuel_slug,
+    parse_fuel_key,
+)
+from .options_helpers import effective_station_options
 from .price_metadata import finite_price, price_metadata
-from .runtime import OsservaprezziConfigEntry, StationRuntimeData
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers import device_registry as dr
+
+    from .runtime import OsservaprezziConfigEntry, StationRuntimeData
 
 _DIAGNOSTIC_CONFIG_KEYS = {
     CONF_CRON_EXPRESSION,
@@ -49,6 +62,19 @@ _DIAGNOSTIC_CONFIG_KEYS = {
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
 }
+
+
+def _integration_version() -> str:
+    manifest = Path(__file__).with_name("manifest.json")
+    return str(json.loads(manifest.read_text(encoding="utf-8"))["version"])
+
+
+async def _diagnostic_versions() -> dict[str, str]:
+    return {
+        "integration_version": await asyncio.to_thread(_integration_version),
+        "ha_version": str(ha_const.__version__),
+        "python_version": python_version(),
+    }
 
 
 def _redact_config(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -67,11 +93,11 @@ def _market_fuels_with_prices(station: StationRuntimeData, counts: Mapping[str, 
     for key, info in fuels.items():
         if not isinstance(key, str) or not isinstance(info, dict):
             continue
-        name, _, mode = key.rpartition("_")
+        name, mode = parse_fuel_key(key)
         fuel = market_fuel_slug(name)
         if fuel not in counts:
             fuel = market_fuel_slug(fuel_display_name(name))
-        if fuel not in counts or normalize_service_mode(mode) not in (
+        if fuel not in counts or mode not in (
             "self",
             "served",
         ):
@@ -125,25 +151,23 @@ def _hub_diagnostics(
 
 def _station_diagnostics(
     entry: OsservaprezziConfigEntry,
-    subentry_data: Mapping[str, Any],
+    subentry: ConfigSubentry,
     station: StationRuntimeData | None,
 ) -> dict[str, Any]:
     if station is None:
-        return {"data": _redact_config(subentry_data), "coordinator": None}
+        return {"data": _redact_config(subentry.data), "coordinator": None}
 
     coordinator = station.coordinator
     data = coordinator.data or {}
     fuels = data.get("fuels", {})
     services = data.get("services", [])
     opening_hours = data.get("opening_hours", [])
-    station_options = {**entry.options, **subentry_data}
+    station_options = effective_station_options(entry, subentry)
     try:
-        next_refresh = get_next_run_time(
-            station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
-        ).isoformat()
+        next_refresh = get_next_run_time(station_options.cron_expression).isoformat()
     except CronSimError, StopIteration, TypeError, ValueError:
         next_refresh = None
-    stale_hours = int(station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
+    stale_hours = int(station_options.stale_hours)
     stale_count = (
         sum(
             price_metadata(
@@ -160,7 +184,7 @@ def _station_diagnostics(
         else 0
     )
     return {
-        "data": _redact_config(subentry_data),
+        "data": _redact_config(subentry.data),
         "coordinator": {
             "last_update_success": coordinator.last_update_success,
             "last_refresh_from_cache": coordinator.last_refresh_from_cache,
@@ -184,9 +208,10 @@ async def async_get_config_entry_diagnostics(
     runtime = getattr(entry, "runtime_data", None)
     stations = runtime.stations if runtime is not None else {}
     return {
+        **await _diagnostic_versions(),
         **_hub_diagnostics(hass, entry, stations, loaded=runtime is not None),
         "stations": {
-            subentry_id: _station_diagnostics(entry, subentry.data, stations.get(subentry_id))
+            subentry_id: _station_diagnostics(entry, subentry, stations.get(subentry_id))
             for subentry_id, subentry in entry.subentries.items()
             if subentry.subentry_type == SUBENTRY_TYPE_STATION
         },
@@ -201,15 +226,17 @@ async def async_get_device_diagnostics(
     """Return privacy-safe diagnostics scoped to one device."""
     runtime = getattr(entry, "runtime_data", None)
     stations = runtime.stations if runtime is not None else {}
+    versions = await _diagnostic_versions()
     if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers:
-        return _hub_diagnostics(hass, entry, stations, loaded=runtime is not None)
+        return {**versions, **_hub_diagnostics(hass, entry, stations, loaded=runtime is not None)}
 
     for subentry_id, subentry in entry.subentries.items():
         if (DOMAIN, str(subentry.data.get(CONF_STATION_ID, ""))) in device.identifiers:
             station = stations.get(subentry_id)
             return {
+                **versions,
                 "loaded": station is not None,
-                "station": _station_diagnostics(entry, subentry.data, station),
+                "station": _station_diagnostics(entry, subentry, station),
                 "registry": get_shared_csv_manager(hass).registry_status(),
             }
-    return {"loaded": False, "station": None}
+    return {**versions, "loaded": False, "station": None}

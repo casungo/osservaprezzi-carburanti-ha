@@ -6,18 +6,16 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Mapping
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from math import ceil, isfinite
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from urllib.parse import quote
 
 import aiohttp
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
-from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
@@ -27,8 +25,14 @@ from .const import (
     DEFAULT_HEADERS,
     STATION_ENDPOINT,
 )
-from .models import StationPayload
 from .runtime import get_domain_data
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from homeassistant.core import HomeAssistant
+
+    from .models import StationPayload
 
 _LOGGER = logging.getLogger(__name__)
 MAX_RETRY_AFTER_SECONDS = 300
@@ -80,7 +84,7 @@ def normalize_station_data(data: object, station_id: str) -> StationPayload:
     ):
         raise InvalidStationPayloadError("station response contains an invalid service")
 
-    return cast(StationPayload, normalized)
+    return cast("StationPayload", normalized)
 
 
 def _is_valid_fuel_price(value: object) -> bool:

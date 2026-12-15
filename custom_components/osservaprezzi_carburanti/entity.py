@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -12,24 +9,29 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, ScheduleChangeType
+from .const import (
+    CONF_STATION_ID,
+    DOMAIN,
+    HUB_UNIQUE_ID,
+    LEGACY_MARKET_SUMMARY_DEVICE_ID,
+    ScheduleChangeType,
+)
 from .coordinator import CarburantiDataUpdateCoordinator
 from .data_helpers import station_display_name
 from .schedule import compute_next_change
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from datetime import datetime
+
+    from homeassistant.config_entries import ConfigSubentry
 
 _SUPPORTS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__annotations__", {})
 
 
 def hub_device_kwargs() -> dict[str, Any]:
     """Return keyword arguments for registering the hub device."""
-    return {
-        "identifiers": {(DOMAIN, HUB_UNIQUE_ID)},
-        "entry_type": DeviceEntryType.SERVICE,
-        "manufacturer": "MIMIT",
-        "model": "Osservaprezzi Carburanti",
-        "translation_key": "hub",
-        "configuration_url": "https://carburanti.mise.gov.it/",
-    }
+    return dict(hub_device_info())
 
 
 def hub_device_info() -> DeviceInfo:
@@ -50,7 +52,10 @@ def station_id_for_device(hass: HomeAssistant, device_id: str) -> str | None:
     device = dr.async_get(hass).async_get(device_id)
     if device is not None:
         for domain, identifier in device.identifiers:
-            if domain == DOMAIN and identifier not in {HUB_UNIQUE_ID, "market_summary"}:
+            if domain == DOMAIN and identifier not in {
+                HUB_UNIQUE_ID,
+                LEGACY_MARKET_SUMMARY_DEVICE_ID,
+            }:
                 return identifier
     return None
 
@@ -115,7 +120,7 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
             model=station_info.get("station_type") or "Fuel Station",
             configuration_url=configuration_url,
         )
-        cast(dict[str, object], device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
+        cast("dict[str, object]", device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
         return device_info
 
 

@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from homeassistant.config_entries import SOURCE_USER
-from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.osservaprezzi_carburanti import api, config_flow
+from custom_components.osservaprezzi_carburanti import api, config_flow, flow_discovery
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
 from custom_components.osservaprezzi_carburanti.csv_manager import RegistrySnapshot
 from tests.ha.test_hub import hub, station
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 
 async def test_manual_station_id_path(hass: HomeAssistant, monkeypatch) -> None:
@@ -42,7 +45,7 @@ async def test_manual_station_id_path(hass: HomeAssistant, monkeypatch) -> None:
     assert result["step_id"] == "station_id"
 
     validate_station = AsyncMock(return_value={"name": "Manual Station"})
-    monkeypatch.setattr(config_flow, "_validate_station", validate_station)
+    monkeypatch.setattr(flow_discovery, "_validate_station", validate_station)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {CONF_STATION_ID: "123"},
@@ -93,9 +96,9 @@ async def test_coordinates_search_radius(
     manager.async_ensure_registry = AsyncMock(
         return_value=RegistrySnapshot(stations=(), updated_at=None, is_stale=False)
     )
-    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
+    monkeypatch.setattr(flow_discovery, "get_shared_csv_manager", lambda hass: manager)
     search = Mock(wraps=config_flow.find_nearby_stations)
-    monkeypatch.setattr(config_flow, "find_nearby_stations", search)
+    monkeypatch.setattr(flow_discovery, "find_nearby_stations", search)
 
     flow = hass.config_entries.flow
     result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
@@ -147,11 +150,11 @@ async def test_nearby_home_path_adds_selected_stations(
             is_stale=False,
         )
     )
-    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
+    monkeypatch.setattr(flow_discovery, "get_shared_csv_manager", lambda hass: manager)
     validate_station = AsyncMock(
         side_effect=[{"name": "Nearby Station"}, {"name": "Second Station"}]
     )
-    monkeypatch.setattr(config_flow, "_validate_station", validate_station)
+    monkeypatch.setattr(flow_discovery, "_validate_station", validate_station)
 
     result = await hass.config_entries.flow.async_init(
         DOMAIN,
@@ -220,9 +223,9 @@ async def test_reconfigure_changes_station_in_place(
             is_stale=False,
         )
     )
-    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
+    monkeypatch.setattr(flow_discovery, "get_shared_csv_manager", lambda hass: manager)
     validate_station = AsyncMock(return_value={"name": "New Station"})
-    monkeypatch.setattr(config_flow, "_validate_station", validate_station)
+    monkeypatch.setattr(flow_discovery, "_validate_station", validate_station)
     monkeypatch.setattr(hass.config_entries, "async_reload", AsyncMock(return_value=True))
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, "station"),
@@ -273,7 +276,7 @@ async def test_area_retry_preserves_fields_and_excludes_configured(hass, monkeyp
     manager = MagicMock()
     manager.registry_station_types.return_value = ()
     manager.async_ensure_registry = AsyncMock(return_value=snapshot)
-    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
+    monkeypatch.setattr(flow_discovery, "get_shared_csv_manager", lambda hass: manager)
     result = await hass.config_entries.subentries.async_init(
         (existing.entry_id, "station"), context={"source": SOURCE_USER}
     )
@@ -291,7 +294,7 @@ async def test_area_retry_preserves_fields_and_excludes_configured(hass, monkeyp
     selector = next(iter(result["data_schema"].schema.values()))
     assert [option["value"] for option in selector.config["options"]] == ["456"]
     validate = AsyncMock(side_effect=config_flow.CannotConnect("offline"))
-    monkeypatch.setattr(config_flow, "_validate_station", validate)
+    monkeypatch.setattr(flow_discovery, "_validate_station", validate)
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {CONF_STATION_ID: "456"}
     )
@@ -484,7 +487,7 @@ async def test_docker_probe_accepts_all_configured_search_results(hass, monkeypa
             is_stale=False,
         )
     )
-    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
+    monkeypatch.setattr(flow_discovery, "get_shared_csv_manager", lambda hass: manager)
     await probe._exercise_home_path(hass, require_multi=True)
     await probe._exercise_coordinates_path(hass)
     await probe._exercise_area_path(hass)

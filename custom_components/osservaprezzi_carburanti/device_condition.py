@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
-import voluptuous as vol
+from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.condition import ConditionCheckerType
-from homeassistant.helpers.typing import ConfigType, TemplateVarsType
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .entity import station_id_for_device
-from .runtime import OsservaprezziConfigEntry
 from .schedule import has_valid_opening_hours, is_station_open
+from .schema import automation_schema as vol
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.condition import ConditionCheckerType
+    from homeassistant.helpers.typing import ConfigType, TemplateVarsType
+
+    from .runtime import OsservaprezziConfigEntry
 
 _CONDITION_TYPES = ("is_open", "is_closed")
 

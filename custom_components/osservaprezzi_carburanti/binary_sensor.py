@@ -1,28 +1,31 @@
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorEntityDescription
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .coordinator import CarburantiDataUpdateCoordinator
 from .entity import (
     OsservaprezziBaseEntity,
     ScheduleAwareEntity,
     _get_available_service_ids,
 )
-from .runtime import OsservaprezziConfigEntry
 from .schedule import (
     find_schedule_for_day,
     has_valid_opening_hours,
     is_station_open,
     schedule_intervals_for_date,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+    from .coordinator import CarburantiDataUpdateCoordinator
+    from .runtime import OsservaprezziConfigEntry
 
 PARALLEL_UPDATES = 0
 

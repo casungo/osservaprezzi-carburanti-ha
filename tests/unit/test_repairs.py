@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
-from custom_components.osservaprezzi_carburanti import config_flow, repairs
+from custom_components.osservaprezzi_carburanti import config_flow, flow_discovery, repairs
 
 
 def test_repair_flow(monkeypatch):
@@ -50,7 +50,7 @@ def test_repair_flow(monkeypatch):
         (config_flow.RateLimited, "rate_limited"),
         (config_flow.CannotConnect, "cannot_connect"),
     ):
-        monkeypatch.setattr(config_flow, "_validate_station", AsyncMock(side_effect=exc))
+        monkeypatch.setattr(flow_discovery, "_validate_station", AsyncMock(side_effect=exc))
         assert asyncio.run(flow.async_step_station_id({"station_id": "3"})) == "form"
         assert flow.async_show_form.call_args.kwargs["errors"] == {"station_id": error}
 
@@ -59,7 +59,7 @@ def test_repair_flow(monkeypatch):
         return {"name": "new"}
 
     flow.async_abort.reset_mock()
-    monkeypatch.setattr(config_flow, "_validate_station", validate_duplicate)
+    monkeypatch.setattr(flow_discovery, "_validate_station", validate_duplicate)
     assert asyncio.run(flow.async_step_station_id({"station_id": "3"})) == "abort"
     flow.async_abort.assert_called_once_with(reason="already_configured")
     entries.async_update_subentry.assert_not_called()

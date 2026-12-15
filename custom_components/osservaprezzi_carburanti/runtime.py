@@ -1,17 +1,19 @@
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
 from homeassistant.util.hass_dict import HassDict, HassKey
 
 from .const import DOMAIN
 
 if TYPE_CHECKING:
+    import asyncio
+    from collections.abc import Callable
+
+    from homeassistant.core import HomeAssistant
+
     from .api import _RequestLimit
     from .coordinator import CarburantiDataUpdateCoordinator
     from .csv_manager import CSVStationManager
@@ -24,6 +26,7 @@ class OsservaprezziDomainData:
     csv_manager: CSVStationManager | None = None
     csv_update_listener: Callable[[], None] | None = None
     api_request_limit: _RequestLimit | None = None
+    # Names registered once for the lifetime of this Home Assistant instance.
     services_registered: tuple[str, ...] = ()
 
 

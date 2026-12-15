@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .entity import station_id_for_device
 from .runtime import OsservaprezziConfigEntry
-from .schedule import has_valid_opening_hours, is_station_open
+from .schedule import has_valid_opening_hours, is_station_open, station_holidays
 
 _CONDITION_TYPES = ("is_open", "is_closed")
 
@@ -57,7 +57,15 @@ def async_condition_from_config(hass: HomeAssistant, config: ConfigType) -> Cond
                 return (
                     data is not None
                     and has_valid_opening_hours(data)
-                    and is_station_open(data["opening_hours"], dt_util.now()) == expect_open
+                    and is_station_open(
+                        data["opening_hours"],
+                        dt_util.now(),
+                        station_holidays(
+                            station.coordinator.config_entry.options,
+                            station.coordinator.subentry.data,
+                        ),
+                    )
+                    == expect_open
                 )
         return False
 

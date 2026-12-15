@@ -31,7 +31,6 @@ compare_stations:
         boolean:
     quantity:
       required: false
-      default: 0
       selector:
         number:
           min: 0
@@ -47,6 +46,9 @@ compare_stations:
           options:
             - price
             - distance
+            - net_cost
+            - vs_avg_30d
+            - freshness
     location:
       required: false
       selector:
@@ -58,6 +60,74 @@ compare_stations:
         entity:
           filter:
             domain: zone
+    origin_entity:
+      selector:
+        entity:
+          filter:
+            - domain: zone
+            - domain: person
+            - domain: device_tracker
+    brands:
+      selector:
+        text:
+          multiple: true
+    exclude_brands:
+      selector:
+        text:
+          multiple: true
+    station_type:
+      selector:
+        text:
+    fuel_family:
+      selector:
+        select:
+          translation_key: fuel_family
+          options:
+            - petrol
+            - diesel
+            - lpg
+            - methane
+    required_services:
+      selector:
+        select:
+          translation_key: required_station_services
+          multiple: true
+          options:
+            - food_beverage
+            - workshop
+            - parking
+            - dump_station
+            - playground
+            - atm
+            - disabled_access
+            - wifi
+            - tire_service
+            - car_wash
+            - ev_charging
+    exclude_suspect:
+      selector:
+        boolean:
+    open_for_minutes:
+      selector:
+        number:
+          min: 0
+          max: 10080
+          step: 1
+          mode: box
+    consumption_per_100km:
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: any
+          mode: box
+    round_trip:
+      default: true
+      selector:
+        boolean:
+    use_vehicle_profile:
+      selector:
+        boolean:
 refresh_prices:
   target:
     entity:
@@ -118,3 +188,59 @@ search_registry:
         entity:
           filter:
             domain: zone
+    origin_entity:
+      selector:
+        entity:
+          filter:
+            - domain: zone
+            - domain: person
+            - domain: device_tracker
+    brands:
+      selector:
+        text:
+          multiple: true
+    exclude_brands:
+      selector:
+        text:
+          multiple: true
+    origin:
+      selector:
+        location:
+          radius: false
+    destination:
+      selector:
+        location:
+          radius: false
+    corridor_width_km:
+      selector:
+        number:
+          min: 0.1
+          max: 200
+          step: any
+          mode: box
+preview_station:
+  fields:
+    station_id:
+      required: true
+      selector:
+        text:
+get_price_history:
+  target:
+    entity:
+      integration: osservaprezzi_carburanti
+  fields:
+    station_ids:
+      selector:
+        text:
+          multiple: true
+    fuel_type:
+      selector:
+        text:
+    service_mode:
+      selector:
+        select:
+          translation_key: service_mode
+          options:
+            - any
+            - self
+            - served

@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Comparison and search filters:** `compare_stations` accepts `brands`/`exclude_brands`,
+  `fuel_family`, `station_type`, `required_services`, `exclude_suspect`, `open_for_minutes`, and
+  `origin_entity` (zone, person, or device tracker); `search_registry` gains the same brand
+  filters, `origin_entity`, and corridor search with `origin`, `destination`, and
+  `corridor_width_km`.
+- **Detour-aware totals:** with a `quantity` and an origin, `compare_stations` reports
+  `detour_cost_eur`, `net_total_eur`, and `net_savings_eur` using `consumption_per_100km` and
+  `round_trip`, and new `sort_by` options (`net_cost`, `vs_avg_30d`, `freshness`). The response
+  adds a `summary` block with the cheapest and most expensive offers, the average price, the
+  spread, the eligible count, and the excluded (closed/stale/suspect) counts.
+- **New actions:** `preview_station` fetches live MIMIT data for a station without configuring it,
+  and `get_price_history` returns the saved daily prices for the selected stations and fuels.
+- **Market Summary options:** filter by station type, include only open stations (auto-updating),
+  and limit the summary to devices assigned to selected areas or labels; ties on the cheapest
+  price prefer the most recent update, then the station ID.
+- **Richer price metadata:** fuel sensors report 7-day average and change, the cheapest weekday of
+  the last 30 days, a configurable history window (30, 60, or 90 days), and a `price_is_suspect`
+  flag for prices outside 0.30–4.00 €/L or €/kg.
+- **Hub options:** vehicle profile defaults (refuel quantity and consumption per 100 km) for
+  `use_vehicle_profile` comparisons, the price history window, and additional holidays in `MM-DD`
+  format applied to the opening-hours schedule.
+- **Schedules and units:** new `mimit_smart` refresh preset (08:45, 13:45, 19:45), multiple station
+  IDs accepted in the initial setup step, hydrogen prices in `€/kg`, informational logs when a
+  station's brand or operator changes, and a `missing_from_registry` diagnostics flag for stations
+  with live data that are absent from the MIMIT CSV.
+
 ## [3.0.0] - 2026-12-06
 
 Major general availability release consolidating all changes validated across `v3.0.0-beta.1`,

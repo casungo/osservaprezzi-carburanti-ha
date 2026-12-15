@@ -902,6 +902,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         "twice_daily",
         "every_six_hours",
         "weekdays",
+        "mimit_smart",
         "custom",
     ]
     assert set(selectors["tracked_fuels"].config["options"]) == {

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from statistics import mean
 from typing import Any
 
 from homeassistant.util import dt as dt_util
@@ -27,7 +28,7 @@ def finite_price(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _parse_price_update(last_update: object) -> datetime | None:
+def parse_price_update(last_update: object) -> datetime | None:
     """Parse a timezone-aware price update timestamp."""
     parsed = dt_util.parse_datetime(last_update) if isinstance(last_update, str) else None
     if not isinstance(parsed, datetime) or parsed.tzinfo is None:
@@ -37,7 +38,7 @@ def _parse_price_update(last_update: object) -> datetime | None:
 
 def price_stale_at(last_update: object, stale_hours: int) -> datetime | None:
     """Return the first full minute beyond the staleness threshold."""
-    parsed = _parse_price_update(last_update)
+    parsed = parse_price_update(last_update)
     if parsed is None:
         return None
     return parsed + timedelta(hours=stale_hours, minutes=1)
@@ -71,7 +72,7 @@ def price_metadata(
         price_direction = PriceDirection.NEW
 
     price_is_stale: bool | None = None
-    parsed_update = _parse_price_update(last_update)
+    parsed_update = parse_price_update(last_update)
     if parsed_update is not None:
         age_minutes = max(
             0,
@@ -83,19 +84,43 @@ def price_metadata(
         ATTR_PRICE_DELTA: price_delta,
         ATTR_PRICE_DIRECTION: price_direction,
         ATTR_PRICE_IS_STALE: price_is_stale,
+        "price_is_suspect": current_price is not None and not 0.30 <= current_price <= 4.00,
     }
 
 
 def price_history_metadata(
     price: float | None,
     history: object,
+    days: int = 30,
 ) -> dict[str, Any]:
     """Return finite statistics for recorded prices."""
-    prices = [
-        number
-        for entry in (history if isinstance(history, list) else [])
-        if isinstance(entry, dict) and (number := finite_price(entry.get("price"))) is not None
-    ]
+    today = dt_util.now().date()
+    cutoff = today - timedelta(days=29)
+    cutoff_7d = today - timedelta(days=6)
+    window_start = today - timedelta(days=days - 1)
+    prices: list[float] = []
+    window_prices: list[float] = []
+    recent_prices: dict[date, float] = {}
+    weekdays: dict[int, list[float]] = {}
+    for entry in history if isinstance(history, list) else []:
+        if not isinstance(entry, dict) or (number := finite_price(entry.get("price"))) is None:
+            continue
+        if "date" not in entry:
+            prices.append(number)
+            continue
+        try:
+            recorded = date.fromisoformat(entry["date"])
+        except TypeError, ValueError:
+            continue
+        if recorded > today:
+            continue
+        if recorded >= window_start:
+            window_prices.append(number)
+        if recorded >= cutoff:
+            prices.append(number)
+            weekdays.setdefault(recorded.isoweekday(), []).append(number)
+        if recorded >= cutoff_7d:
+            recent_prices[recorded] = number
     minimum = min(prices) if prices else None
     maximum = max(prices) if prices else None
     average = round(sum(value / len(prices) for value in prices), 3) if prices else None
@@ -105,7 +130,29 @@ def price_history_metadata(
         difference = (current / average - 1) * 100
         if math.isfinite(difference):
             percentage = round(difference, 2)
+    baseline = recent_prices[min(recent_prices)] if recent_prices else None
+    delta_7d = (
+        current - baseline
+        if current is not None and baseline is not None and min(recent_prices) < today
+        else None
+    )
     return {
+        "avg_7d": round(mean(recent_prices.values()), 3) if recent_prices else None,
+        "delta_7d": round(delta_7d, 3)
+        if delta_7d is not None and math.isfinite(delta_7d)
+        else None,
+        "best_weekday_30d": min(weekdays, key=lambda day: (mean(weekdays[day]), day))
+        if weekdays
+        else None,
+        **(
+            {
+                "min_" + str(days) + "d": min(window_prices) if window_prices else None,
+                "max_" + str(days) + "d": max(window_prices) if window_prices else None,
+                "avg_" + str(days) + "d": round(mean(window_prices), 3) if window_prices else None,
+            }
+            if days != 30
+            else {}
+        ),
         "min_30d": minimum,
         "max_30d": maximum,
         "avg_30d": average,

@@ -42,7 +42,11 @@ def test_cannot_attach_trigger_to_legacy_market_summary(hass):
 
 @pytest.mark.parametrize("condition_type", ["is_open", "is_closed"])
 def test_condition_uses_current_loaded_station(hass, monkeypatch, condition_type):
-    coordinator = SimpleNamespace(data=None)
+    coordinator = SimpleNamespace(
+        data=None,
+        config_entry=SimpleNamespace(options={}),
+        subentry=SimpleNamespace(data={}),
+    )
     other_station = StationRuntimeData("other-subentry", "456", SimpleNamespace(data=None))
     station = StationRuntimeData("station-subentry", "123", coordinator)
     runtime = OsservaprezziRuntimeData({other_station.subentry_id: other_station})

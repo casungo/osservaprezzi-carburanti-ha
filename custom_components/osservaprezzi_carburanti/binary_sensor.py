@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
+from .const import STATION_SERVICES
 from .coordinator import CarburantiDataUpdateCoordinator
 from .entity import (
     OsservaprezziBaseEntity,
@@ -33,19 +34,7 @@ SERVICE_BINARY_SENSOR_DESCRIPTIONS: tuple[BinarySensorEntityDescription, ...] = 
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
     )
-    for service_id, translation_key in (
-        ("1", "food_beverage"),
-        ("2", "workshop"),
-        ("3", "parking"),
-        ("4", "dump_station"),
-        ("5", "playground"),
-        ("6", "atm"),
-        ("7", "disabled_access"),
-        ("8", "wifi"),
-        ("9", "tire_service"),
-        ("10", "car_wash"),
-        ("11", "ev_charging"),
-    )
+    for translation_key, service_id in STATION_SERVICES.items()
 )
 
 
@@ -113,7 +102,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         opening_hours = (
             self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
         )
-        return is_station_open(opening_hours, now or dt_util.now())
+        return is_station_open(opening_hours, now or dt_util.now(), self._custom_holidays())
 
     @callback
     def _next_transition_time(self, now: datetime | None = None) -> datetime | None:
@@ -149,7 +138,9 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         """Return today's schedule and service availability."""
         now = dt_util.now()
         rows = self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
-        schedule = find_schedule_for_day(rows, now.isoweekday(), now.date())
+        schedule = find_schedule_for_day(
+            rows, now.isoweekday(), now.date(), self._custom_holidays()
+        )
         result: dict[str, Any] = {
             "self_service_available": None,
             "served_available": None,

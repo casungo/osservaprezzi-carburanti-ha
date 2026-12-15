@@ -16,9 +16,11 @@ from homeassistant.util import dt as dt_util
 
 from .api import INTERACTIVE_MAX_WAIT_SECONDS, fetch_station_data, parse_retry_after_seconds
 from .const import (
+    CONF_PRICE_HISTORY_DAYS,
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
+    DEFAULT_PRICE_HISTORY_DAYS,
     DOMAIN,
     EVENT_PRICE_CHANGED,
     PriceDirection,
@@ -209,6 +211,18 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                             "CSV station data initialization failed; continuing without CSV enrichment"
                         )
                 processed_data = self._process_station_data(data)
+                if self.data:
+                    prior = self.data["station_info"]
+                    current = processed_data["station_info"]
+                    for field in ("brand", "operator"):
+                        if prior.get(field) != current.get(field):
+                            _LOGGER.info(
+                                "Station %s: %s changed from %s to %s",
+                                station_id,
+                                field,
+                                prior.get(field),
+                                current.get(field),
+                            )
                 self.last_refresh_from_cache = False
                 if self._in_outage_fallback:
                     _LOGGER.info("Recovered live price updates for station %s", station_id)
@@ -355,7 +369,10 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         coordinates = self._get_station_coordinates(station_id_str, csv_station=csv_station)
         now = dt_util.now().replace(microsecond=0)
         now_iso = now.isoformat()
-        history_cutoff = (now.date() - timedelta(days=29)).isoformat()
+        history_days = int(
+            self.config_entry.options.get(CONF_PRICE_HISTORY_DAYS, DEFAULT_PRICE_HISTORY_DAYS)
+        )
+        history_cutoff = (now.date() - timedelta(days=history_days - 1)).isoformat()
 
         station_info: ProcessedStationInfo = {
             "id": station_id_str,

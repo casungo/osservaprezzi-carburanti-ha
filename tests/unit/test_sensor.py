@@ -429,6 +429,7 @@ class TestPriceMetadata:
             "price_delta": 0.046,
             "price_direction": "up",
             "price_is_stale": True,
+            "price_is_suspect": False,
         }
 
 
@@ -697,9 +698,9 @@ def test_fuel_sensor_caches_history_per_fuel_payload(monkeypatch):
     compute_history = sensor_module.price_history_metadata
     history_calls = []
 
-    def track_history(price, history):
+    def track_history(price, history, days=30):
         history_calls.append(price)
-        return compute_history(price, history)
+        return compute_history(price, history, days)
 
     monkeypatch.setattr(sensor_module, "price_history_metadata", track_history)
     monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", datetime.fromisoformat)
@@ -1014,3 +1015,133 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
     tied_market = _market_state([tied], market_summary_exclude_stale=False)
     tied_market.refresh()
     assert tied_market.entities["benzina"][0].extra_state_attributes["service_mode"] == "self"
+
+
+def test_market_summary_tie_prefers_newest_then_station_id(monkeypatch):
+    monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    slower = SimpleNamespace(
+        data={
+            "station_info": {"id": "1", "name": "A", "brand": "B"},
+            "fuels": {"benzina_self": {"price": 1.5, "last_update": "2026-06-01T08:00:00+00:00"}},
+        }
+    )
+    faster = SimpleNamespace(
+        data={
+            "station_info": {"id": "2", "name": "B", "brand": "B"},
+            "fuels": {"benzina_self": {"price": 1.5, "last_update": "2026-06-01T09:00:00+00:00"}},
+        }
+    )
+    state = _market_state([slower, faster])
+    state.refresh()
+    assert state.entities["benzina"][0].extra_state_attributes["station_id"] == "2"
+
+    undated = SimpleNamespace(
+        data={
+            "station_info": {"id": "1", "name": "A", "brand": "B"},
+            "fuels": {"benzina_self": {"price": 1.5, "last_update": None}},
+        }
+    )
+    undated_too = SimpleNamespace(
+        data={
+            "station_info": {"id": "2", "name": "B", "brand": "B"},
+            "fuels": {"benzina_self": {"price": 1.5, "last_update": None}},
+        }
+    )
+    state = _market_state([undated_too, undated])
+    state.refresh()
+    assert state.entities["benzina"][0].extra_state_attributes["station_id"] == "1"
+
+
+def test_market_summary_only_open_keeps_currently_open_stations(monkeypatch):
+    now = datetime(2026, 6, 1, 10, tzinfo=UTC)
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: now)
+    open_station = SimpleNamespace(
+        config_entry=SimpleNamespace(options={}),
+        subentry=SimpleNamespace(data={}),
+        station_id="1",
+        data={
+            "station_info": {"id": "1", "name": "Open", "brand": "B"},
+            "opening_hours": [{"giornoSettimanaId": 1, "flagH24": True}],
+            "fuels": {"benzina_self": {"price": 1.5}},
+        },
+    )
+    closed_station = SimpleNamespace(
+        config_entry=SimpleNamespace(options={}),
+        subentry=SimpleNamespace(data={}),
+        station_id="2",
+        data={
+            "station_info": {"id": "2", "name": "Closed", "brand": "B"},
+            "opening_hours": [
+                {"giornoSettimanaId": 1, "oraApertura": "01:00", "oraChiusura": "02:00"}
+            ],
+            "fuels": {"benzina_self": {"price": 1.2}},
+        },
+    )
+    state = _market_state([open_station, closed_station], market_summary_only_open=True)
+    state.refresh()
+    assert state.entities["benzina"][0].native_value == 1.5
+
+
+def test_market_summary_station_type_filter(monkeypatch):
+    monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", lambda value: None)
+    stradale = SimpleNamespace(
+        data={
+            "station_info": {"id": "1", "name": "A", "brand": "B", "station_type": "Stradale"},
+            "fuels": {"benzina_self": {"price": 1.5}},
+        }
+    )
+    ferroviale = SimpleNamespace(
+        data={
+            "station_info": {"id": "2", "name": "B", "brand": "B", "station_type": "Ferroviale"},
+            "fuels": {"benzina_self": {"price": 1.2}},
+        }
+    )
+    state = _market_state([stradale, ferroviale], market_summary_station_type="stradale")
+    state.refresh()
+    assert state.entities["benzina"][0].native_value == 1.5
+
+
+def test_market_summary_area_and_label_filters(monkeypatch):
+    class _FakeDeviceRegistry:
+        def __init__(self, devices):
+            self._devices = devices
+
+        def async_get_device(self, identifiers):
+            ((_domain, station_id),) = identifiers
+            return self._devices.get(station_id)
+
+    devices = {
+        "1": SimpleNamespace(area_id="garage", labels={"preferred"}),
+        "2": SimpleNamespace(area_id=None, labels=set()),
+    }
+    monkeypatch.setattr(sensor_module.dr, "async_get", lambda hass: _FakeDeviceRegistry(devices))
+    first = SimpleNamespace(
+        config_entry=SimpleNamespace(options={}),
+        subentry=SimpleNamespace(data={}),
+        station_id="1",
+        data={
+            "station_info": {"id": "1", "name": "A", "brand": "B"},
+            "fuels": {"benzina_self": {"price": 1.5}},
+        },
+    )
+    second = SimpleNamespace(
+        config_entry=SimpleNamespace(options={}),
+        subentry=SimpleNamespace(data={}),
+        station_id="2",
+        data={
+            "station_info": {"id": "2", "name": "B", "brand": "B"},
+            "fuels": {"benzina_self": {"price": 1.2}},
+        },
+    )
+
+    state = _market_state([first, second], market_summary_areas=["garage"])
+    state.refresh()
+    assert state.entities["benzina"][0].native_value == 1.5
+
+    state = _market_state([first, second], market_summary_labels=["preferred"])
+    state.refresh()
+    assert state.entities["benzina"][0].native_value == 1.5
+
+    state = _market_state([first, second], market_summary_areas=["cellar"])
+    state.refresh()
+    assert "benzina" not in state.entities

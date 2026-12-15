@@ -387,3 +387,44 @@ def test_nearby_search_combines_radius_and_area_filters(municipality, province, 
         province=province,
     )
     assert tuple(candidate.station_id for candidate in candidates) == expected
+
+
+def test_find_nearby_stations_corridor_keeps_stations_along_the_route() -> None:
+    stations = [
+        {"id": "on", "name": "On route", "latitude": 41.9, "longitude": 12.9},
+        {"id": "side", "name": "Beside route", "latitude": 42.0, "longitude": 12.9},
+        {"id": "beyond", "name": "Beyond destination", "latitude": 41.9, "longitude": 14.0},
+    ]
+    candidates = find_nearby_stations(
+        stations,
+        latitude=41.9,
+        longitude=12.5,
+        radius_km=12,
+        destination=(41.9, 13.5),
+        limit=20,
+    )
+    assert tuple(candidate.station_id for candidate in candidates) == ("on", "side")
+    assert candidates[0].distance_km == pytest.approx(0.0, abs=0.5)
+    assert candidates[1].distance_km == pytest.approx(11.1, abs=0.5)
+
+
+def test_segment_distance_collapses_to_haversine_for_equal_endpoints() -> None:
+    from custom_components.osservaprezzi_carburanti.discovery import _segment_distance_km
+
+    distance = _segment_distance_km((41.9, 12.5), (41.9, 12.5), (42.0, 12.5))
+    assert distance == pytest.approx(11.1, abs=0.5)
+
+
+def test_find_nearby_stations_brand_filters_ignore_case_and_accents() -> None:
+    stations = [
+        {"id": "1", "name": "Esso", "brand": "Esso", "latitude": 41.9, "longitude": 12.5},
+        {"id": "2", "name": "IP", "brand": "IP", "latitude": 41.9001, "longitude": 12.5},
+    ]
+    included = find_nearby_stations(
+        stations, latitude=41.9, longitude=12.5, radius_km=5, brands=("esso",), limit=20
+    )
+    assert tuple(candidate.station_id for candidate in included) == ("1",)
+    excluded = find_nearby_stations(
+        stations, latitude=41.9, longitude=12.5, radius_km=5, exclude_brands=("ÈSSO",), limit=20
+    )
+    assert tuple(candidate.station_id for candidate in excluded) == ("2",)

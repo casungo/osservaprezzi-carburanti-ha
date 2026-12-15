@@ -74,7 +74,7 @@
           "station_id": "Station ID"
         },
         "data_description": {
-          "station_id": "Enter the number shown after /dettaglio/ in the Osservaprezzi station URL."
+          "station_id": "Enter one or more station IDs, separated by commas or spaces. Each ID is the number after /dettaglio/ in the station URL."
         }
       },
       "select_station": {
@@ -276,6 +276,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -297,6 +327,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -318,6 +378,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -339,6 +429,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -360,6 +480,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -381,6 +531,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -402,6 +582,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -423,6 +633,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -444,6 +684,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -465,6 +735,36 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "delta_7d": {
+            "name": "Change from oldest price in 7 days"
+          },
+          "price_is_suspect": {
+            "name": "Suspicious price"
+          },
+          "best_weekday_30d": {
+            "name": "Cheapest weekday in the last 30 days"
+          },
+          "min_60d": {
+            "name": "Lowest price in the last 60 days"
+          },
+          "max_60d": {
+            "name": "Highest price in the last 60 days"
+          },
+          "avg_60d": {
+            "name": "Average price in the last 60 days"
+          },
+          "min_90d": {
+            "name": "Lowest price in the last 90 days"
+          },
+          "max_90d": {
+            "name": "Highest price in the last 90 days"
+          },
+          "avg_90d": {
+            "name": "Average price in the last 90 days"
           }
         }
       },
@@ -614,7 +914,7 @@
         },
         "sort_by": {
           "name": "Sort by",
-          "description": "Sort results by price or distance."
+          "description": "Choose how to order the eligible offers."
         },
         "location": {
           "name": "Location",
@@ -623,6 +923,50 @@
         "zone": {
           "name": "Zone",
           "description": "Zone used to calculate distances."
+        },
+        "origin_entity": {
+          "name": "Origin entity",
+          "description": "Use the position of a zone, person or device tracker."
+        },
+        "brands": {
+          "name": "Brands",
+          "description": "Include only these brands. Capitalization and accents are ignored."
+        },
+        "exclude_brands": {
+          "name": "Excluded brands",
+          "description": "Exclude these brands. Capitalization and accents are ignored."
+        },
+        "station_type": {
+          "name": "Station type",
+          "description": "Enter all or part of the type shown in the station registry."
+        },
+        "fuel_family": {
+          "name": "Fuel family",
+          "description": "Include prices for the selected fuel family."
+        },
+        "required_services": {
+          "name": "Required services",
+          "description": "Include stations that offer all selected services."
+        },
+        "exclude_suspect": {
+          "name": "Exclude suspicious prices",
+          "description": "Omit prices below €0.30 or above €4.00 per liter or kilogram."
+        },
+        "open_for_minutes": {
+          "name": "Minimum time until closing",
+          "description": "Include stations that are open now and will stay open for at least this many minutes."
+        },
+        "consumption_per_100km": {
+          "name": "Fuel consumption per 100 km",
+          "description": "Enter liters or kilograms per 100 km, matching the fuel being compared."
+        },
+        "round_trip": {
+          "name": "Round trip",
+          "description": "Count twice the straight-line distance when estimating travel cost."
+        },
+        "use_vehicle_profile": {
+          "name": "Use vehicle defaults",
+          "description": "Use the Hub settings for any omitted quantity or consumption."
         }
       }
     },
@@ -671,6 +1015,58 @@
         "zone": {
           "name": "Zone",
           "description": "Zone used as the search center."
+        },
+        "origin_entity": {
+          "name": "Origin entity",
+          "description": "Use the position of a zone, person or device tracker."
+        },
+        "brands": {
+          "name": "Brands",
+          "description": "Include only these brands. Capitalization and accents are ignored."
+        },
+        "exclude_brands": {
+          "name": "Excluded brands",
+          "description": "Exclude these brands. Capitalization and accents are ignored."
+        },
+        "origin": {
+          "name": "Corridor start",
+          "description": "Choose the start on the map. You can also use an origin entity or zone."
+        },
+        "destination": {
+          "name": "Destination",
+          "description": "Choose the end of the search corridor on the map."
+        },
+        "corridor_width_km": {
+          "name": "Distance from the route (km)",
+          "description": "Maximum distance on either side of the straight line between the start and the destination."
+        }
+      }
+    },
+    "preview_station": {
+      "name": "Preview station",
+      "description": "Fetches current MIMIT station details and adds the registry record if available.",
+      "fields": {
+        "station_id": {
+          "name": "Station ID",
+          "description": "Osservaprezzi ID of the station to preview."
+        }
+      }
+    },
+    "get_price_history": {
+      "name": "Read price history",
+      "description": "Returns saved daily prices for the selected stations and fuels.",
+      "fields": {
+        "station_ids": {
+          "name": "Station IDs",
+          "description": "Optional IDs of the configured stations to query."
+        },
+        "fuel_type": {
+          "name": "Fuel type",
+          "description": "Optional fuel name or key filter (case-insensitive)."
+        },
+        "service_mode": {
+          "name": "Service mode",
+          "description": "Filter by self-service or served prices."
         }
       }
     }
@@ -683,7 +1079,8 @@
         "twice_daily": "Every day at 07:30 and 19:30",
         "every_six_hours": "Every 6 hours",
         "weekdays": "Weekdays at 08:00",
-        "custom": "Custom"
+        "custom": "Custom",
+        "mimit_smart": "MIMIT schedule at 08:45, 13:45 and 19:45"
       }
     },
     "price_stale_hours": {
@@ -699,7 +1096,10 @@
     "compare_sort_by": {
       "options": {
         "price": "Price",
-        "distance": "Distance"
+        "distance": "Distance",
+        "net_cost": "Total including travel",
+        "vs_avg_30d": "Difference from 30-day average",
+        "freshness": "Most recently updated"
       }
     },
     "service_mode": {
@@ -708,11 +1108,34 @@
         "self": "Self",
         "served": "Served"
       }
+    },
+    "fuel_family": {
+      "options": {
+        "petrol": "Petrol",
+        "diesel": "Diesel",
+        "lpg": "LPG",
+        "methane": "Methane"
+      }
+    },
+    "required_station_services": {
+      "options": {
+        "food_beverage": "Food and drink",
+        "workshop": "Workshop",
+        "parking": "Parking",
+        "dump_station": "Waste disposal for motorhomes",
+        "playground": "Playground",
+        "atm": "ATM",
+        "disabled_access": "Accessible facilities",
+        "wifi": "Wi-Fi",
+        "tire_service": "Tire service",
+        "car_wash": "Car wash",
+        "ev_charging": "EV charging"
+      }
     }
   },
   "exceptions": {
     "distance_sort_requires_origin": {
-      "message": "Sorting by distance requires a location or zone."
+      "message": "Choose an origin to sort by distance."
     },
     "refresh_failed": {
       "message": "Unable to refresh station prices. Try again later."
@@ -737,6 +1160,24 @@
     },
     "missing_coordinates": {
       "message": "Both latitude and longitude are required."
+    },
+    "origin_entity_not_found": {
+      "message": "The selected origin entity was not found."
+    },
+    "missing_station_id": {
+      "message": "Enter the station ID."
+    },
+    "preview_station_not_found": {
+      "message": "MIMIT could not find a station with this ID."
+    },
+    "preview_station_unavailable": {
+      "message": "Could not retrieve station data. Try again later."
+    },
+    "preview_rate_limited": {
+      "message": "The service received too many requests. Wait a moment and retry."
+    },
+    "incomplete_corridor": {
+      "message": "A corridor search requires an origin, a destination and a distance from the route."
     }
   },
   "config_subentries": {
@@ -868,13 +1309,15 @@
             "refresh_schedule": "Refresh schedule",
             "price_stale_hours": "Mark prices stale after",
             "tracked_fuels": "Tracked fuels",
-            "tracked_service_modes": "Service modes"
+            "tracked_service_modes": "Service modes",
+            "custom_holidays": "Additional holidays"
           },
           "data_description": {
             "refresh_schedule": "Choose when to refresh prices for this station, or select Custom to use a cron expression.",
             "price_stale_hours": "Choose how long after a price was last updated to mark it stale.",
             "tracked_fuels": "Leave empty to track all fuels reported by the station.",
-            "tracked_service_modes": "Leave empty to track both self-service and served prices."
+            "tracked_service_modes": "Leave empty to track both self-service and served prices.",
+            "custom_holidays": "Enter recurring dates as MM-DD, for example 06-24. The holiday schedule applies on these dates when the station reports one."
           },
           "description": "Next refresh with the current schedule: {next_run}."
         },
@@ -904,7 +1347,8 @@
         "station_validation_failed": "Could not validate {failed_station} (ID {failed_station_id}). Check the selection and retry.",
         "invalid_cron_expression": "The cron expression is invalid. Example: 30 7 * * * (daily at 07:30).",
         "invalid_stale_hours": "Choose one of the supported price freshness thresholds.",
-        "invalid_schedule": "Choose one of the available schedules."
+        "invalid_schedule": "Choose one of the available schedules.",
+        "invalid_custom_holidays": "Enter valid dates in MM-DD format, for example 06-24."
       },
       "abort": {
         "already_configured": "This configuration is already set up",
@@ -926,7 +1370,15 @@
           "market_summary_enabled": "Enable Market Summary",
           "market_summary_fuels": "Market Summary fuels",
           "market_summary_service_mode": "Market Summary service mode",
-          "market_summary_exclude_stale": "Exclude stale prices from Market Summary"
+          "market_summary_exclude_stale": "Exclude stale prices from Market Summary",
+          "default_refuel_quantity": "Default refuel quantity",
+          "default_consumption_per_100km": "Default consumption per 100 km",
+          "price_history_days": "Price history (days)",
+          "custom_holidays": "Additional holidays",
+          "market_summary_station_type": "Market Summary station type",
+          "market_summary_only_open": "Only open stations in Market Summary",
+          "market_summary_areas": "Market Summary areas",
+          "market_summary_labels": "Market Summary labels"
         },
         "data_description": {
           "refresh_schedule": "Choose the default refresh schedule, or select Custom to use a cron expression.",
@@ -936,7 +1388,15 @@
           "market_summary_enabled": "Show the lowest and average prices per fuel across configured stations.",
           "market_summary_fuels": "Leave empty to automatically add standard fuels found at configured stations.",
           "market_summary_service_mode": "Include self-service prices, served prices, or both.",
-          "market_summary_exclude_stale": "Use each station’s threshold to omit stale prices from the summary."
+          "market_summary_exclude_stale": "Use each station’s threshold to omit stale prices from the summary.",
+          "default_refuel_quantity": "Optional quantity in liters or kilograms for comparisons that use the vehicle profile.",
+          "default_consumption_per_100km": "Optional consumption in liters or kilograms per 100 km for comparisons using the vehicle profile.",
+          "price_history_days": "Keep one recorded price per fuel and service mode per day for the selected period.",
+          "custom_holidays": "Enter recurring dates as MM-DD, for example 06-24. The holiday schedule applies on these dates when the station reports one.",
+          "market_summary_station_type": "Enter a registry station type, or leave empty to include all types.",
+          "market_summary_only_open": "Update the summary automatically when stations open or close.",
+          "market_summary_areas": "Include station devices assigned to any selected area. Leave empty to include every area.",
+          "market_summary_labels": "Include station devices with at least one selected label. If areas are also set, both filters must match."
         }
       },
       "custom_cron": {
@@ -953,7 +1413,8 @@
     "error": {
       "invalid_cron_expression": "The cron expression is invalid. Example: 30 7 * * * (daily at 07:30).",
       "invalid_stale_hours": "Choose one of the supported price freshness thresholds.",
-      "invalid_schedule": "Choose one of the available schedules."
+      "invalid_schedule": "Choose one of the available schedules.",
+      "invalid_custom_holidays": "Enter valid dates in MM-DD format, for example 06-24."
     }
   },
   "device_automation": {

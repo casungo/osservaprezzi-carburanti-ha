@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator, Mapping
+from datetime import timedelta
 from functools import partial
+from statistics import mean
 from typing import Any, cast
 
+import aiohttp
 import voluptuous as vol
 
 import homeassistant.helpers.config_validation as cv
@@ -24,7 +27,10 @@ from homeassistant.helpers.target import (
 )
 from homeassistant.util import dt as dt_util
 
+from .api import INTERACTIVE_MAX_WAIT_SECONDS, fetch_station_data
 from .const import (
+    CONF_DEFAULT_CONSUMPTION,
+    CONF_DEFAULT_REFUEL_QUANTITY,
     CONF_PRICE_STALE_HOURS,
     CSV_REGISTRY_STALE_ISSUE,
     DEFAULT_PRICE_STALE_HOURS,
@@ -33,8 +39,12 @@ from .const import (
     SERVICE_CLEAR_CACHE,
     SERVICE_COMPARE_STATIONS,
     SERVICE_FORCE_CSV_UPDATE,
+    SERVICE_GET_PRICE_HISTORY,
+    SERVICE_PREVIEW_STATION,
     SERVICE_REFRESH_PRICES,
     SERVICE_SEARCH_REGISTRY,
+    STATION_SERVICES,
+    ScheduleChangeType,
     ServiceMode,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
@@ -43,14 +53,23 @@ from .data_helpers import (
     as_coordinate,
     fuel_display_name,
     fuel_unit,
+    matches_fuel_family,
     parse_coordinate,
     station_display_name,
 )
-from .discovery import find_nearby_stations, find_stations_by_area, haversine_distance_km
+from .discovery import (
+    brand_matches,
+    find_nearby_stations,
+    find_stations_by_area,
+    haversine_distance_km,
+    normalized_brands,
+    station_type_matches,
+)
+from .entity import _get_available_service_ids
 from .models import ProcessedPayload, ProcessedStationInfo
-from .price_metadata import finite_price, price_metadata
+from .price_metadata import finite_price, parse_price_update, price_history_metadata, price_metadata
 from .runtime import get_domain_data
-from .schedule import is_station_open
+from .schedule import compute_next_change, is_station_open, station_holidays
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -88,16 +107,56 @@ def _validate_location(location: Any) -> Any:
     return location
 
 
+def _nonnegative_number(value: object) -> float:
+    number = finite_price(value)
+    if number is None or number < 0:
+        raise vol.Invalid("expected a finite nonnegative number")
+    return number
+
+
+_ORIGIN_DOMAINS = {"zone", "person", "device_tracker"}
+
+
+def _validate_origin_entity(value: Any) -> str:
+    entity_id = cv.entity_id(value)
+    if entity_id.partition(".")[0] not in _ORIGIN_DOMAINS:
+        raise vol.Invalid("expected a zone, person or device tracker")
+    return entity_id
+
+
+_SORT_FIELDS = {
+    "distance": "distance_km",
+    "net_cost": "net_total_eur",
+    "vs_avg_30d": "vs_avg_30d_pct",
+    "freshness": "last_update",
+}
+_FUEL_FIELDS = {
+    vol.Optional("fuel_type", default=""): str,
+    vol.Optional("service_mode", default=ServiceMode.ANY): vol.In(list(ServiceMode)),
+}
+_BRAND_FIELDS = {
+    vol.Optional("brands"): vol.All(cv.ensure_list, [cv.string]),
+    vol.Optional("exclude_brands"): vol.All(cv.ensure_list, [cv.string]),
+}
 _COMPARE_STATIONS_SCHEMA = vol.Schema(
     {
         **_STATION_TARGET_FIELDS,
-        vol.Optional("fuel_type", default=""): str,
-        vol.Optional("service_mode", default=ServiceMode.ANY): vol.In(list(ServiceMode)),
+        **_FUEL_FIELDS,
+        **_BRAND_FIELDS,
+        vol.Optional("fuel_family"): vol.In(("petrol", "diesel", "lpg", "methane")),
+        vol.Optional("station_type"): str,
+        vol.Optional("required_services"): vol.All(cv.ensure_list, [vol.In(STATION_SERVICES)]),
+        vol.Optional("exclude_suspect", default=False): bool,
         vol.Optional("exclude_stale", default=False): bool,
         vol.Optional("only_open", default=False): bool,
-        vol.Optional("quantity", default=0.0): vol.All(vol.Coerce(float), vol.Range(min=0)),
-        vol.Optional("sort_by", default="price"): vol.In(["price", "distance"]),
+        vol.Optional("quantity"): vol.All(vol.Coerce(float), _nonnegative_number),
+        vol.Optional("consumption_per_100km"): vol.All(vol.Coerce(float), _nonnegative_number),
+        vol.Optional("round_trip", default=True): bool,
+        vol.Optional("use_vehicle_profile", default=False): bool,
+        vol.Optional("open_for_minutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=10080)),
+        vol.Optional("sort_by", default="price"): vol.In(["price", *_SORT_FIELDS]),
         vol.Optional("zone"): cv.entity_id,
+        vol.Optional("origin_entity"): _validate_origin_entity,
         vol.Optional("location"): _validate_location,
     }
 )
@@ -110,12 +169,19 @@ _REFRESH_PRICES_SCHEMA = vol.Schema(
         **_STATION_TARGET_FIELDS,
     }
 )
+_GET_PRICE_HISTORY_SCHEMA = _REFRESH_PRICES_SCHEMA.extend(_FUEL_FIELDS)
+_PREVIEW_STATION_SCHEMA = vol.Schema({vol.Required("station_id"): cv.string})
 _SEARCH_REGISTRY_SCHEMA = vol.Schema(
     {
+        **_BRAND_FIELDS,
+        vol.Optional("origin"): _validate_location,
+        vol.Optional("destination"): _validate_location,
+        vol.Optional("corridor_width_km"): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=200)),
         vol.Optional("radius_km"): vol.All(
             vol.Coerce(float), vol.Range(min=0, max=200, min_included=False)
         ),
         vol.Optional("zone"): cv.entity_id,
+        vol.Optional("origin_entity"): _validate_origin_entity,
         vol.Optional("location"): _validate_location,
         vol.Optional("query", default=""): str,
         vol.Optional("municipality", default=""): str,
@@ -132,7 +198,16 @@ _SEARCH_REGISTRY_SCHEMA = vol.Schema(
 def _resolve_origin_coordinates(
     hass: HomeAssistant, data: dict[str, Any]
 ) -> tuple[float, float] | None:
-    """Resolve an optional origin from a zone or location selector."""
+    """Resolve an optional origin from an entity or a location selector."""
+    if entity_id := data.get("origin_entity"):
+        state = hass.states.get(entity_id)
+        if state is None:
+            raise ServiceValidationError(
+                "Origin entity not found",
+                translation_domain=DOMAIN,
+                translation_key="origin_entity_not_found",
+            )
+        return _require_origin_coordinates(state.attributes)
     if zone := data.get("zone"):
         state = hass.states.get(zone)
         if state is None:
@@ -140,8 +215,8 @@ def _resolve_origin_coordinates(
                 "Zone not found", translation_domain=DOMAIN, translation_key="zone_not_found"
             )
         return _require_origin_coordinates(state.attributes)
-    if "location" in data:
-        return _require_origin_coordinates(data["location"])
+    if location := data.get("origin", data.get("location")):
+        return _require_origin_coordinates(location)
     return None
 
 
@@ -345,6 +420,9 @@ def _comparison_fuels(
             stale_hours=configured_stale_hours,
         )
         fuel_name_raw = fuel_key.rsplit("_", 1)[0]
+        history_meta = price_history_metadata(
+            fuel_info.get("price"), fuel_info.get("price_history")
+        )
         fuels[fuel_key] = {
             "price": fuel_info.get("price"),
             "unit": fuel_unit(fuel_name_raw),
@@ -353,7 +431,21 @@ def _comparison_fuels(
             "service_mode": ServiceMode.SELF if fuel_info.get("is_self") else ServiceMode.SERVED,
             "last_update": fuel_info.get("last_update"),
             **meta,
+            "vs_avg_30d_pct": history_meta["vs_avg_30d_pct"],
         }
+    prices_by_fuel: dict[str, dict[str, float]] = {}
+    for key, fuel in fuels.items():
+        price = finite_price(fuel["price"])
+        if price is not None and price > 0:
+            prices_by_fuel.setdefault(key.rsplit("_", 1)[0].casefold(), {})[
+                fuel["service_mode"]
+            ] = price
+    for key, fuel in fuels.items():
+        modes = prices_by_fuel.get(key.rsplit("_", 1)[0].casefold(), {})
+        if ServiceMode.SELF in modes and ServiceMode.SERVED in modes:
+            fuel["self_served_spread_eur"] = round(
+                modes[ServiceMode.SERVED] - modes[ServiceMode.SELF], 3
+            )
     return fuels
 
 
@@ -365,7 +457,7 @@ def _rank_station_fuels(
     origin: tuple[float, float] | None,
     fuel_filter: str,
     service_mode: ServiceMode,
-    exclude_stale: bool,
+    fuel_family: str | None,
 ) -> Iterator[dict[str, Any]]:
     """Yield the station's prices that qualify for the ranking."""
     distance_km: float | None = None
@@ -384,15 +476,11 @@ def _rank_station_fuels(
             continue
         if service_mode != ServiceMode.ANY and service_mode != fuel_entry["service_mode"]:
             continue
-        if exclude_stale and fuel_entry.get("price_is_stale") is True:
-            continue
         fuel_name_raw = fuel_key.rsplit("_", 1)[0]
         display_fuel = fuel_display_name(fuel_name_raw)
-        if (
-            fuel_filter
-            and fuel_filter not in fuel_key.lower()
-            and fuel_filter not in display_fuel.lower()
-        ):
+        if not _matches_fuel_type(fuel_key, fuel_filter):
+            continue
+        if fuel_family and not matches_fuel_family(fuel_name_raw, fuel_family):
             continue
         row: dict[str, Any] = {
             "subentry_id": subentry_id,
@@ -406,88 +494,236 @@ def _rank_station_fuels(
             "price": price,
             "unit": fuel_entry["unit"],
             "price_is_stale": fuel_entry.get("price_is_stale"),
+            "price_is_suspect": fuel_entry.get("price_is_suspect"),
+            "vs_avg_30d_pct": fuel_entry["vs_avg_30d_pct"],
+            "last_update": fuel_entry["last_update"],
         }
+        if "self_served_spread_eur" in fuel_entry:
+            row["self_served_spread_eur"] = fuel_entry["self_served_spread_eur"]
         if distance_km is not None:
             row["distance_km"] = distance_km
         yield row
 
 
-async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
-    """Compare station prices and rank results by price or distance."""
-    _LOGGER.info("Service compare_stations triggered")
-    call_data = call.data
-    fuel_filter = str(call_data.get("fuel_type", "")).strip().lower()
-    service_mode = call_data.get("service_mode", ServiceMode.ANY)
-    exclude_stale = bool(call_data.get("exclude_stale", False))
-    only_open = bool(call_data.get("only_open", False))
-    quantity = float(call_data.get("quantity", 0.0) or 0.0)
-    sort_by = str(call_data.get("sort_by", "price"))
-    origin = _resolve_origin_coordinates(hass, call_data)
+def _matches_fuel_type(fuel_key: str, fuel_filter: str) -> bool:
+    display_fuel = fuel_display_name(fuel_key.rsplit("_", 1)[0])
+    return fuel_filter in fuel_key.casefold() or fuel_filter in display_fuel.casefold()
 
+
+def _open_long_enough(
+    coordinator: CarburantiDataUpdateCoordinator,
+    payload: ProcessedPayload,
+    minutes: int,
+    only_open: bool,
+) -> bool:
+    if not (minutes or only_open):
+        return True
+    options = getattr(getattr(coordinator, "config_entry", None), "options", {})
+    holidays = station_holidays(options, coordinator.subentry.data)
+    now = dt_util.now()
+    schedule = payload.get("opening_hours", [])
+    if not minutes:
+        return is_station_open(schedule, now, holidays)
+    change_type, change_time = compute_next_change(schedule, now, holidays)
+    return change_type == ScheduleChangeType.ALWAYS_OPEN or (
+        change_type == ScheduleChangeType.CLOSES_AT
+        and change_time is not None
+        and change_time.timestamp() - now.timestamp() >= timedelta(minutes=minutes).total_seconds()
+    )
+
+
+def _sort_comparison(ranking: list[dict[str, Any]], sort_by: str) -> None:
+    def sort_key(row: dict[str, Any]) -> tuple[float, float]:
+        if sort_by == "freshness":
+            updated = parse_price_update(row["last_update"])
+            value = -updated.timestamp() if updated is not None else None
+        else:
+            value = row.get(_SORT_FIELDS.get(sort_by, "price"))
+        return value if value is not None else float("inf"), row["price"]
+
+    ranking.sort(key=sort_key)
+
+
+def _price_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    cheapest = min(rows, key=lambda row: row["price"], default=None)
+    most_expensive = max(rows, key=lambda row: row["price"], default=None)
+    return {
+        "cheapest": cheapest,
+        "most_expensive": most_expensive,
+        "average_price": round(mean(row["price"] for row in rows), 3) if rows else None,
+        "spread_eur": round(most_expensive["price"] - cheapest["price"], 3)
+        if cheapest is not None and most_expensive is not None
+        else None,
+    }
+
+
+async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Compare station offers with optional outlay and travel costs."""
+    data = call.data
+    fuel_filter = data.get("fuel_type", "").strip().casefold()
+    service_mode = data.get("service_mode", ServiceMode.ANY)
+    sort_by = data.get("sort_by", "price")
+    origin = _resolve_origin_coordinates(hass, data)
     if sort_by == "distance" and origin is None:
         raise ServiceValidationError(
-            "Sorting by distance requires a location or zone.",
+            "Sorting by distance requires an origin.",
             translation_domain=DOMAIN,
             translation_key="distance_sort_requires_origin",
         )
 
     comparison: dict[str, Any] = {}
     ranking: list[dict[str, Any]] = []
+    counts = dict.fromkeys(("closed", "stale", "suspect"), 0)
+    brands = normalized_brands(data.get("brands", ()))
+    exclude_brands = normalized_brands(data.get("exclude_brands", ()))
+    required_services = {STATION_SERVICES[name] for name in data.get("required_services", ())}
+    by_unit: dict[str, list[dict[str, Any]]] = {}
+    quantities: dict[str, float] = {}
     for subentry_id, coordinator in _targeted_coordinators(hass, call):
         if not (payload := coordinator.data):
             continue
-        station_info = payload.get("station_info", {})
+        station_info = payload["station_info"]
+        brand = station_info.get("brand")
+        station_type = station_info.get("station_type")
+        if (
+            not brand_matches(brand, brands, exclude_brands)
+            or not station_type_matches(station_type, data.get("station_type", ""))
+            or (
+                required_services
+                and not required_services <= _get_available_service_ids(payload.get("services", []))
+            )
+        ):
+            continue
         raw_id = station_info.get("id")
-        station_id = str(raw_id) if raw_id is not None else None
-        station_name = station_display_name(station_info, subentry_id)
-        fuels = _comparison_fuels(coordinator, payload)
         station = {
-            "station_name": station_name,
-            "station_id": station_id,
-            "brand": station_info.get("brand"),
+            "station_name": station_display_name(station_info, subentry_id),
+            "station_id": str(raw_id) if raw_id is not None else None,
+            "brand": brand,
             "address": station_info.get("address"),
-            "fuels": fuels,
+            "station_type": station_type,
+            "fuels": _comparison_fuels(coordinator, payload),
         }
         comparison[subentry_id] = station
 
-        if only_open and not is_station_open(payload.get("opening_hours", []), dt_util.now()):
+        is_open = _open_long_enough(
+            coordinator, payload, data.get("open_for_minutes", 0), data.get("only_open", False)
+        )
+        options = getattr(getattr(coordinator, "config_entry", None), "options", {})
+        profile = options if data.get("use_vehicle_profile", False) else {}
+        quantity = data.get("quantity", profile.get(CONF_DEFAULT_REFUEL_QUANTITY, 0.0))
+        quantities[subentry_id] = quantity
+        consumption = data.get("consumption_per_100km", profile.get(CONF_DEFAULT_CONSUMPTION))
+        legs = 2 if data.get("round_trip", True) else 1
+        for row in _rank_station_fuels(
+            subentry_id,
+            station_info,
+            station,
+            origin=origin,
+            fuel_filter=fuel_filter,
+            service_mode=service_mode,
+            fuel_family=data.get("fuel_family"),
+        ):
+            if not is_open:
+                counts["closed"] += 1
+            elif data.get("exclude_stale") and row["price_is_stale"]:
+                counts["stale"] += 1
+            elif data.get("exclude_suspect") and row["price_is_suspect"]:
+                counts["suspect"] += 1
+            else:
+                if quantity > 0:
+                    row["estimated_total_eur"] = round(row["price"] * quantity, 2)
+                    if consumption is not None and "distance_km" in row:
+                        detour_cost = row["distance_km"] * legs * consumption * row["price"] / 100
+                        row["detour_cost_eur"] = round(detour_cost, 2)
+                        row["net_total_eur"] = round(row["price"] * quantity + detour_cost, 2)
+                ranking.append(row)
+                by_unit.setdefault(row["unit"], []).append(row)
+
+    for rows in by_unit.values():
+        reference = max(row["price"] for row in rows)
+        for row in rows:
+            quantity = quantities.get(row["subentry_id"], 0.0)
+            if quantity > 0:
+                savings = (reference - row["price"]) * quantity
+                row["savings_eur"] = round(savings, 2)
+                if "net_total_eur" in row:
+                    row["net_savings_eur"] = round(reference * quantity - row["net_total_eur"], 2)
+
+    _sort_comparison(ranking, sort_by)
+    summary = _price_summary(ranking if len(by_unit) <= 1 else [])
+    if len(by_unit) > 1:
+        summary["by_unit"] = {unit: _price_summary(rows) for unit, rows in by_unit.items()}
+    summary.update({f"excluded_{reason}_count": count for reason, count in counts.items()})
+    summary["eligible_count"] = len(ranking)
+    return cast(ServiceResponse, {"stations": comparison, "ranking": ranking, "summary": summary})
+
+
+async def _handle_get_price_history(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Return stored observations for each selected station and fuel."""
+    fuel_filter = call.data.get("fuel_type", "").strip().casefold()
+    service_mode = call.data.get("service_mode", ServiceMode.ANY)
+    stations: dict[str, Any] = {}
+    for subentry_id, coordinator in _targeted_coordinators(hass, call):
+        if not (payload := coordinator.data):
             continue
+        fuels = {}
+        for key, fuel in payload["fuels"].items():
+            mode = ServiceMode.SELF if fuel.get("is_self") else ServiceMode.SERVED
+            if (service_mode == ServiceMode.ANY or mode == service_mode) and _matches_fuel_type(
+                key, fuel_filter
+            ):
+                fuels[key] = {
+                    "price_history": fuel.get("price_history", []),
+                    "service_mode": mode,
+                    "unit": fuel_unit(key.rsplit("_", 1)[0]),
+                }
+        stations[subentry_id] = {"station_id": coordinator.station_id, "fuels": fuels}
+    return cast(ServiceResponse, {"stations": stations})
 
-        ranking.extend(
-            _rank_station_fuels(
-                subentry_id,
-                station_info,
-                station,
-                origin=origin,
-                fuel_filter=fuel_filter,
-                service_mode=service_mode,
-                exclude_stale=exclude_stale,
-            )
+
+async def _handle_preview_station(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Fetch a live station without changing the configured stations."""
+    station_id = call.data["station_id"].strip()
+    if not station_id:
+        raise ServiceValidationError(
+            "A station ID is required",
+            translation_domain=DOMAIN,
+            translation_key="missing_station_id",
         )
+    try:
+        payload = await fetch_station_data(hass, station_id, max_wait=INTERACTIVE_MAX_WAIT_SECONDS)
+    except aiohttp.ClientResponseError as err:
+        if err.status == 404:
+            raise ServiceValidationError(
+                "Station not found",
+                translation_domain=DOMAIN,
+                translation_key="preview_station_not_found",
+            ) from err
+        if err.status == 429:
+            raise HomeAssistantError(
+                "Station API rate limit reached",
+                translation_domain=DOMAIN,
+                translation_key="preview_rate_limited",
+            ) from err
+        raise _preview_unavailable() from err
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise _preview_unavailable() from err
 
-    if sort_by == "distance":
-        ranking.sort(
-            key=lambda item: (
-                item.get("distance_km") is None,
-                item.get("distance_km", float("inf")),
-                item["price"],
-            )
-        )
-    else:
-        ranking.sort(key=lambda item: item["price"])
+    manager = get_shared_csv_manager(hass)
+    if not manager.is_data_available(station_id):
+        await manager.async_initialize(station_id=station_id)
+    registry = manager.get_station_by_id(station_id)
+    return cast(
+        ServiceResponse, {**payload, "registry": dict(registry) if registry is not None else None}
+    )
 
-    if quantity > 0 and ranking:
-        max_price_by_unit: dict[str, float] = {}
-        for item in ranking:
-            unit, price = item["unit"], item["price"]
-            max_price_by_unit[unit] = max(max_price_by_unit.get(unit, price), price)
-        for item in ranking:
-            item["estimated_total_eur"] = round(item["price"] * quantity, 2)
-            item["savings_eur"] = round(
-                (max_price_by_unit[item["unit"]] - item["price"]) * quantity, 2
-            )
 
-    return cast(ServiceResponse, {"stations": comparison, "ranking": ranking})
+def _preview_unavailable() -> HomeAssistantError:
+    return HomeAssistantError(
+        "Could not retrieve station data",
+        translation_domain=DOMAIN,
+        translation_key="preview_station_unavailable",
+    )
 
 
 async def _handle_refresh_prices(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
@@ -523,6 +759,16 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
         ) from err
 
     origin = _resolve_origin_coordinates(hass, call.data)
+    destination = call.data.get("destination")
+    corridor_width = call.data.get("corridor_width_km")
+    if (destination is not None or corridor_width is not None) and (
+        origin is None or destination is None or corridor_width is None
+    ):
+        raise ServiceValidationError(
+            "A corridor needs an origin, a destination and a width.",
+            translation_domain=DOMAIN,
+            translation_key="incomplete_corridor",
+        )
     municipality = str(call.data.get("municipality", ""))
     province = str(call.data.get("province", ""))
     if origin is not None:
@@ -540,11 +786,18 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
             snapshot.stations,
             latitude=origin[0],
             longitude=origin[1],
-            radius_km=radius_km,
+            radius_km=corridor_width
+            if destination is not None and corridor_width is not None
+            else radius_km,
+            destination=_require_origin_coordinates(destination)
+            if destination is not None
+            else None,
             municipality=municipality,
             province=province,
             text_filter=str(call.data.get("query", "")),
             station_type=str(call.data.get("station_type", "")),
+            brands=call.data.get("brands", ()),
+            exclude_brands=call.data.get("exclude_brands", ()),
             limit=int(call.data.get("limit", 20)),
         )
     else:
@@ -555,6 +808,8 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
             province=province,
             text_filter=str(call.data.get("query", "")),
             station_type=str(call.data.get("station_type", "")),
+            brands=call.data.get("brands", ()),
+            exclude_brands=call.data.get("exclude_brands", ()),
             limit=int(call.data.get("limit", 20)),
         )
     candidates = await hass.async_add_executor_job(search)
@@ -604,6 +859,16 @@ def async_register_services(hass: HomeAssistant) -> None:
             SERVICE_COMPARE_STATIONS,
             _handle_compare_stations,
             {"schema": _COMPARE_STATIONS_SCHEMA, "supports_response": SupportsResponse.ONLY},
+        ),
+        (
+            SERVICE_PREVIEW_STATION,
+            _handle_preview_station,
+            {"schema": _PREVIEW_STATION_SCHEMA, "supports_response": SupportsResponse.ONLY},
+        ),
+        (
+            SERVICE_GET_PRICE_HISTORY,
+            _handle_get_price_history,
+            {"schema": _GET_PRICE_HISTORY_SCHEMA, "supports_response": SupportsResponse.ONLY},
         ),
         (
             SERVICE_REFRESH_PRICES,

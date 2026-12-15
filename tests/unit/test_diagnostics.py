@@ -37,6 +37,11 @@ class _Coordinator:
         self.last_update_success = True
         self.last_refresh_from_cache = False
         self.station_not_found = False
+        self.station_id = "12345"
+        self.csv_manager = SimpleNamespace(
+            is_data_available=lambda _station_id: True,
+            get_station_by_id=lambda _station_id: {"id": "12345"},
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -79,6 +84,28 @@ def test_diagnostics_redacts_station_and_omits_location() -> None:
     assert "latitude" not in station["data"]
     for private_value in ("12345", "54321", "Private", "41.9", "12.5", "station_info"):
         assert private_value not in str(result)
+
+
+def test_diagnostics_flags_station_missing_from_registry() -> None:
+    coordinator = _Coordinator()
+    coordinator.csv_manager = SimpleNamespace(
+        is_data_available=lambda _station_id: True,
+        get_station_by_id=lambda _station_id: None,
+    )
+    result = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(SimpleNamespace(), _entry(coordinator))
+    )
+    assert result["stations"]["sub"]["coordinator"]["missing_from_registry"] is True
+
+    absent_csv = _Coordinator()
+    absent_csv.csv_manager = SimpleNamespace(
+        is_data_available=lambda _station_id: False,
+        get_station_by_id=lambda _station_id: None,
+    )
+    result = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(SimpleNamespace(), _entry(absent_csv))
+    )
+    assert result["stations"]["sub"]["coordinator"]["missing_from_registry"] is False
 
 
 def test_diagnostics_reports_stale_fuels_and_invalid_schedule(monkeypatch) -> None:

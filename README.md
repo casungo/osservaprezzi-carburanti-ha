@@ -31,7 +31,7 @@ Select one or more stations from the search results in a single setup flow:
 
 ## Features
 
-- **Fuel price sensors** — automatic price sensors (3-decimal precision) for each available fuel and service mode (Self / Servito), with price delta, direction (`up`/`down`/`unchanged`/`new`), staleness tracking, and rolling 30-day stats (`min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`).
+- **Fuel price sensors** — automatic price sensors (3-decimal precision) for each available fuel and service mode (Self / Servito), with price delta, direction (`up`/`down`/`unchanged`/`new`), staleness tracking, a suspect-price flag, and rolling stats over a configurable window of 30, 60, or 90 days (`min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, 7-day average and change, cheapest weekday).
 - **Market Summary** — cheapest and average fuel prices across the stations configured on the Hub.
 - **5 station setup & discovery methods** — search locally over the cached official MIMIT registry near Home, a point on the map, a Home Assistant zone, or by municipality/province, or enter a station ID directly. Supports multi-station selection and station settings via **Configure station**.
 - **Privacy-first local search** — coordinates and zones are used only in memory inside Home Assistant to compute distances; they are never persisted by the integration or sent to MIMIT.
@@ -96,10 +96,13 @@ Select one or more stations when setting up the Hub. To add a station later, ope
 
 Set the global refresh schedule, price staleness threshold, and default tracked fuels and service modes in the Hub options. Stations inherit these defaults unless their subentry defines an override.
 
-- **Refresh schedule** — Hub options and **Configure station** offer the same choices. You can refresh daily at 08:30 (the default), twice daily at 07:30 and 19:30, every 6 hours, or on weekdays at 08:00. Both forms show the next run for the current schedule. Choose **Custom** to enter a 5-field cron expression in Home Assistant's time zone. [Crontab Guru](https://crontab.guru/)
+- **Refresh schedule** — Hub options and **Configure station** offer the same choices. You can refresh daily at 08:30 (the default), twice daily at 07:30 and 19:30, every 6 hours, on weekdays at 08:00, or with the **MIMIT schedule** at 08:45, 13:45, and 19:45. Both forms show the next run for the current schedule. Choose **Custom** to enter a 5-field cron expression in Home Assistant's time zone. [Crontab Guru](https://crontab.guru/)
 - **Price staleness threshold** — mark prices stale after 168 hours (7 days) by default.
 - **Tracked fuels and service modes** — limit tracking to selected fuels and/or Self and Servito. An empty filter includes all values for that field.
-- **Market Summary** — turn the summary on or off (on by default) and choose the service mode (`any`, `self`, or `served`). Leave the fuel selection empty to automatically include Benzina, Gasolio, GPL, and Metano when they are available at configured stations. You can also select special or custom fuels such as HVO, HVOlution, GNL, and Blue Diesel. **Exclude stale prices** is off by default. The Hub exposes **Cheapest** and **Average** sensors for the included fuels.
+- **Price history window** — keep one recorded price per fuel and service mode per day for 30, 60, or 90 days (30 by default). The fuel sensors report the averages and extremes for the configured window.
+- **Vehicle profile** — optional default refuel quantity and consumption per 100 km. `compare_stations` uses them when you enable `use_vehicle_profile` and omit those fields.
+- **Additional holidays** — recurring dates in `MM-DD` format (for example `06-24`) treated as holidays by the opening-hours schedule, configurable per Hub or per station.
+- **Market Summary** — turn the summary on or off (on by default) and choose the service mode (`any`, `self`, or `served`). Leave the fuel selection empty to automatically include Benzina, Gasolio, GPL, and Metano when they are available at configured stations. You can also select special or custom fuels such as HVO, HVOlution, GNL, and Blue Diesel. **Exclude stale prices** is off by default. Filter the summary by registry **station type**, restrict it to **open stations only** (the summary then updates when stations open and close), or limit it to devices assigned to selected **areas** or **labels**. The Hub exposes **Cheapest** and **Average** sensors for the included fuels.
 
 ### Upgrading from v2.x to v3.0
 
@@ -145,9 +148,11 @@ All actions are registered globally under `osservaprezzi_carburanti`. Shared CSV
 
 | Action | Response | Description |
 | --- | --- | --- |
-| `compare_stations` | Required (`stations`, `ranking`) | Compares loaded stations and returns a sorted ranking with `subentry_id` and the price `unit`. Use `target:` (including `exclude` on HA 2026.11+) to limit the comparison by entity, device, area, floor, or label. Supports `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `quantity` (liters or kilograms depending on the fuel, for `estimated_total_eur` and `savings_eur`, comparing prices with the same unit), `sort_by` (`price`/`distance`), and origin (`location` map selector or `zone`). `sort_by: distance` requires `location` or `zone`. |
+| `compare_stations` | Required (`stations`, `ranking`, `summary`) | Compares loaded stations and returns a sorted ranking with `subentry_id` and the price `unit`. Use `target:` (including `exclude` on HA 2026.11+) to limit the comparison by entity, device, area, floor, or label. Supports `fuel_type`, `fuel_family` (`petrol`/`diesel`/`lpg`/`methane`), `service_mode` (`any`/`self`/`served`), `brands` and `exclude_brands` (capitalization and accents ignored), `station_type`, `required_services` (for example `car_wash`, `ev_charging`, `atm`), `exclude_stale`, `exclude_suspect` (omits prices outside 0.30–4.00 €/L or €/kg), `only_open`, `open_for_minutes` (stations that stay open at least that long), `quantity`, `consumption_per_100km` with `round_trip` (adds `detour_cost_eur`, `net_total_eur`, and `net_savings_eur` when an origin is available), `use_vehicle_profile` (Hub defaults), and origin (`origin_entity` such as a zone, person, or device tracker, the `location` map selector, or `zone`). `sort_by` accepts `price`, `distance`, `net_cost`, `vs_avg_30d`, and `freshness`; `distance` requires an origin. The `summary` block reports the cheapest and most expensive offers, the average price, the spread, the number of eligible offers, and how many were excluded as closed, stale, or suspect. |
 | `refresh_prices` | Optional (`refreshed_station_ids`, `refreshed_count`) | Refreshes all active stations, or only the stations selected with `target:` (including `exclude`) or `data.station_ids`. Fails explicitly if a refresh cannot fetch fresh data. |
-| `search_registry` | Required (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Searches the local cached registry with filters (`municipality`, `province`, `query`, `station_type`) and optional proximity search (`location` map selector or `zone`, with `radius_km`), up to `limit` (1–50), flagging already configured stations. If you omit `radius_km`, the search uses a valid `location.radius` (in meters) if supplied, or 5 km otherwise. Proximity results include `distance_km`. |
+| `search_registry` | Required (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Searches the local cached registry with filters (`municipality`, `province`, `query`, `station_type`, `brands`, `exclude_brands`) and optional proximity search (`origin_entity`, the `location` map selector, or `zone`, with `radius_km`), up to `limit` (1–50), flagging already configured stations. With `origin`, `destination`, and `corridor_width_km` it searches along the route between the two points instead of a circle. If you omit `radius_km`, the search uses a valid `location.radius` (in meters) if supplied, or 5 km otherwise. Proximity results include `distance_km`. |
+| `preview_station` | Required | Fetches the current MIMIT data for a `station_id` (rate-limited like the integration's own polling) and enriches it with the local registry record, without creating any subentry. Use it to inspect a station before configuring it. |
+| `get_price_history` | Required | Returns the saved daily prices for the targeted stations and fuels, with optional `fuel_type` and `service_mode` filters. The window matches the Hub's price history setting. |
 | `force_csv_update` | None | Admin-only. Downloads the official MIMIT station registry CSV immediately and refreshes all loaded stations. |
 | `clear_cache` | None | Admin-only. Clears the shared CSV cache, downloads a fresh copy, and refreshes all loaded stations. |
 
@@ -190,6 +195,36 @@ data:
   query: Eni
   limit: 10
 response_variable: registry_results
+```
+
+```yaml
+# Compare a 40 L refuel including the cost of the detour from Home
+action: osservaprezzi_carburanti.compare_stations
+data:
+  origin_entity: zone.home
+  fuel_family: petrol
+  exclude_suspect: true
+  quantity: 40
+  consumption_per_100km: 6.2
+  round_trip: true
+  sort_by: net_cost
+response_variable: comparison
+```
+
+```yaml
+# Inspect a station before configuring it
+action: osservaprezzi_carburanti.preview_station
+data:
+  station_id: "12345"
+response_variable: preview
+```
+
+```yaml
+# Read the recorded prices of a station
+action: osservaprezzi_carburanti.get_price_history
+target:
+  entity_id: sensor.station_one_diesel
+response_variable: history
 ```
 
 </details>

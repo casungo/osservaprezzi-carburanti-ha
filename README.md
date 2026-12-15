@@ -2,30 +2,72 @@
 
 [🇮🇹 Leggi in Italiano](./README.it.md)
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="custom_components/osservaprezzi_carburanti/brand/logo.png">
+  <img src="custom_components/osservaprezzi_carburanti/brand/dark_logo.png" width="360" alt="Osservaprezzi Carburanti">
+</picture>
+
+[![Release](https://img.shields.io/github/v/release/casungo/osservaprezzi-carburanti-ha)](https://github.com/casungo/osservaprezzi-carburanti-ha/releases/latest)
+[![Requires Home Assistant 2026.3+](https://img.shields.io/badge/Home%20Assistant-2026.3%2B-18BCF2)](./hacs.json)
+[![Marketplace / HACS](https://img.shields.io/badge/Marketplace%20%2F%20HACS-Install-1689AA)](#installation)
+[![CI checks](https://github.com/casungo/osservaprezzi-carburanti-ha/actions/workflows/main.yml/badge.svg)](https://github.com/casungo/osservaprezzi-carburanti-ha/actions/workflows/main.yml)
+[![Quality Scale Platinum](https://img.shields.io/badge/Quality%20Scale-Platinum-595F69)](./custom_components/osservaprezzi_carburanti/quality_scale.yaml)
+[![MIT](https://img.shields.io/badge/license-MIT-6B7280)](./LICENSE)
+
 Home Assistant custom integration that tracks Italian fuel station prices, schedules, and services from the official [MIMIT Osservaprezzi](https://carburanti.mise.gov.it/) data sources.
 
 This guide covers v3.0. The integration requires Home Assistant 2026.3 or newer.
 
 ## Preview
 
-Fuel prices from two public stations rendered with Home Assistant's built-in dashboard cards:
+Home Assistant dashboard with self-service diesel prices, station opening status, and 30-day history.
 
-![Home Assistant dashboard showing petrol and diesel prices for two stations](docs/images/fuel-dashboard.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/fuel-dashboard-light.png">
+  <img src="docs/images/fuel-dashboard.png" alt="Fuel dashboard with market summary, rankings, a map, and 30-day price history">
+</picture>
 
 <details>
-<summary>Station discovery and multi-station setup</summary>
+<summary>Station discovery and selection</summary>
 
-Choose from Home location, a point on the map, a Home Assistant zone, municipality/registry search, or a station ID:
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/setup-methods-light.png">
+  <img src="docs/images/setup-methods.png" alt="Five station discovery methods">
+</picture>
 
-![Station setup dialog showing discovery methods](docs/images/setup-methods.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/map-picker-light.png">
+  <img src="docs/images/map-picker.png" alt="Map selector for the search location and radius">
+</picture>
 
-Select one or more stations from the search results in a single setup flow:
-
-![Nearby station search results with two stations selected](docs/images/station-selection.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/station-selection-light.png">
+  <img src="docs/images/station-selection.png" alt="Search results with three stations selected">
+</picture>
 
 </details>
 
-<sub>Captured on 3 October 2026 in an isolated demo profile using central Rome for discovery. Station metadata and prices come from MIMIT and are illustrative snapshots, not live quotes.</sub>
+<details>
+<summary>Hub, station device, and options</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/hub-overview-light.png">
+  <img src="docs/images/hub-overview.png" alt="Osservaprezzi Carburanti Hub with its configured stations">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/station-device-light.png">
+  <img src="docs/images/station-device.png" alt="Testaccio station device and its entities">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/hub-options-light.png">
+  <img src="docs/images/hub-options.png" alt="Hub options for updates and Market Summary">
+</picture>
+
+</details>
+
+Screenshots of v3.0.0 on Home Assistant 2026.12.2, in Italian, with demo data set in Rome. [Regenerate the screenshots](docs/capture-readme-screenshots.md).
 
 ---
 

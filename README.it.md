@@ -2,30 +2,72 @@
 
 [🇬🇧 Read in English](./README.md)
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="custom_components/osservaprezzi_carburanti/brand/logo.png">
+  <img src="custom_components/osservaprezzi_carburanti/brand/dark_logo.png" width="360" alt="Osservaprezzi Carburanti">
+</picture>
+
+[![Release](https://img.shields.io/github/v/release/casungo/osservaprezzi-carburanti-ha)](https://github.com/casungo/osservaprezzi-carburanti-ha/releases/latest)
+[![Richiede Home Assistant 2026.3+](https://img.shields.io/badge/Home%20Assistant-2026.3%2B-18BCF2)](./hacs.json)
+[![Marketplace / HACS](https://img.shields.io/badge/Marketplace%20%2F%20HACS-Install-1689AA)](#installazione)
+[![Verifiche CI](https://github.com/casungo/osservaprezzi-carburanti-ha/actions/workflows/main.yml/badge.svg)](https://github.com/casungo/osservaprezzi-carburanti-ha/actions/workflows/main.yml)
+[![Quality Scale Platinum](https://img.shields.io/badge/Quality%20Scale-Platinum-595F69)](./custom_components/osservaprezzi_carburanti/quality_scale.yaml)
+[![MIT](https://img.shields.io/badge/license-MIT-6B7280)](./LICENSE)
+
 Integrazione custom per Home Assistant che monitora prezzi, orari e servizi dei distributori italiani dalle fonti ufficiali [Osservaprezzi del MIMIT](https://carburanti.mise.gov.it/).
 
 Questa guida descrive la v3.0. L’integrazione richiede Home Assistant 2026.3 o successivo.
 
 ## Anteprima
 
-Prezzi di due stazioni pubbliche mostrati con le schede integrate di Home Assistant:
+Dashboard di Home Assistant con prezzi del gasolio Self, apertura delle stazioni e storico a 30 giorni.
 
-![Dashboard Home Assistant con i prezzi di benzina e gasolio di due stazioni](docs/images/fuel-dashboard.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/fuel-dashboard-light.png">
+  <img src="docs/images/fuel-dashboard.png" alt="Dashboard Carburanti con riepilogo di mercato, classifica, mappa e grafico dei prezzi a 30 giorni">
+</picture>
 
 <details>
-<summary>Ricerca e configurazione di più stazioni</summary>
+<summary>Ricerca e selezione delle stazioni</summary>
 
-Scegli tra posizione di Casa, un punto sulla mappa, una zona Home Assistant, ricerca nel registro per comune/area oppure ID della stazione:
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/setup-methods-light.png">
+  <img src="docs/images/setup-methods.png" alt="I cinque metodi di ricerca delle stazioni">
+</picture>
 
-![Dialogo di configurazione con i metodi di ricerca delle stazioni](docs/images/setup-methods.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/map-picker-light.png">
+  <img src="docs/images/map-picker.png" alt="Selettore di posizione e raggio sulla mappa">
+</picture>
 
-Seleziona una o più stazioni dai risultati in un unico flusso di configurazione:
-
-![Risultati della ricerca di stazioni vicine con due stazioni selezionate](docs/images/station-selection.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/station-selection-light.png">
+  <img src="docs/images/station-selection.png" alt="Risultati della ricerca con tre stazioni selezionate">
+</picture>
 
 </details>
 
-<sub>Immagini acquisite il 3 ottobre 2026 in un profilo demo isolato usando il centro di Roma per la ricerca. Metadati e prezzi provengono dal MIMIT e sono esempi illustrativi, non quotazioni attuali.</sub>
+<details>
+<summary>Hub, dispositivo stazione e opzioni</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/hub-overview-light.png">
+  <img src="docs/images/hub-overview.png" alt="Hub Osservaprezzi Carburanti con le stazioni configurate">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/station-device-light.png">
+  <img src="docs/images/station-device.png" alt="Dispositivo della stazione Testaccio e relative entità">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/hub-options-light.png">
+  <img src="docs/images/hub-options.png" alt="Opzioni dell’hub per aggiornamenti e riepilogo di mercato">
+</picture>
+
+</details>
+
+Schermate della v3.0.0 su Home Assistant 2026.12.2, con dati dimostrativi ambientati a Roma. [Rigenera le schermate](docs/capture-readme-screenshots.md).
 
 ---
 

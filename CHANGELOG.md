@@ -177,7 +177,7 @@ General availability release promoting all changes validated across `v2.8.0-beta
   preserving existing setup, rollback, reload, service, and unload behavior.
 - **Translations & Blueprints:** Added 15 missing service field translations across `strings.json`,
   `translations/en.json`, and `translations/it.json`, removed stale wording from
-  `fuel_price_drop_alert.yaml`, and rewrote `README.md` / `README.it.md` with 1:1 parity.
+  `fuel_price_drop_alert.yaml`, and rewrote the English and Italian READMEs with 1:1 parity.
 - **Tooling & CI:** Hardened strict mypy against real Home Assistant types, expanded Ruff lint
   checks, unified tests under `tests/unit/` and `tests/ha/` with architecture, translation-parity,
   and blueprint contract tests, added automated `release.yml` and `security.yml` workflows, and
@@ -491,17 +491,15 @@ entity reads. Existing entity IDs and config-entry data remain compatible, with 
   guardrail. Two runs are directional evidence, not a statistical confidence interval.
 - The live MIMIT payload contract passed. The Home Assistant Docker regression passed `fresh`,
   `lived`, `upgrade`, `outage`, and `recovery`, including upgrade from `v2.6.0-beta.1`.
-- Ruff, mypy, and hassfest passed locally. The release comparison procedure is documented in
-  [docs/release-validation.md](docs/release-validation.md); raw samples accompanied the
-  `v2.7.0-beta.1` release.
+- Ruff, mypy, and hassfest passed locally. The release comparison procedure was documented for
+  `v2.7.0-beta.1`, and raw samples accompanied that release.
 - Add `make soak` for a separately supervised duration comparison of the two versions. It
   records cron timing, reload behavior, controlled outage and recovery, RSS, and Recorder growth.
   An eight-minute replay with two planned HTTP 503 outages passed for both versions. Each kept
   prices valid on all four stations during the outage and recovered with four successful station
   responses in about eight seconds after service returned. Both observed eight cron callbacks,
   three reloads, and no leftover timers, listeners or named tasks. This run is too short to
-  estimate memory slope; no 24-hour result is claimed. See
-  [docs/release-validation.md](docs/release-validation.md).
+  estimate memory slope; no 24-hour result is claimed.
 
 The performance numbers are synthetic microbenchmarks, not end-to-end startup or MIMIT latency
 measurements.

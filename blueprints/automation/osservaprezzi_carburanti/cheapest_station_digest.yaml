@@ -1,50 +1,70 @@
 blueprint:
-  name: Cheapest station digest
-  description: Send a scheduled digest of the cheapest configured fuel stations.
+  name: Riepilogo delle stazioni con i prezzi più bassi
+  description: Invia a orari prestabiliti una classifica delle stazioni configurate con i prezzi più bassi.
   domain: automation
   homeassistant:
     min_version: 2026.3.0
   input:
     notify_action:
-      name: Notification action
-      description: Use {{ message }} as the notification message.
+      name: Azione di notifica
+      description: Usa {{ message }} come testo della notifica.
       selector:
         action: {}
     time:
-      name: Time
+      name: Orario
       default: '08:00:00'
       selector:
         time: {}
     weekdays:
-      name: Weekdays
+      name: Giorni della settimana
       default: [mon, tue, wed, thu, fri, sat, sun]
       selector:
         select:
           multiple: true
-          options: [mon, tue, wed, thu, fri, sat, sun]
+          options:
+            - label: Lunedì
+              value: mon
+            - label: Martedì
+              value: tue
+            - label: Mercoledì
+              value: wed
+            - label: Giovedì
+              value: thu
+            - label: Venerdì
+              value: fri
+            - label: Sabato
+              value: sat
+            - label: Domenica
+              value: sun
     fuel_type:
-      name: Fuel type (empty for all)
+      name: Tipo di carburante (vuoto per includerli tutti)
       default: ''
       selector:
         text: {}
     service_mode:
-      name: Service mode
+      name: Modalità di servizio
       default: any
       selector:
         select:
-          options: [any, self, served]
+          options:
+            - label: Tutte
+              value: any
+            - label: Self
+              value: self
+            - label: Servito
+              value: served
     only_open:
-      name: Only open stations
+      name: Solo stazioni aperte
       default: false
       selector:
         boolean: {}
     exclude_stale:
-      name: Exclude stale prices
+      name: Escludi i prezzi obsoleti
       default: false
       selector:
         boolean: {}
     quantity:
-      name: Quantity (liters or kilograms)
+      name: Quantità (litri o chilogrammi)
       default: 0
       selector:
         number:
@@ -53,7 +73,7 @@ blueprint:
           step: any
           mode: box
     top_n:
-      name: Maximum results
+      name: Numero massimo di risultati
       default: 5
       selector:
         number:
@@ -62,28 +82,32 @@ blueprint:
           step: 1
           mode: box
     sort_by:
-      name: Sort by
+      name: Ordina per
       default: price
       selector:
         select:
-          options: [price, distance]
+          options:
+            - label: Prezzo
+              value: price
+            - label: Distanza
+              value: distance
     zone:
-      name: Zone for distance calculation (optional)
-      description: Select a zone or a location when Sort by is set to distance.
+      name: Zona per il calcolo della distanza (facoltativa)
+      description: Se ordini per distanza, seleziona una zona o una posizione.
       default: ''
       selector:
         entity:
           filter:
             domain: zone
     location:
-      name: Location for distance calculation (optional)
-      description: Pick a location in place of a zone to calculate distances and sort by distance.
+      name: Posizione per il calcolo della distanza (facoltativa)
+      description: Scegli una posizione al posto della zona per calcolare le distanze e ordinare i risultati.
       default: {}
       selector:
         location:
           radius: false
     target_stations:
-      name: Stations (optional)
+      name: Stazioni (facoltative)
       default: {}
       selector:
         target:
@@ -120,13 +144,13 @@ actions:
   - variables:
       message: |-
         {% for station in response.ranking[:top_n | int(5)] -%}
-        {{ loop.index }}. {{ station.station_name }}{% if station.fuel_name | default('') %} — {{ station.fuel_name }}{% endif %} ({{ station.service_mode | title }}): {{ '%.3f' | format(station.price | float) }} {{ station.unit | default('€/L') }}
+        {{ loop.index }}. {{ station.station_name }}{% if station.fuel_name | default('') %} — {{ station.fuel_name }}{% endif %} ({{ 'Servito' if station.service_mode == 'served' else station.service_mode | title }}): {{ '%.3f' | format(station.price | float) }} {{ station.unit | default('€/L') }}
         {%- if station.distance_km is defined %} · {{ station.distance_km }} km{% endif %}
-        {%- if quantity | float(0) > 0 %} (estimated total €{{ '%.2f' | format(station.estimated_total_eur) }}, savings €{{ '%.2f' | format(station.savings_eur) }})
+        {%- if quantity | float(0) > 0 %} (totale stimato €{{ '%.2f' | format(station.estimated_total_eur) }}, risparmio €{{ '%.2f' | format(station.savings_eur) }})
         {%- endif %}
         {{- '\n' if not loop.last else '' -}}
         {% else -%}
-        No matching station prices.
+        Nessun prezzo corrisponde ai filtri.
         {%- endfor %}
   - choose: []
     default: !input notify_action

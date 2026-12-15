@@ -267,14 +267,15 @@ def test_markdown_local_links_resolve() -> None:
     """Ensure every local relative link in repository Markdown docs resolves to an existing path."""
     markdown_files = [
         REPO_ROOT / "README.md",
-        REPO_ROOT / "README.it.md",
+        REPO_ROOT / "README.en.md",
+        REPO_ROOT / "CHANGELOG.md",
+        REPO_ROOT / "CONTRIBUTING.md",
+        REPO_ROOT / "SECURITY.md",
         *sorted((REPO_ROOT / "docs").glob("*.md")),
     ]
     link_pattern = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
     broken: list[str] = []
     for doc_path in markdown_files:
-        if not doc_path.is_file():
-            continue
         text = doc_path.read_text(encoding="utf-8")
         for match in link_pattern.finditer(text):
             raw_target = match.group(1).strip().split()[0]

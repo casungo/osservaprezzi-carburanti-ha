@@ -1,40 +1,50 @@
 blueprint:
-  name: Station price change alert
-  description: Notify when a selected fuel station changes its prices.
+  name: Avviso di variazione del prezzo della stazione
+  description: Invia un avviso quando la stazione scelta cambia i prezzi dei carburanti.
   domain: automation
   homeassistant:
     min_version: 2026.3.0
   input:
     price_event_entity:
-      name: Station price change event
+      name: Evento di variazione del prezzo della stazione
       selector:
         entity:
           filter:
             domain: event
             integration: osservaprezzi_carburanti
     event_types:
-      name: Price changes
+      name: Variazioni del prezzo
       default: [price_down]
       selector:
         select:
           multiple: true
-          options: [price_down, price_up]
+          options:
+            - label: Calo del prezzo
+              value: price_down
+            - label: Aumento del prezzo
+              value: price_up
     fuel:
-      name: Fuel name (empty for all)
+      name: Carburante (vuoto per includerli tutti)
       default: ''
       selector:
         select:
           custom_value: true
           options: [Benzina, Gasolio, GPL, Metano]
     service_mode:
-      name: Service mode
+      name: Modalità di servizio
       default: any
       selector:
         select:
-          options: [any, self, served]
+          options:
+            - label: Tutte
+              value: any
+            - label: Self
+              value: self
+            - label: Servito
+              value: served
     target_price:
-      name: Target price (€/L or €/kg)
-      description: Match drops below or increases above this price. Set to 0 to disable this threshold.
+      name: Prezzo soglia (€/L o €/kg)
+      description: Rileva cali sotto questo prezzo o aumenti sopra questo prezzo. Imposta 0 per disattivare la soglia.
       default: 0
       selector:
         number:
@@ -43,8 +53,8 @@ blueprint:
           step: 0.001
           mode: box
     minimum_change:
-      name: Minimum price change (€/L or €/kg)
-      description: Match changes of at least this amount in either direction. If both thresholds are 0, all selected changes match.
+      name: Variazione minima del prezzo (€/L o €/kg)
+      description: Rileva cali e aumenti pari almeno a questo importo. Se entrambe le soglie valgono 0, rileva tutte le variazioni selezionate.
       default: 0
       selector:
         number:
@@ -53,8 +63,8 @@ blueprint:
           step: 0.001
           mode: box
     notify_action:
-      name: Notification action
-      description: Use {{ message }} as the notification message.
+      name: Azione di notifica
+      description: Usa {{ message }} come testo della notifica.
       selector:
         action: {}
 variables:
@@ -96,7 +106,7 @@ actions:
       message: >-
         {% set event = trigger.to_state.attributes %}
         {% set unit = event.unit | default('€/L') %}
-        {{ event.station_name }}: {{ event.fuel_name | default(event.fuel) }} ({{ event.service_mode | title }})
+        {{ event.station_name }}: {{ event.fuel_name | default(event.fuel) }} ({{ 'Servito' if event.service_mode == 'served' else event.service_mode | title }})
         {{ '%.3f' | format(event.old_price | float) }} → {{ '%.3f' | format(event.new_price | float) }} {{ unit }}
         ({{ '%.3f' | format(event.delta | float) }} {{ unit }}).
   - choose: []

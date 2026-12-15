@@ -22,7 +22,7 @@ repos:
     rev: v2.4.1
     hooks:
       - id: codespell
-        exclude: ^(README\.it\.md|custom_components/osservaprezzi_carburanti/translations/it\.json|tests/unit/fixtures/|artifacts/)
+        exclude: ^((README|CONTRIBUTING|SECURITY)\.md$|docs/(dashboards|migration-v3)\.md$|custom_components/osservaprezzi_carburanti/translations/(it|de|fr)\.json$|blueprints/automation/osservaprezzi_carburanti/|tests/unit/fixtures/|artifacts/)
 
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.7

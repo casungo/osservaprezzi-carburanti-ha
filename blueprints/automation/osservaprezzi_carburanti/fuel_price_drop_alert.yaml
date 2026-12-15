@@ -1,17 +1,17 @@
 blueprint:
-  name: Fuel price drop alert
-  description: Notify when a fuel price drops below a target or by a minimum amount.
+  name: Avviso di calo del prezzo
+  description: Invia un avviso quando un prezzo scende sotto la soglia impostata o cala almeno dell’importo indicato.
   domain: automation
   homeassistant:
     min_version: 2026.3.0
   input:
     notify_action:
-      name: Notification action
-      description: Use {{ message }} as the notification message.
+      name: Azione di notifica
+      description: Usa {{ message }} come testo della notifica.
       selector:
         action: {}
     target_price:
-      name: Target price (€/L or €/kg)
+      name: Prezzo soglia (€/L o €/kg)
       default: 0
       selector:
         number:
@@ -20,8 +20,8 @@ blueprint:
           step: 0.001
           mode: box
     minimum_drop:
-      name: Minimum price drop (€/L or €/kg)
-      description: Set to 0 to disable alerts based on the size of the price drop.
+      name: Calo minimo del prezzo (€/L o €/kg)
+      description: Imposta 0 per ignorare l’entità del calo.
       default: 0.02
       selector:
         number:
@@ -30,23 +30,29 @@ blueprint:
           step: 0.001
           mode: box
     fuel:
-      name: Fuel name (empty for all)
+      name: Carburante (vuoto per includerli tutti)
       default: ''
       selector:
         select:
           custom_value: true
           options: [Benzina, Gasolio, GPL, Metano]
     station_id:
-      name: Station ID (empty for all)
+      name: ID stazione (vuoto per includerle tutte)
       default: ''
       selector:
         text: {}
     service_mode:
-      name: Service mode
+      name: Modalità di servizio
       default: any
       selector:
         select:
-          options: [any, self, served]
+          options:
+            - label: Tutte
+              value: any
+            - label: Self
+              value: self
+            - label: Servito
+              value: served
 variables:
   target_price: !input target_price
   minimum_drop: !input minimum_drop
@@ -71,7 +77,8 @@ conditions:
 actions:
   - variables:
       message: >-
-        {{ trigger.event.data.station_name }}: {{ trigger.event.data.fuel_name | default(trigger.event.data.fuel) }} ({{ trigger.event.data.service_mode | default('served') | title }})
+        {% set service_mode = trigger.event.data.service_mode | default('served') %}
+        {{ trigger.event.data.station_name }}: {{ trigger.event.data.fuel_name | default(trigger.event.data.fuel) }} ({{ 'Servito' if service_mode == 'served' else service_mode | title }})
         {{ '%.3f' | format(trigger.event.data.old_price | float) }} → {{ '%.3f' | format(trigger.event.data.new_price | float) }} {{ trigger.event.data.unit | default('€/L') }}
         ({{ '%.3f' | format(trigger.event.data.delta | float) }} {{ trigger.event.data.unit | default('€/L') }}).
   - choose: []

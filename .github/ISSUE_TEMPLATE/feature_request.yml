@@ -1,19 +1,19 @@
-name: Feature request
-description: Suggest an improvement or new capability
+name: Proponi una funzionalità
+description: Suggerisci un miglioramento o una nuova funzionalità
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Problem or use case
-      description: Describe what you are trying to do and why it is currently difficult or missing.
+      label: Problema o caso d’uso
+      description: Descrivi cosa vuoi ottenere e quali ostacoli incontri.
     validations:
       required: true
 
   - type: textarea
     id: proposal
     attributes:
-      label: Proposed solution
-      description: Share your preferred approach, sensors, actions, or configuration flow.
+      label: Soluzione proposta
+      description: Spiega come dovrebbe funzionare. Indica eventuali sensori, azioni o passaggi di configurazione.
     validations:
       required: true

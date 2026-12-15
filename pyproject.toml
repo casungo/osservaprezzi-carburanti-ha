@@ -69,5 +69,5 @@ fail_under = 90
 show_missing = true
 
 [tool.codespell]
-skip = "./.git,./.venv,./.venv-ha,./artifacts,./tests/unit/fixtures,./README.it.md,./custom_components/osservaprezzi_carburanti/translations/it.json,*/__pycache__"
+skip = "./.git,./.venv,./.venv-ha,./artifacts,./tests/unit/fixtures,./README.md,./docs/dashboards.md,./docs/migration-v3.md,./CONTRIBUTING.md,./SECURITY.md,./blueprints/automation/osservaprezzi_carburanti,./custom_components/osservaprezzi_carburanti/translations/it.json,./custom_components/osservaprezzi_carburanti/translations/de.json,./custom_components/osservaprezzi_carburanti/translations/fr.json,*/__pycache__"
 ignore-words-list = "hass,nome,configurate"

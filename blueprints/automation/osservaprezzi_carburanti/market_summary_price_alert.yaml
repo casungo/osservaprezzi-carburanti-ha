@@ -1,19 +1,19 @@
 blueprint:
-  name: Market Summary alert
-  description: Notify when a Market Summary price falls below a target.
+  name: Avviso del riepilogo di mercato
+  description: Invia un avviso quando un prezzo del riepilogo di mercato scende sotto la soglia impostata.
   domain: automation
   homeassistant:
     min_version: 2026.3.0
   input:
     summary_sensor:
-      name: Market Summary sensor
+      name: Sensore del riepilogo di mercato
       selector:
         entity:
           filter:
             - domain: sensor
               integration: osservaprezzi_carburanti
     target_price:
-      name: Target price (€/L or €/kg)
+      name: Prezzo soglia (€/L o €/kg)
       selector:
         number:
           min: 0.001
@@ -21,8 +21,8 @@ blueprint:
           step: 0.001
           mode: box
     notify_action:
-      name: Notification action
-      description: Use {{ message }} as the notification message.
+      name: Azione di notifica
+      description: Usa {{ message }} come testo della notifica.
       selector:
         action: {}
 triggers:
@@ -36,8 +36,8 @@ actions:
         {% set price = trigger.to_state %}
         {% set attributes = price.attributes %}
         {% set service_mode = attributes.get('service_mode') %}
-        {% set station_details = [attributes.get('station_name'), attributes.get('brand'), service_mode | title if service_mode else none] | select | list %}
-        {{ price.name | default('Market Summary price', true) }}: {{ '%.3f' | format(price.state | float) if is_number(price.state) else price.state }}
+        {% set station_details = [attributes.get('station_name'), attributes.get('brand'), ('Servito' if service_mode == 'served' else service_mode | title) if service_mode else none] | select | list %}
+        {{ price.name | default('Prezzo del riepilogo di mercato', true) }}: {{ '%.3f' | format(price.state | float) if is_number(price.state) else price.state }}
         {%- if attributes.get('unit_of_measurement') %} {{ attributes.unit_of_measurement }}{% endif %}
         {%- if station_details %} ({{ station_details | join(', ') }}){% endif %}.
   - choose: []

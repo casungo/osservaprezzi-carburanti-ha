@@ -1,0 +1,1003 @@
+{
+  "device": {
+    "hub": {
+      "name": "Osservaprezzi Carburanti"
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurer Osservaprezzi Carburanti",
+        "description": "Choisissez comment ajouter une station-service.",
+        "menu_options": {
+          "home": "Rechercher des stations près du domicile",
+          "coordinates": "Rechercher des stations près de coordonnées",
+          "area": "Rechercher dans le registre des stations",
+          "station_id": "Saisir un identifiant de station",
+          "zone": "Rechercher des stations près d’une zone"
+        }
+      },
+      "home": {
+        "title": "Rechercher des stations près du domicile",
+        "description": "Le domicile configuré dans Home Assistant sert temporairement à calculer les distances sur cet appareil. Il n’est ni enregistré ni transmis au MIMIT ou à un autre fournisseur.",
+        "data": {
+          "radius_km": "Rayon de recherche (km)",
+          "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+          "station_type": "Le type de station contient",
+          "result_limit": "Nombre maximal de résultats"
+        },
+        "data_description": {
+          "radius_km": "Recherchez dans un rayon de 0,1 à 200 km autour du domicile configuré dans Home Assistant.",
+          "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+          "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+          "result_limit": "Affichez de 1 à 100 résultats en commençant par les stations les plus proches."
+        }
+      },
+      "coordinates": {
+        "title": "Rechercher des stations près de coordonnées",
+        "description": "Sélectionnez le lieu et le rayon de recherche sur la carte. Ces informations servent uniquement à cette recherche locale et ne sont ni enregistrées ni transmises au MIMIT ou à un autre fournisseur.",
+        "data": {
+          "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+          "station_type": "Le type de station contient",
+          "result_limit": "Nombre maximal de résultats",
+          "location": "Lieu"
+        },
+        "data_description": {
+          "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+          "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+          "result_limit": "Affichez de 1 à 100 résultats en commençant par les stations les plus proches.",
+          "location": "Placez le repère au centre de la zone de recherche et ajustez le rayon."
+        }
+      },
+      "area": {
+        "title": "Rechercher dans le registre des stations",
+        "description": "Recherchez dans la copie locale du registre officiel des stations par commune et, si besoin, ajoutez des filtres.",
+        "data": {
+          "municipality": "Commune",
+          "province": "Province",
+          "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+          "station_type": "Le type de station contient",
+          "result_limit": "Nombre maximal de résultats"
+        },
+        "data_description": {
+          "municipality": "Saisissez tout ou partie du nom de la commune tel qu’il apparaît dans le registre des stations.",
+          "province": "Saisissez le code de la province, par exemple RM pour Rome, ou laissez le champ vide pour rechercher dans toutes les provinces.",
+          "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+          "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+          "result_limit": "Affichez de 1 à 100 résultats triés par nom de station."
+        }
+      },
+      "station_id": {
+        "title": "Saisir un identifiant de station",
+        "description": "Saisissez l’identifiant de la station pour suivre les prix des carburants.\n\nPour trouver cet identifiant :\n1. Accédez à carburanti.mise.gov.it/ospzSearch/zona\n2. Recherchez la station et ouvrez sa fiche\n3. Copiez l’identifiant dans l’URL (par exemple 1111 dans …/dettaglio/1111)",
+        "data": {
+          "station_id": "Identifiant de station"
+        },
+        "data_description": {
+          "station_id": "Saisissez le numéro qui suit /dettaglio/ dans l’URL Osservaprezzi de la station."
+        }
+      },
+      "select_station": {
+        "title": "Sélectionner des stations",
+        "description": "{result_count} stations correspondent à la recherche. Stations déjà configurées et exclues de la sélection : {configured_count}. Sélectionnez une ou plusieurs stations. Mise à jour du registre des stations : {registry_updated}. Jusqu’à {result_limit} résultats sont affichés. Affinez la recherche pour trouver d’autres stations.",
+        "data": {
+          "station_id": "Stations"
+        },
+        "data_description": {
+          "station_id": "Utilisez l’adresse et l’identifiant pour distinguer les stations aux noms similaires."
+        }
+      },
+      "zone": {
+        "title": "Rechercher des stations près d’une zone",
+        "data": {
+          "zone": "Zone",
+          "radius_km": "Rayon de recherche (km)",
+          "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+          "station_type": "Le type de station contient",
+          "result_limit": "Nombre maximal de résultats"
+        },
+        "data_description": {
+          "zone": "Choisissez une zone Home Assistant existante comme centre de la recherche.",
+          "radius_km": "Recherchez dans un rayon de 0,1 à 200 km autour du centre de la zone.",
+          "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+          "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+          "result_limit": "Affichez de 1 à 100 résultats en commençant par les stations les plus proches."
+        }
+      }
+    },
+    "error": {
+      "unknown": "Une erreur inattendue s’est produite.",
+      "cannot_connect": "Impossible de se connecter au service.",
+      "invalid_station": "Identifiant de station invalide ou station introuvable.",
+      "home_location_unavailable": "Aucun domicile valide n’est configuré dans Home Assistant. Configurez-le dans Système > Général ou utilisez un identifiant de station.",
+      "invalid_location": "Saisissez des coordonnées de latitude et de longitude valides.",
+      "invalid_radius": "Choisissez un rayon de recherche entre 0,1 et 200 km.",
+      "registry_unavailable": "Le registre officiel des stations est actuellement indisponible. Réessayez ou utilisez un identifiant de station.",
+      "no_stations_found": "Aucune station ne correspond à la recherche. Élargissez la zone, assouplissez les filtres ou utilisez un identifiant de station.",
+      "already_configured": "Cette station est déjà configurée.",
+      "all_stations_configured": "Toutes les stations trouvées sont déjà configurées. Élargissez la recherche ou modifiez les filtres pour ajouter d’autres stations.",
+      "rate_limited": "Le service a reçu trop de requêtes. Patientez un instant, puis réessayez.",
+      "station_validation_failed": "Impossible de vérifier {failed_station} (identifiant {failed_station_id}). Vérifiez la sélection et réessayez."
+    },
+    "abort": {
+      "already_configured": "Cette configuration existe déjà."
+    }
+  },
+  "issues": {
+    "station_not_found": {
+      "title": "Station {station} (identifiant {station_id}) introuvable",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Station introuvable",
+            "description": "Choisissez de remplacer ou de supprimer {station} (identifiant {station_id}).",
+            "menu_options": {
+              "replace_station": "Remplacer la station",
+              "remove_station": "Supprimer la station"
+            }
+          },
+          "replace_station": {
+            "title": "Remplacer la station",
+            "description": "Choisissez comment rechercher la station de remplacement.",
+            "menu_options": {
+              "home": "Rechercher des stations près du domicile",
+              "coordinates": "Rechercher des stations près de coordonnées",
+              "area": "Rechercher dans le registre des stations",
+              "station_id": "Saisir un identifiant de station",
+              "zone": "Rechercher des stations près d’une zone"
+            }
+          },
+          "remove_station": {
+            "title": "Supprimer la station",
+            "description": "Supprimer {station} (identifiant {station_id}) de l’intégration ?"
+          },
+          "home": {
+            "title": "Rechercher des stations près du domicile",
+            "description": "Le domicile configuré dans Home Assistant sert temporairement à calculer les distances sur cet appareil. Il n’est ni enregistré ni transmis au MIMIT ou à un autre fournisseur.",
+            "data": {
+              "radius_km": "Rayon de recherche (km)",
+              "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+              "station_type": "Le type de station contient",
+              "result_limit": "Nombre maximal de résultats"
+            },
+            "data_description": {
+              "radius_km": "Recherchez dans un rayon de 0,1 à 200 km autour du domicile configuré dans Home Assistant.",
+              "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+              "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+              "result_limit": "Affichez de 1 à 100 résultats en commençant par les stations les plus proches."
+            }
+          },
+          "coordinates": {
+            "title": "Rechercher des stations près de coordonnées",
+            "description": "Sélectionnez le lieu et le rayon de recherche sur la carte. Ces informations servent uniquement à cette recherche locale et ne sont ni enregistrées ni transmises au MIMIT ou à un autre fournisseur.",
+            "data": {
+              "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+              "station_type": "Le type de station contient",
+              "result_limit": "Nombre maximal de résultats",
+              "location": "Lieu"
+            },
+            "data_description": {
+              "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+              "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+              "result_limit": "Affichez de 1 à 100 résultats en commençant par les stations les plus proches.",
+              "location": "Placez le repère au centre de la zone de recherche et ajustez le rayon."
+            }
+          },
+          "zone": {
+            "title": "Rechercher des stations près d’une zone",
+            "description": "Choisissez une zone Home Assistant et recherchez des stations à proximité.",
+            "data": {
+              "zone": "Zone",
+              "radius_km": "Rayon de recherche (km)",
+              "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+              "station_type": "Le type de station contient",
+              "result_limit": "Nombre maximal de résultats"
+            },
+            "data_description": {
+              "zone": "Choisissez une zone Home Assistant existante comme centre de la recherche.",
+              "radius_km": "Recherchez dans un rayon de 0,1 à 200 km autour du centre de la zone.",
+              "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+              "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+              "result_limit": "Affichez de 1 à 100 résultats en commençant par les stations les plus proches."
+            }
+          },
+          "area": {
+            "title": "Rechercher dans le registre des stations",
+            "description": "Recherchez dans la copie locale du registre officiel des stations par commune et, si besoin, ajoutez des filtres.",
+            "data": {
+              "municipality": "Commune",
+              "province": "Province",
+              "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+              "station_type": "Le type de station contient",
+              "result_limit": "Nombre maximal de résultats"
+            },
+            "data_description": {
+              "municipality": "Saisissez tout ou partie du nom de la commune tel qu’il apparaît dans le registre des stations.",
+              "province": "Saisissez le code de la province, par exemple RM pour Rome, ou laissez le champ vide pour rechercher dans toutes les provinces.",
+              "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+              "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+              "result_limit": "Affichez de 1 à 100 résultats triés par nom de station."
+            }
+          },
+          "station_id": {
+            "title": "Saisir un identifiant de station",
+            "description": "Saisissez l’identifiant de la station pour suivre les prix des carburants.\n\nPour trouver cet identifiant :\n1. Accédez à carburanti.mise.gov.it/ospzSearch/zona\n2. Recherchez la station et ouvrez sa fiche\n3. Copiez l’identifiant dans l’URL (par exemple 1111 dans …/dettaglio/1111)",
+            "data": {
+              "station_id": "Identifiant de station"
+            },
+            "data_description": {
+              "station_id": "Saisissez le numéro qui suit /dettaglio/ dans l’URL Osservaprezzi de la station."
+            }
+          },
+          "select_station": {
+            "title": "Sélectionner une station",
+            "description": "{result_count} stations correspondent à la recherche. Stations déjà configurées : {configured_count}. Sélectionnez une station. Mise à jour du registre des stations : {registry_updated}. Nombre maximal de résultats : {result_limit}.",
+            "data": {
+              "station_id": "Station"
+            },
+            "data_description": {
+              "station_id": "Utilisez l’adresse et l’identifiant pour distinguer les stations aux noms similaires."
+            }
+          }
+        },
+        "error": {
+          "invalid_station": "Station invalide.",
+          "already_configured": "La station est déjà configurée.",
+          "rate_limited": "Trop de requêtes. Réessayez plus tard.",
+          "cannot_connect": "Impossible de se connecter.",
+          "unknown": "Une erreur inattendue s’est produite.",
+          "home_location_unavailable": "Aucun domicile valide n’est configuré dans Home Assistant. Configurez-le dans Système > Général ou utilisez un identifiant de station.",
+          "invalid_location": "Saisissez des coordonnées de latitude et de longitude valides.",
+          "invalid_radius": "Choisissez un rayon de recherche entre 0,1 et 200 km.",
+          "registry_unavailable": "Le registre officiel des stations est actuellement indisponible. Réessayez ou utilisez un identifiant de station.",
+          "no_stations_found": "Aucune station ne correspond à la recherche. Élargissez la zone, assouplissez les filtres ou utilisez un identifiant de station.",
+          "all_stations_configured": "Toutes les stations trouvées sont déjà configurées. Élargissez la recherche ou modifiez les filtres pour ajouter d’autres stations."
+        },
+        "abort": {
+          "already_configured": "La station est déjà configurée."
+        }
+      }
+    },
+    "csv_registry_stale": {
+      "title": "Registre des stations obsolète",
+      "description": "Le registre des stations n’a pas pu être actualisé et date de plus de sept jours."
+    }
+  },
+  "entity": {
+    "event": {
+      "price_changed": {
+        "name": "Variation du prix",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "price_up": "Prix en hausse",
+              "price_down": "Prix en baisse"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "csv_registry_last_update": {
+        "name": "Dernière mise à jour du registre des stations"
+      },
+      "monitored_stations": {
+        "name": "Stations suivies"
+      },
+      "fuel_price_petrol_self": {
+        "name": "{fuel} en libre-service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "fuel_price_petrol_served": {
+        "name": "{fuel} avec service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "fuel_price_diesel_self": {
+        "name": "{fuel} en libre-service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "fuel_price_diesel_served": {
+        "name": "{fuel} avec service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "fuel_price_lpg_self": {
+        "name": "{fuel} en libre-service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "fuel_price_lpg_served": {
+        "name": "{fuel} avec service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "fuel_price_methane_self": {
+        "name": "{fuel} en libre-service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "fuel_price_methane_served": {
+        "name": "{fuel} avec service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "fuel_price_other_self": {
+        "name": "{fuel} en libre-service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "fuel_price_other_served": {
+        "name": "{fuel} avec service",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Évolution du prix",
+            "state": {
+              "up": "En hausse",
+              "down": "En baisse",
+              "unchanged": "Stable",
+              "new": "Nouveau"
+            }
+          },
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "location": {
+        "name": "Lieu"
+      },
+      "next_change": {
+        "name": "Prochain changement d’horaire",
+        "state_attributes": {
+          "change_type": {
+            "name": "Type de changement",
+            "state": {
+              "opens_at": "Ouvre à",
+              "closes_at": "Ferme à",
+              "always_open": "Toujours ouvert",
+              "no_schedule": "Horaires indisponibles",
+              "no_opening": "Aucune ouverture prévue"
+            }
+          }
+        }
+      },
+      "station_company": {
+        "name": "Entreprise"
+      },
+      "station_phone": {
+        "name": "Téléphone"
+      },
+      "station_email": {
+        "name": "E-mail"
+      },
+      "station_website": {
+        "name": "Site web"
+      },
+      "market_cheapest": {
+        "name": "Meilleur prix pour {fuel}",
+        "state_attributes": {
+          "service_mode": {
+            "name": "Mode de service",
+            "state": {
+              "self": "Libre-service",
+              "served": "Service avec personnel"
+            }
+          }
+        }
+      },
+      "market_average": {
+        "name": "Prix moyen pour {fuel}"
+      }
+    },
+    "binary_sensor": {
+      "station_open_closed": {
+        "name": "Ouvert",
+        "state": {
+          "on": "Ouvert",
+          "off": "Fermé"
+        },
+        "state_attributes": {
+          "today_schedule_status": {
+            "name": "Horaires du jour",
+            "state": {
+              "closed": "Fermé",
+              "always_open": "Ouvert 24 h/24",
+              "scheduled": "Horaires définis",
+              "unavailable": "Indisponible"
+            }
+          }
+        }
+      },
+      "food_beverage": {
+        "name": "Bar et restauration"
+      },
+      "workshop": {
+        "name": "Atelier"
+      },
+      "parking": {
+        "name": "Parking pour camping-cars et poids lourds"
+      },
+      "dump_station": {
+        "name": "Aire de vidange pour camping-cars"
+      },
+      "playground": {
+        "name": "Espace enfants"
+      },
+      "atm": {
+        "name": "Distributeur de billets"
+      },
+      "disabled_access": {
+        "name": "Services accessibles aux personnes handicapées"
+      },
+      "wifi": {
+        "name": "Wi-Fi"
+      },
+      "tire_service": {
+        "name": "Service de pneus"
+      },
+      "car_wash": {
+        "name": "Lavage auto"
+      },
+      "ev_charging": {
+        "name": "Recharge de véhicules électriques"
+      }
+    },
+    "button": {
+      "refresh_all_prices": {
+        "name": "Actualiser tous les prix"
+      },
+      "update_station_registry": {
+        "name": "Actualiser le registre des stations"
+      },
+      "refresh_prices": {
+        "name": "Actualiser les prix"
+      }
+    }
+  },
+  "services": {
+    "force_csv_update": {
+      "name": "Forcer la mise à jour du registre des stations",
+      "description": "Télécharge immédiatement le registre officiel des stations et actualise toutes les stations configurées."
+    },
+    "clear_cache": {
+      "name": "Vider le cache du registre des stations",
+      "description": "Supprime la copie locale du registre des stations et la télécharge à nouveau."
+    },
+    "compare_stations": {
+      "name": "Comparer les prix des stations",
+      "description": "Compare les prix des carburants des stations sélectionnées. Sans cible, toutes les stations chargées sont comparées.",
+      "fields": {
+        "fuel_type": {
+          "name": "Type de carburant",
+          "description": "Filtre facultatif par nom ou clé de carburant, sans distinction de casse."
+        },
+        "service_mode": {
+          "name": "Mode de service",
+          "description": "Filtrez les prix en libre-service ou avec service."
+        },
+        "exclude_stale": {
+          "name": "Exclure les prix obsolètes",
+          "description": "Excluez les prix dont l’ancienneté dépasse le seuil configuré."
+        },
+        "only_open": {
+          "name": "Stations ouvertes uniquement",
+          "description": "Incluez uniquement les stations actuellement ouvertes."
+        },
+        "quantity": {
+          "name": "Quantité",
+          "description": "Quantité facultative en litres ou en kilogrammes selon le carburant. L’économie est calculée par unité."
+        },
+        "sort_by": {
+          "name": "Trier par",
+          "description": "Triez les résultats par prix ou par distance."
+        },
+        "location": {
+          "name": "Lieu",
+          "description": "Sélectionnez le point de départ sur la carte."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone utilisée pour calculer les distances."
+        }
+      }
+    },
+    "refresh_prices": {
+      "name": "Actualiser les prix des carburants",
+      "description": "Actualise les prix des stations sélectionnées par cible ou identifiant. Sans sélection, toutes les stations actives sont actualisées.",
+      "fields": {
+        "station_ids": {
+          "name": "Identifiants de station",
+          "description": "Liste facultative des identifiants Osservaprezzi des stations configurées à actualiser."
+        }
+      }
+    },
+    "search_registry": {
+      "name": "Rechercher dans le registre des stations",
+      "description": "Recherche dans la copie locale du registre officiel des stations et renvoie les stations correspondantes.",
+      "fields": {
+        "query": {
+          "name": "Texte",
+          "description": "Texte contenu dans le nom, l’enseigne, l’adresse, le nom de l’exploitant, la commune ou la province."
+        },
+        "municipality": {
+          "name": "Commune",
+          "description": "Nom complet ou partiel de la commune."
+        },
+        "province": {
+          "name": "Province",
+          "description": "Nom ou code de la province, complet ou partiel."
+        },
+        "station_type": {
+          "name": "Type de station",
+          "description": "Type de station complet ou partiel."
+        },
+        "limit": {
+          "name": "Nombre maximal de résultats",
+          "description": "Nombre maximal de stations à renvoyer."
+        },
+        "location": {
+          "name": "Lieu",
+          "description": "Sélectionnez le point de départ sur la carte."
+        },
+        "radius_km": {
+          "name": "Rayon (km)",
+          "description": "Rayon de recherche en kilomètres."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone utilisée comme centre de la recherche."
+        }
+      }
+    }
+  },
+  "title": "Osservaprezzi Carburanti",
+  "selector": {
+    "refresh_schedule": {
+      "options": {
+        "daily": "Tous les jours à 08 h 30",
+        "twice_daily": "Tous les jours à 07 h 30 et 19 h 30",
+        "every_six_hours": "Toutes les 6 heures",
+        "weekdays": "Du lundi au vendredi à 08 h 00",
+        "custom": "Personnalisé"
+      }
+    },
+    "price_stale_hours": {
+      "options": {
+        "6": "6 heures",
+        "12": "12 heures",
+        "24": "24 heures",
+        "48": "48 heures",
+        "72": "72 heures",
+        "168": "168 heures"
+      }
+    },
+    "compare_sort_by": {
+      "options": {
+        "price": "Prix",
+        "distance": "Distance"
+      }
+    },
+    "service_mode": {
+      "options": {
+        "any": "Tous",
+        "self": "Libre-service",
+        "served": "Service avec personnel"
+      }
+    }
+  },
+  "exceptions": {
+    "distance_sort_requires_origin": {
+      "message": "Le tri par distance nécessite un lieu ou une zone."
+    },
+    "refresh_failed": {
+      "message": "Impossible d’actualiser les prix des stations. Réessayez plus tard."
+    },
+    "no_matching_entries": {
+      "message": "Aucune station Osservaprezzi active ne correspond à la sélection."
+    },
+    "cache_update_failed": {
+      "message": "Impossible d’actualiser le registre des stations. Réessayez plus tard."
+    },
+    "cache_reset_failed": {
+      "message": "Impossible de réinitialiser le cache du registre des stations. Réessayez plus tard."
+    },
+    "station_refresh_failed": {
+      "message": "Impossible de récupérer des prix à jour pour {count} stations. Réessayez plus tard."
+    },
+    "registry_unavailable": {
+      "message": "Le registre des stations est indisponible. Réessayez plus tard."
+    },
+    "zone_not_found": {
+      "message": "Zone introuvable."
+    },
+    "missing_coordinates": {
+      "message": "La latitude et la longitude sont obligatoires."
+    }
+  },
+  "config_subentries": {
+    "station": {
+      "entry_type": "Station",
+      "initiate_flow": {
+        "user": "Ajouter une station",
+        "reconfigure": "Configurer la station"
+      },
+      "step": {
+        "user": {
+          "title": "Ajouter une station",
+          "description": "Choisissez comment ajouter une station-service.",
+          "menu_options": {
+            "home": "Rechercher des stations près du domicile",
+            "coordinates": "Rechercher des stations près de coordonnées",
+            "area": "Rechercher dans le registre des stations",
+            "station_id": "Saisir un identifiant de station",
+            "zone": "Rechercher des stations près d’une zone"
+          }
+        },
+        "home": {
+          "title": "Rechercher des stations près du domicile",
+          "description": "Le domicile configuré dans Home Assistant sert temporairement à calculer les distances sur cet appareil. Il n’est ni enregistré ni transmis au MIMIT ou à un autre fournisseur.",
+          "data": {
+            "radius_km": "Rayon de recherche (km)",
+            "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+            "station_type": "Le type de station contient",
+            "result_limit": "Nombre maximal de résultats"
+          },
+          "data_description": {
+            "radius_km": "Recherchez dans un rayon de 0,1 à 200 km autour du domicile configuré dans Home Assistant.",
+            "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+            "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+            "result_limit": "Affichez de 1 à 100 résultats en commençant par les stations les plus proches."
+          }
+        },
+        "coordinates": {
+          "title": "Rechercher des stations près de coordonnées",
+          "description": "Sélectionnez le lieu et le rayon de recherche sur la carte. Ces informations servent uniquement à cette recherche locale et ne sont ni enregistrées ni transmises au MIMIT ou à un autre fournisseur.",
+          "data": {
+            "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+            "station_type": "Le type de station contient",
+            "result_limit": "Nombre maximal de résultats",
+            "location": "Lieu"
+          },
+          "data_description": {
+            "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+            "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+            "result_limit": "Affichez de 1 à 100 résultats en commençant par les stations les plus proches.",
+            "location": "Placez le repère au centre de la zone de recherche et ajustez le rayon."
+          }
+        },
+        "area": {
+          "title": "Rechercher dans le registre des stations",
+          "description": "Recherchez dans la copie locale du registre officiel des stations par commune et, si besoin, ajoutez des filtres.",
+          "data": {
+            "municipality": "Commune",
+            "province": "Province",
+            "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+            "station_type": "Le type de station contient",
+            "result_limit": "Nombre maximal de résultats"
+          },
+          "data_description": {
+            "municipality": "Saisissez tout ou partie du nom de la commune tel qu’il apparaît dans le registre des stations.",
+            "province": "Saisissez le code de la province, par exemple RM pour Rome, ou laissez le champ vide pour rechercher dans toutes les provinces.",
+            "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+            "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+            "result_limit": "Affichez de 1 à 100 résultats triés par nom de station."
+          }
+        },
+        "station_id": {
+          "title": "Saisir un identifiant de station",
+          "description": "Saisissez l’identifiant de la station pour suivre les prix des carburants.\n\nPour trouver cet identifiant :\n1. Accédez à carburanti.mise.gov.it/ospzSearch/zona\n2. Recherchez la station et ouvrez sa fiche\n3. Copiez l’identifiant dans l’URL (par exemple 1111 dans …/dettaglio/1111)",
+          "data": {
+            "station_id": "Identifiant de station"
+          },
+          "data_description": {
+            "station_id": "Saisissez le numéro qui suit /dettaglio/ dans l’URL Osservaprezzi de la station."
+          }
+        },
+        "select_station": {
+          "title": "Sélectionner une station",
+          "description": "{result_count} stations correspondent à la recherche. Stations déjà configurées : {configured_count}. Sélectionnez une station. Mise à jour du registre des stations : {registry_updated}. Nombre maximal de résultats : {result_limit}.",
+          "data": {
+            "station_id": "Station"
+          },
+          "data_description": {
+            "station_id": "Utilisez l’adresse et l’identifiant pour distinguer les stations aux noms similaires."
+          }
+        },
+        "zone": {
+          "title": "Rechercher des stations près d’une zone",
+          "data": {
+            "zone": "Zone",
+            "radius_km": "Rayon de recherche (km)",
+            "text_filter": "Le nom, l’enseigne, l’adresse ou l’exploitant contient",
+            "station_type": "Le type de station contient",
+            "result_limit": "Nombre maximal de résultats"
+          },
+          "data_description": {
+            "zone": "Choisissez une zone Home Assistant existante comme centre de la recherche.",
+            "radius_km": "Recherchez dans un rayon de 0,1 à 200 km autour du centre de la zone.",
+            "text_filter": "Saisissez une partie du nom, par exemple une enseigne ou une rue, ou laissez le champ vide.",
+            "station_type": "Sélectionnez ou saisissez un type du registre des stations, par exemple « Autostradale » pour les stations d’autoroute. Laissez le champ vide pour inclure tous les types.",
+            "result_limit": "Affichez de 1 à 100 résultats en commençant par les stations les plus proches."
+          }
+        },
+        "reconfigure": {
+          "title": "Configurer la station",
+          "menu_options": {
+            "station_settings": "Paramètres de la station",
+            "change_station": "Changer de station"
+          }
+        },
+        "change_station": {
+          "title": "Changer de station",
+          "menu_options": {
+            "home": "Rechercher des stations près du domicile",
+            "coordinates": "Rechercher des stations près de coordonnées",
+            "area": "Rechercher dans le registre des stations",
+            "station_id": "Saisir un identifiant de station",
+            "zone": "Rechercher des stations près d’une zone"
+          }
+        },
+        "station_settings": {
+          "title": "Configurer la station",
+          "data": {
+            "refresh_schedule": "Planification de l’actualisation",
+            "price_stale_hours": "Délai avant de marquer les prix comme obsolètes",
+            "tracked_fuels": "Carburants suivis",
+            "tracked_service_modes": "Modes de service"
+          },
+          "data_description": {
+            "refresh_schedule": "Choisissez quand actualiser les prix de cette station ou sélectionnez « Personnalisé » pour utiliser une expression cron.",
+            "price_stale_hours": "Définissez le délai après lequel un prix est considéré comme obsolète.",
+            "tracked_fuels": "Laissez le champ vide pour suivre tous les carburants déclarés par la station.",
+            "tracked_service_modes": "Laissez le champ vide pour suivre les prix en libre-service et avec service."
+          },
+          "description": "Prochaine actualisation selon la planification actuelle : {next_run}."
+        },
+        "custom_cron": {
+          "title": "Planification personnalisée",
+          "description": "Prochaine actualisation selon la planification actuelle : {next_run}.",
+          "data": {
+            "cron_expression": "Expression cron"
+          },
+          "data_description": {
+            "cron_expression": "Utilisez cinq champs cron. Par exemple, 30 7 * * * actualise les prix tous les jours à 07 h 30, à l’heure locale de Home Assistant."
+          }
+        }
+      },
+      "error": {
+        "unknown": "Une erreur inattendue s’est produite.",
+        "cannot_connect": "Impossible de se connecter au service.",
+        "invalid_station": "Identifiant de station invalide ou station introuvable.",
+        "home_location_unavailable": "Aucun domicile valide n’est configuré dans Home Assistant. Configurez-le dans Système > Général ou utilisez un identifiant de station.",
+        "invalid_location": "Saisissez des coordonnées de latitude et de longitude valides.",
+        "invalid_radius": "Choisissez un rayon de recherche entre 0,1 et 200 km.",
+        "registry_unavailable": "Le registre officiel des stations est actuellement indisponible. Réessayez ou utilisez un identifiant de station.",
+        "no_stations_found": "Aucune station ne correspond à la recherche. Élargissez la zone, assouplissez les filtres ou utilisez un identifiant de station.",
+        "already_configured": "Cette station est déjà configurée.",
+        "all_stations_configured": "Toutes les stations trouvées sont déjà configurées. Élargissez la recherche ou modifiez les filtres pour ajouter d’autres stations.",
+        "rate_limited": "Le service a reçu trop de requêtes. Patientez un instant, puis réessayez.",
+        "station_validation_failed": "Impossible de vérifier {failed_station} (identifiant {failed_station_id}). Vérifiez la sélection et réessayez.",
+        "invalid_cron_expression": "L’expression cron est invalide. Exemple : 30 7 * * * (tous les jours à 07 h 30).",
+        "invalid_stale_hours": "Choisissez l’un des délais de validité proposés pour les prix.",
+        "invalid_schedule": "Choisissez l’une des planifications proposées."
+      },
+      "abort": {
+        "already_configured": "Cette configuration existe déjà.",
+        "invalid_station": "Identifiant de station invalide ou station introuvable.",
+        "reconfigure_successful": "La configuration de la station a été mise à jour."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Paramètres du hub",
+        "description": "Les valeurs par défaut s’appliquent aux stations sans réglage propre. Prochaine actualisation selon la planification actuelle : {next_run}.",
+        "data": {
+          "refresh_schedule": "Planification de l’actualisation",
+          "price_stale_hours": "Délai avant de marquer les prix comme obsolètes",
+          "tracked_fuels": "Carburants suivis",
+          "tracked_service_modes": "Modes de service suivis",
+          "market_summary_enabled": "Activer le récapitulatif du marché",
+          "market_summary_fuels": "Carburants du récapitulatif du marché",
+          "market_summary_service_mode": "Mode de service du récapitulatif du marché",
+          "market_summary_exclude_stale": "Exclure les prix obsolètes du récapitulatif du marché"
+        },
+        "data_description": {
+          "refresh_schedule": "Choisissez la planification par défaut ou sélectionnez « Personnalisé » pour utiliser une expression cron.",
+          "price_stale_hours": "Définissez le délai après lequel un prix est considéré comme obsolète.",
+          "tracked_fuels": "Laissez le champ vide pour suivre tous les carburants.",
+          "tracked_service_modes": "Laissez le champ vide pour suivre les deux modes de service.",
+          "market_summary_enabled": "Affiche le prix le plus bas et le prix moyen par carburant parmi les stations configurées.",
+          "market_summary_fuels": "Laissez le champ vide pour ajouter automatiquement les carburants standard disponibles dans les stations configurées.",
+          "market_summary_service_mode": "Incluez les prix en libre-service, avec service ou les deux.",
+          "market_summary_exclude_stale": "Utilisez le délai propre à chaque station pour exclure les prix obsolètes du récapitulatif."
+        }
+      },
+      "custom_cron": {
+        "title": "Planification personnalisée",
+        "description": "Prochaine actualisation selon la planification actuelle : {next_run}.",
+        "data": {
+          "cron_expression": "Expression cron"
+        },
+        "data_description": {
+          "cron_expression": "Utilisez cinq champs cron. Par exemple, 30 7 * * * actualise les prix tous les jours à 07 h 30, à l’heure locale de Home Assistant."
+        }
+      }
+    },
+    "error": {
+      "invalid_cron_expression": "L’expression cron est invalide. Exemple : 30 7 * * * (tous les jours à 07 h 30).",
+      "invalid_stale_hours": "Choisissez l’un des délais de validité proposés pour les prix.",
+      "invalid_schedule": "Choisissez l’une des planifications proposées."
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "price_changed": "Le prix du carburant change",
+      "price_decreased": "Le prix du carburant baisse",
+      "price_increased": "Le prix du carburant augmente"
+    },
+    "condition_type": {
+      "is_open": "La station est ouverte",
+      "is_closed": "La station est fermée"
+    }
+  }
+}

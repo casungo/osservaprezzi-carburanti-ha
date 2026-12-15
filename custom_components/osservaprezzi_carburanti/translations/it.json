@@ -12,7 +12,7 @@
         "menu_options": {
           "home": "Trova stazioni vicino a casa",
           "coordinates": "Trova stazioni vicino a coordinate",
-          "area": "Cerca nel registro delle stazioni",
+          "area": "Cerca nell'anagrafica impianti",
           "station_id": "Inserisci l'ID della stazione",
           "zone": "Trova stazioni vicino a una zona"
         }
@@ -29,7 +29,7 @@
         "data_description": {
           "radius_km": "Cerca entro un raggio da 0,1 a 200 km dalla posizione di casa in Home Assistant.",
           "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
-          "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+          "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
           "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
         }
       },
@@ -44,14 +44,14 @@
         },
         "data_description": {
           "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
-          "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+          "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
           "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine.",
           "location": "Posiziona il segnaposto al centro della ricerca e regola il raggio."
         }
       },
       "area": {
-        "title": "Cerca nel registro delle stazioni",
-        "description": "Cerca nel registro ufficiale memorizzato localmente per comune e filtri opzionali.",
+        "title": "Cerca nell'anagrafica impianti",
+        "description": "Cerca nella copia locale dell'anagrafica impianti ufficiale per comune e filtri opzionali.",
         "data": {
           "municipality": "Comune",
           "province": "Provincia",
@@ -60,10 +60,10 @@
           "result_limit": "Numero massimo di risultati"
         },
         "data_description": {
-          "municipality": "Inserisci il nome del comune, anche parziale, come riportato nel registro delle stazioni.",
+          "municipality": "Inserisci il nome del comune, anche parziale, come riportato nell'anagrafica impianti.",
           "province": "Inserisci la sigla della provincia, per esempio RM per Roma, oppure lascia vuoto per cercare in tutte le province.",
           "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
-          "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+          "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
           "result_limit": "Mostra da 1 a 100 risultati, in ordine di nome della stazione."
         }
       },
@@ -79,7 +79,7 @@
       },
       "select_station": {
         "title": "Scegli le stazioni",
-        "description": "{result_count} stazioni trovate. Già configurate: {configured_count}, escluse dalla selezione. Seleziona una o più stazioni. Cache aggiornata: {registry_updated}. Sono mostrati al massimo {result_limit} risultati; restringi la ricerca per trovare altre stazioni.",
+        "description": "{result_count} stazioni trovate. Già configurate: {configured_count}, escluse dalla selezione. Seleziona una o più stazioni. Anagrafica impianti aggiornata: {registry_updated}. Sono mostrati al massimo {result_limit} risultati; restringi la ricerca per trovare altre stazioni.",
         "data": {
           "station_id": "Stazioni"
         },
@@ -100,19 +100,19 @@
           "zone": "Scegli una zona di Home Assistant come centro della ricerca.",
           "radius_km": "Cerca entro un raggio da 0,1 a 200 km dal centro della zona.",
           "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
-          "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+          "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
           "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
         }
       }
     },
     "error": {
-      "unknown": "Si è verificato un errore imprevisto",
-      "cannot_connect": "Impossibile connettersi al servizio",
-      "invalid_station": "ID stazione non valido o stazione non trovata",
+      "unknown": "Si è verificato un errore imprevisto.",
+      "cannot_connect": "Impossibile connettersi al servizio.",
+      "invalid_station": "ID stazione non valido o stazione non trovata.",
       "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
       "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
       "invalid_radius": "Scegli un raggio di ricerca tra 0,1 e 200 km.",
-      "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
+      "registry_unavailable": "L'anagrafica impianti ufficiale non è disponibile. Riprova oppure usa l'ID stazione.",
       "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
       "already_configured": "Questa stazione è già configurata.",
       "all_stations_configured": "Tutte le stazioni trovate sono già configurate. Amplia la ricerca o modifica i filtri per aggiungerne altre.",
@@ -120,7 +120,7 @@
       "station_validation_failed": "Impossibile verificare {failed_station} (ID {failed_station_id}). Controlla la selezione e riprova."
     },
     "abort": {
-      "already_configured": "Questa configurazione è già stata impostata"
+      "already_configured": "Questa configurazione è già stata impostata."
     }
   },
   "issues": {
@@ -142,7 +142,7 @@
             "menu_options": {
               "home": "Trova stazioni vicino a casa",
               "coordinates": "Trova stazioni vicino a coordinate",
-              "area": "Cerca nel registro delle stazioni",
+              "area": "Cerca nell'anagrafica impianti",
               "station_id": "Inserisci l'ID della stazione",
               "zone": "Trova stazioni vicino a una zona"
             }
@@ -159,6 +159,12 @@
               "text_filter": "Nome, marchio, indirizzo o gestore contiene",
               "station_type": "Tipologia impianto contiene",
               "result_limit": "Numero massimo di risultati"
+            },
+            "data_description": {
+              "radius_km": "Cerca entro un raggio da 0,1 a 200 km dalla posizione di casa in Home Assistant.",
+              "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+              "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+              "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
             }
           },
           "coordinates": {
@@ -169,27 +175,48 @@
               "station_type": "Tipologia impianto contiene",
               "result_limit": "Numero massimo di risultati",
               "location": "Posizione"
+            },
+            "data_description": {
+              "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+              "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+              "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine.",
+              "location": "Posiziona il segnaposto al centro della ricerca e regola il raggio."
             }
           },
           "zone": {
             "title": "Trova stazioni vicino a una zona",
+            "description": "Scegli una zona di Home Assistant e cerca le stazioni nei dintorni.",
             "data": {
               "zone": "Zona",
               "radius_km": "Raggio di ricerca (km)",
               "text_filter": "Nome, marchio, indirizzo o gestore contiene",
               "station_type": "Tipologia impianto contiene",
               "result_limit": "Numero massimo di risultati"
+            },
+            "data_description": {
+              "zone": "Scegli una zona di Home Assistant come centro della ricerca.",
+              "radius_km": "Cerca entro un raggio da 0,1 a 200 km dal centro della zona.",
+              "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+              "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+              "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
             }
           },
           "area": {
-            "title": "Cerca nel registro delle stazioni",
-            "description": "Cerca nel registro ufficiale memorizzato localmente per comune e filtri opzionali.",
+            "title": "Cerca nell'anagrafica impianti",
+            "description": "Cerca nella copia locale dell'anagrafica impianti ufficiale per comune e filtri opzionali.",
             "data": {
               "municipality": "Comune",
               "province": "Provincia",
               "text_filter": "Nome, marchio, indirizzo o gestore contiene",
               "station_type": "Tipologia impianto contiene",
               "result_limit": "Numero massimo di risultati"
+            },
+            "data_description": {
+              "municipality": "Inserisci il nome del comune, anche parziale, come riportato nell'anagrafica impianti.",
+              "province": "Inserisci la sigla della provincia, per esempio RM per Roma, oppure lascia vuoto per cercare in tutte le province.",
+              "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
+              "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+              "result_limit": "Mostra da 1 a 100 risultati, in ordine di nome della stazione."
             }
           },
           "station_id": {
@@ -197,13 +224,19 @@
             "description": "Inserisci l'ID della stazione da monitorare.\n\nCome trovare l'ID stazione:\n1. Vai su carburanti.mise.gov.it/ospzSearch/zona\n2. Cerca e apri la pagina di dettaglio della stazione\n3. Copia l'ID dall'URL (per esempio 1111 da .../dettaglio/1111)",
             "data": {
               "station_id": "ID stazione"
+            },
+            "data_description": {
+              "station_id": "Inserisci il numero dopo /dettaglio/ nell'URL della stazione su Osservaprezzi."
             }
           },
           "select_station": {
             "title": "Scegli una stazione",
-            "description": "Stazioni trovate: {result_count}; già configurate: {configured_count}. Seleziona una stazione. Cache aggiornata: {registry_updated}. Risultati massimi: {result_limit}.",
+            "description": "Stazioni trovate: {result_count}; già configurate: {configured_count}. Seleziona una stazione. Anagrafica impianti aggiornata: {registry_updated}. Risultati massimi: {result_limit}.",
             "data": {
               "station_id": "Stazione"
+            },
+            "data_description": {
+              "station_id": "Usa l'indirizzo e l'ID per distinguere le stazioni con nomi simili."
             }
           }
         },
@@ -212,11 +245,11 @@
           "already_configured": "Stazione già configurata.",
           "rate_limited": "Troppe richieste. Riprova più tardi.",
           "cannot_connect": "Connessione non riuscita.",
-          "unknown": "Si è verificato un errore imprevisto",
+          "unknown": "Si è verificato un errore imprevisto.",
           "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
           "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
           "invalid_radius": "Scegli un raggio di ricerca tra 0,1 e 200 km.",
-          "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
+          "registry_unavailable": "L'anagrafica impianti ufficiale non è disponibile. Riprova oppure usa l'ID stazione.",
           "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
           "all_stations_configured": "Tutte le stazioni trovate sono già configurate. Amplia la ricerca o modifica i filtri per aggiungerne altre."
         },
@@ -226,8 +259,8 @@
       }
     },
     "csv_registry_stale": {
-      "title": "Registro stazioni non aggiornato",
-      "description": "Impossibile aggiornare il registro delle stazioni da oltre sette giorni."
+      "title": "Anagrafica impianti non aggiornata",
+      "description": "Impossibile aggiornare l'anagrafica impianti da oltre sette giorni."
     }
   },
   "entity": {
@@ -472,7 +505,7 @@
         "name": "Posizione"
       },
       "next_change": {
-        "name": "Prossimo Cambio Orario",
+        "name": "Prossimo cambio orario",
         "state_attributes": {
           "change_type": {
             "name": "Tipo di cambio",
@@ -499,7 +532,7 @@
         "name": "Sito web"
       },
       "market_cheapest": {
-        "name": "Più economico {fuel}",
+        "name": "Miglior prezzo {fuel}",
         "state_attributes": {
           "service_mode": {
             "name": "Modalità di servizio",
@@ -534,7 +567,7 @@
         }
       },
       "food_beverage": {
-        "name": "Food & Beverage"
+        "name": "Bar e ristorazione"
       },
       "workshop": {
         "name": "Officina"
@@ -581,12 +614,12 @@
   },
   "services": {
     "force_csv_update": {
-      "name": "Forza aggiornamento CSV",
-      "description": "Forza il download e l'aggiornamento immediato del database CSV delle stazioni per tutte le stazioni configurate."
+      "name": "Forza aggiornamento anagrafica impianti",
+      "description": "Scarica subito l'anagrafica impianti ufficiale e aggiorna tutte le stazioni configurate."
     },
     "clear_cache": {
-      "name": "Cancella cache CSV",
-      "description": "Cancella i dati CSV memorizzati nella cache e scarica una copia aggiornata."
+      "name": "Cancella cache anagrafica impianti",
+      "description": "Cancella la copia locale dell'anagrafica impianti e la scarica di nuovo."
     },
     "compare_stations": {
       "name": "Confronta prezzi stazioni",
@@ -637,8 +670,8 @@
       }
     },
     "search_registry": {
-      "name": "Cerca nel registro stazioni",
-      "description": "Cerca nel registro ufficiale memorizzato localmente e restituisce le stazioni corrispondenti.",
+      "name": "Cerca nell'anagrafica impianti",
+      "description": "Cerca nella copia locale dell'anagrafica impianti ufficiale e restituisce le stazioni corrispondenti.",
       "fields": {
         "query": {
           "name": "Testo",
@@ -721,16 +754,16 @@
       "message": "Nessuna stazione attiva corrisponde alla selezione."
     },
     "cache_update_failed": {
-      "message": "Impossibile aggiornare il registro delle stazioni. Riprova più tardi."
+      "message": "Impossibile aggiornare l'anagrafica impianti. Riprova più tardi."
     },
     "cache_reset_failed": {
-      "message": "Impossibile ricreare la cache delle stazioni. Riprova più tardi."
+      "message": "Impossibile ricreare la cache dell'anagrafica impianti. Riprova più tardi."
     },
     "station_refresh_failed": {
       "message": "Per {count} stazioni non è stato possibile ottenere prezzi aggiornati. Riprova più tardi."
     },
     "registry_unavailable": {
-      "message": "Il registro delle stazioni non è disponibile. Riprova più tardi."
+      "message": "L'anagrafica impianti non è disponibile. Riprova più tardi."
     },
     "zone_not_found": {
       "message": "Zona non trovata."
@@ -753,7 +786,7 @@
           "menu_options": {
             "home": "Trova stazioni vicino a casa",
             "coordinates": "Trova stazioni vicino a coordinate",
-            "area": "Cerca nel registro delle stazioni",
+            "area": "Cerca nell'anagrafica impianti",
             "station_id": "Inserisci l'ID della stazione",
             "zone": "Trova stazioni vicino a una zona"
           }
@@ -770,7 +803,7 @@
           "data_description": {
             "radius_km": "Cerca entro un raggio da 0,1 a 200 km dalla posizione di casa in Home Assistant.",
             "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
-            "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+            "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
             "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
           }
         },
@@ -785,14 +818,14 @@
           },
           "data_description": {
             "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
-            "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+            "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
             "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine.",
             "location": "Posiziona il segnaposto al centro della ricerca e regola il raggio."
           }
         },
         "area": {
-          "title": "Cerca nel registro delle stazioni",
-          "description": "Cerca nel registro ufficiale memorizzato localmente per comune e filtri opzionali.",
+          "title": "Cerca nell'anagrafica impianti",
+          "description": "Cerca nella copia locale dell'anagrafica impianti ufficiale per comune e filtri opzionali.",
           "data": {
             "municipality": "Comune",
             "province": "Provincia",
@@ -801,10 +834,10 @@
             "result_limit": "Numero massimo di risultati"
           },
           "data_description": {
-            "municipality": "Inserisci il nome del comune, anche parziale, come riportato nel registro delle stazioni.",
+            "municipality": "Inserisci il nome del comune, anche parziale, come riportato nell'anagrafica impianti.",
             "province": "Inserisci la sigla della provincia, per esempio RM per Roma, oppure lascia vuoto per cercare in tutte le province.",
             "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
-            "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+            "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
             "result_limit": "Mostra da 1 a 100 risultati, in ordine di nome della stazione."
           }
         },
@@ -820,7 +853,7 @@
         },
         "select_station": {
           "title": "Scegli una stazione",
-          "description": "Stazioni trovate: {result_count}; già configurate: {configured_count}. Seleziona una stazione. Cache aggiornata: {registry_updated}. Risultati massimi: {result_limit}.",
+          "description": "Stazioni trovate: {result_count}; già configurate: {configured_count}. Seleziona una stazione. Anagrafica impianti aggiornata: {registry_updated}. Risultati massimi: {result_limit}.",
           "data": {
             "station_id": "Stazione"
           },
@@ -841,7 +874,7 @@
             "zone": "Scegli una zona di Home Assistant come centro della ricerca.",
             "radius_km": "Cerca entro un raggio da 0,1 a 200 km dal centro della zona.",
             "text_filter": "Inserisci una parte del nome, per esempio del marchio o della via, oppure lascia vuoto.",
-            "station_type": "Scegli o inserisci una tipologia del registro, per esempio Autostradale. Lascia vuoto per includerle tutte.",
+            "station_type": "Scegli o inserisci una tipologia di impianto, per esempio Autostradale. Lascia vuoto per includerle tutte.",
             "result_limit": "Mostra da 1 a 100 risultati, a partire dalle stazioni più vicine."
           }
         },
@@ -857,7 +890,7 @@
           "menu_options": {
             "home": "Trova stazioni vicino a casa",
             "coordinates": "Trova stazioni vicino a coordinate",
-            "area": "Cerca nel registro delle stazioni",
+            "area": "Cerca nell'anagrafica impianti",
             "station_id": "Inserisci l'ID della stazione",
             "zone": "Trova stazioni vicino a una zona"
           }
@@ -890,13 +923,13 @@
         }
       },
       "error": {
-        "unknown": "Si è verificato un errore imprevisto",
-        "cannot_connect": "Impossibile connettersi al servizio",
-        "invalid_station": "ID stazione non valido o stazione non trovata",
+        "unknown": "Si è verificato un errore imprevisto.",
+        "cannot_connect": "Impossibile connettersi al servizio.",
+        "invalid_station": "ID stazione non valido o stazione non trovata.",
         "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
         "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
         "invalid_radius": "Scegli un raggio di ricerca tra 0,1 e 200 km.",
-        "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
+        "registry_unavailable": "L'anagrafica impianti ufficiale non è disponibile. Riprova oppure usa l'ID stazione.",
         "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
         "already_configured": "Questa stazione è già configurata.",
         "all_stations_configured": "Tutte le stazioni trovate sono già configurate. Amplia la ricerca o modifica i filtri per aggiungerne altre.",
@@ -907,7 +940,7 @@
         "invalid_schedule": "Scegli una pianificazione disponibile."
       },
       "abort": {
-        "already_configured": "Questa configurazione è già stata impostata",
+        "already_configured": "Questa configurazione è già stata impostata.",
         "invalid_station": "ID stazione non valido o stazione non trovata.",
         "reconfigure_successful": "Configurazione della stazione aggiornata."
       }
@@ -936,7 +969,7 @@
           "market_summary_enabled": "Mostra il prezzo più basso e il prezzo medio per carburante tra le stazioni configurate.",
           "market_summary_fuels": "Lascia vuoto per aggiungere automaticamente i carburanti standard presenti nelle stazioni configurate.",
           "market_summary_service_mode": "Includi i prezzi Self, Servito o di entrambe le modalità.",
-          "market_summary_exclude_stale": "Applica la soglia di ciascuna stazione per escludere i prezzi obsoleti dal riepilogo."
+          "market_summary_exclude_stale": "Applica la soglia di ciascuna stazione per escludere i prezzi obsoleti dal riepilogo di mercato."
         }
       },
       "custom_cron": {

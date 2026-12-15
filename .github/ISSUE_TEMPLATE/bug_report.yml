@@ -1,42 +1,42 @@
-name: Bug report
-description: Report a bug in the Osservaprezzi Carburanti integration
+name: Segnala un problema
+description: Segnala un problema con l’integrazione Osservaprezzi Carburanti
 labels: ["bug"]
 body:
   - type: input
     id: ha_version
     attributes:
-      label: Home Assistant version
-      placeholder: e.g. 2026.12.0
+      label: Versione di Home Assistant
+      placeholder: es. 2026.12.0
     validations:
       required: true
 
   - type: input
     id: integration_version
     attributes:
-      label: Integration version
-      placeholder: e.g. 3.0.0
+      label: Versione dell’integrazione
+      placeholder: es. 3.0.0
     validations:
       required: true
 
   - type: textarea
     id: description
     attributes:
-      label: What happened?
-      description: Describe the issue, expected behavior, and steps to reproduce.
+      label: Cosa è successo?
+      description: Descrivi il problema, il risultato atteso e i passaggi per riprodurlo.
     validations:
       required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: Relevant logs
-      description: Paste any relevant lines from Home Assistant logs (`custom_components.osservaprezzi_carburanti`).
+      label: Log pertinenti
+      description: Incolla le righe pertinenti dei log di Home Assistant (`custom_components.osservaprezzi_carburanti`).
       render: text
 
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostics download
+      label: File di diagnostica
       description: >-
-        Optionally drag and drop or paste the redacted diagnostics JSON
-        (Settings -> Devices & Services -> Osservaprezzi Carburanti -> Download diagnostics).
+        Puoi allegare il file JSON della diagnostica dopo aver controllato che non contenga informazioni personali.
+        Lo trovi in Impostazioni → Dispositivi e servizi → Osservaprezzi Carburanti → Scarica diagnostica.

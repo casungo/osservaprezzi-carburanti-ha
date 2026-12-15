@@ -1,30 +1,32 @@
-# Dashboard examples for v3.0
+# Esempi di dashboard per la v3.0
 
-In dashboard edit mode, add a **Manual** card and paste one YAML block at a time. Replace the sample entity IDs with those from the Hub or station device in **Settings → Devices & services → Osservaprezzi Carburanti**.
+[🇬🇧 Read in English](./dashboards.en.md)
 
-## Hub Market Summary
+In modalità di modifica della dashboard, aggiungi una scheda **Manuale** e incolla un blocco YAML alla volta. Sostituisci gli ID entità di esempio con quelli dell’Hub o del dispositivo della stazione in **Impostazioni → Dispositivi e servizi → Osservaprezzi Carburanti**.
 
-The **Cheapest** and **Average** tiles show diesel prices across monitored stations. Each station contributes its lowest eligible price for that fuel and the selected service mode. **Exclude stale prices** is off by default in the Hub options.
+## Riepilogo di mercato dell’Hub
+
+Le schede **Miglior prezzo** e **Media** mostrano i prezzi del gasolio tra le stazioni monitorate. Per ogni stazione viene considerato il prezzo più basso per quel carburante e per la modalità di servizio selezionata. L’opzione **Escludi i prezzi obsoleti dal riepilogo di mercato** è disattivata per impostazione predefinita.
 
 ```yaml
 type: vertical-stack
 cards:
   - type: tile
     entity: sensor.osservaprezzi_carburanti_cheapest_gasolio
-    name: Cheapest diesel
+    name: Miglior prezzo gasolio
   - type: tile
     entity: sensor.osservaprezzi_carburanti_average_gasolio
-    name: Average diesel
+    name: Media gasolio
   - type: entities
     show_header_toggle: false
     entities:
       - type: attribute
         entity: sensor.osservaprezzi_carburanti_cheapest_gasolio
         attribute: station_name
-        name: Cheapest station
+        name: Stazione con il prezzo più basso
       - type: button
         entity: button.osservaprezzi_carburanti_refresh_all_prices
-        action_name: Refresh
+        action_name: Aggiorna
         tap_action:
           action: perform-action
           perform_action: button.press
@@ -32,46 +34,46 @@ cards:
             entity_id: button.osservaprezzi_carburanti_refresh_all_prices
 ```
 
-## Station detail
+## Dettaglio di una stazione
 
-This example uses one station's self-service diesel sensor. Change the fuel sensor ID in the price and attribute rows together. Use the **Open** and **Next Schedule Change** entities if the station publishes opening hours. The next change is a timestamp and can be empty when no transition is scheduled.
+Questo esempio usa il sensore del gasolio self-service di una stazione. Sostituisci l’ID del sensore sia nella riga del prezzo sia in quelle degli attributi. Se la stazione pubblica gli orari, usa le entità **Aperta** e **Prossimo cambio orario**. Quest’ultima contiene la data e l’ora del prossimo cambio e può essere vuota se non ne è previsto uno.
 
 ```yaml
 type: entities
-title: Station one
+title: Stazione 1
 show_header_toggle: false
 entities:
   - entity: sensor.station_one_diesel_self
-    name: Self-service diesel
+    name: Gasolio self-service
   - type: attribute
     entity: sensor.station_one_diesel_self
     attribute: min_30d
-    name: 30-day minimum
+    name: Minimo a 30 giorni
   - type: attribute
     entity: sensor.station_one_diesel_self
     attribute: avg_30d
-    name: 30-day average
+    name: Media a 30 giorni
   - type: attribute
     entity: sensor.station_one_diesel_self
     attribute: is_30d_low
-    name: At the 30-day low
+    name: Al minimo degli ultimi 30 giorni
   - type: attribute
     entity: sensor.station_one_diesel_self
     attribute: price_direction
-    name: Price direction
+    name: Andamento del prezzo
   - type: attribute
     entity: sensor.station_one_diesel_self
     attribute: price_is_stale
-    name: Price is stale
+    name: Prezzo obsoleto
   - entity: binary_sensor.station_one_open
   - type: attribute
     entity: binary_sensor.station_one_open
     attribute: today_schedule
-    name: Today's opening hours
+    name: Orari di oggi
   - entity: sensor.station_one_next_schedule_change
   - type: button
     entity: button.station_one_refresh_prices
-    action_name: Refresh
+    action_name: Aggiorna
     tap_action:
       action: perform-action
       perform_action: button.press
@@ -79,11 +81,11 @@ entities:
         entity_id: button.station_one_refresh_prices
 ```
 
-`price_is_stale` is a boolean when a valid `last_update` is available. It can be empty when the update time is unknown. The default threshold is 168 hours (7 days).
+`price_is_stale` vale vero o falso quando `last_update` contiene una data valida. Può essere vuoto quando la data dell’aggiornamento è sconosciuta. La soglia predefinita è di 168 ore (7 giorni).
 
-## Map and cheapest diesel ranking
+## Mappa e classifica dei prezzi del gasolio
 
-Use **Location** sensors on the Map card. Stations appear when their sensors have `latitude` and `longitude` attributes.
+Aggiungi i sensori **Posizione** alla scheda Mappa. Le stazioni compaiono quando i sensori hanno gli attributi `latitude` e `longitude`.
 
 ```yaml
 type: map
@@ -92,11 +94,11 @@ entities:
   - entity: sensor.station_two_location
 ```
 
-Add a Markdown card alongside the map. This ranking uses one self-service diesel price sensor per station. It skips unavailable states and prices marked stale. For another fuel, choose matching sensors and update the column unit.
+Aggiungi una scheda Markdown accanto alla mappa. La classifica usa un sensore di prezzo del gasolio self-service per stazione e salta i sensori indisponibili e i prezzi obsoleti. Per un altro carburante, scegli i sensori corrispondenti e aggiorna l’unità della colonna.
 
 ```yaml
 type: markdown
-title: Cheapest self-service diesel
+title: Gasolio self-service al prezzo più basso
 content: |-
   {%- set ns = namespace(rows=[]) -%}
   {%- for sensor in expand('sensor.station_one_diesel_self', 'sensor.station_two_diesel_self') -%}
@@ -106,25 +108,25 @@ content: |-
     {%- endif -%}
   {%- endfor -%}
   {%- if ns.rows -%}
-  | Rank | Station | Diesel (€/L) |
+  | Posizione | Stazione | Gasolio (€/L) |
   | ---: | --- | ---: |
   {%- for price, station in ns.rows | sort %}
   | {{ loop.index }} | {{ station }} | {{ '%.3f' | format(price) }} |
   {%- endfor %}
   {%- else -%}
-  No prices to compare.
+  Nessun prezzo da confrontare.
   {%- endif %}
 ```
 
 ## Battery State Card
 
-Install [Battery State Card](https://github.com/maxwroc/battery-state-card) to use this custom card. It discovers Gasolio and Blue Diesel sensors from the integration, hides prices with `price_is_stale: true`, and sorts by price.
+Installa [Battery State Card](https://github.com/maxwroc/battery-state-card) per usare questa scheda personalizzata. Rileva i sensori Gasolio e Blue Diesel dell’integrazione, nasconde i prezzi con `price_is_stale: true` e li ordina per prezzo.
 
-The exclusion checks `state` so the card can show the price again when it becomes fresh. [Battery State Card filter implementation](https://github.com/maxwroc/battery-state-card/blob/v4.3.0/src/filter.ts#L111-L140)
+Il filtro di esclusione verifica `state` per mostrare di nuovo il prezzo dopo un aggiornamento. [Implementazione del filtro di Battery State Card](https://github.com/maxwroc/battery-state-card/blob/v4.3.0/src/filter.ts#L111-L140)
 
 ```yaml
 type: custom:battery-state-card
-title: Diesel
+title: Gasolio
 unit: "€/L"
 secondary_info: "{attributes.station_brand} - {attributes.station_address}"
 icon: mdi:fuel

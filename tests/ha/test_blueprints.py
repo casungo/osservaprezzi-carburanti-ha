@@ -180,7 +180,7 @@ async def test_notification_messages_render_price_units(hass, unit, expected) ->
             },
             (
                 f"Station (Self): 1.600 {expected}",
-                "Other station — Blue Diesel (Served): 1.700 €/L",
+                "Other station — Blue Diesel (Servito): 1.700 €/L",
             ),
         ),
         (
@@ -199,7 +199,7 @@ async def test_notification_messages_render_price_units(hass, unit, expected) ->
                     }
                 }
             },
-            ("Station: Metano (Served)", f"1.800 → 1.600 {expected}", f"(-0.200 {expected})"),
+            ("Station: Metano (Servito)", f"1.800 → 1.600 {expected}", f"(-0.200 {expected})"),
         ),
     )
     for filename, variables, expected_fragments in cases:
@@ -324,8 +324,8 @@ async def test_digest_passes_optional_origin_and_renders_totals(
     assert " km" not in second
     for line in rows:
         assert "€/L" in line
-        assert "estimated total €20.00" in line
-        assert "savings €4.00" in line
+        assert "totale stimato €20.00" in line
+        assert "risparmio €4.00" in line
 
 
 @pytest.mark.parametrize(
@@ -612,7 +612,7 @@ async def test_station_alert_skips_restored_events(hass, previous, timestamp, ex
                 "delta": 0.2,
                 "unit": "€/kg",
             },
-            "Station: Metano (Served) 1.600 → 1.800 €/kg (0.200 €/kg).",
+            "Station: Metano (Servito) 1.600 → 1.800 €/kg (0.200 €/kg).",
         ),
     ],
 )

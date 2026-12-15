@@ -1,19 +1,20 @@
 blueprint:
-  name: Market Summary alert
-  description: Notify when a Market Summary price falls below a target.
+  name: Avviso di prezzo dal riepilogo di mercato
+  description: Invia una notifica quando un prezzo del riepilogo di mercato scende sotto la soglia.
   domain: automation
+  source_url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/blueprints/automation/osservaprezzi_carburanti/market_summary_price_alert.yaml
   homeassistant:
     min_version: 2026.3.0
   input:
     summary_sensor:
-      name: Market Summary sensor
+      name: Sensore del riepilogo di mercato
       selector:
         entity:
           filter:
             - domain: sensor
               integration: osservaprezzi_carburanti
     target_price:
-      name: Target price (€/L or €/kg)
+      name: Prezzo obiettivo (€/L o €/kg)
       selector:
         number:
           min: 0.001
@@ -21,10 +22,17 @@ blueprint:
           step: 0.001
           mode: box
     notify_action:
-      name: Notification action
-      description: Use {{ message }} as the notification message.
+      name: Azione di notifica
+      description: Usa {{ title }} e {{ message }} nella notifica. Usa {{ maps_url }} per la navigazione quando disponibile.
       selector:
         action: {}
+    message_template:
+      name: Modello del messaggio
+      description: Puoi usare {{ default_message }}, {{ title }} e {{ maps_url }}.
+      default: '{{ default_message }}'
+      selector:
+        text:
+          multiline: true
 triggers:
   - trigger: numeric_state
     entity_id: !input summary_sensor
@@ -32,14 +40,32 @@ triggers:
 conditions: []
 actions:
   - variables:
-      message: >-
+      title: Prezzo sotto la soglia
+      maps_url: >-
+        {% set station_id = trigger.to_state.attributes.get('station_id') %}
+        {% set location = namespace(latitude=none, longitude=none) %}
+        {% if station_id is not none %}
+          {% for entity in integration_entities('osservaprezzi_carburanti') %}
+            {% if is_number(state_attr(entity, 'latitude')) and is_number(state_attr(entity, 'longitude'))
+                  and device_attr(entity, 'serial_number') | string == station_id | string %}
+              {% set location.latitude = state_attr(entity, 'latitude') %}
+              {% set location.longitude = state_attr(entity, 'longitude') %}
+              {% break %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ 'https://www.google.com/maps/dir/?api=1&destination=' ~ location.latitude ~ ',' ~ location.longitude
+           if location.latitude is not none else '' }}
+      default_message: >-
         {% set price = trigger.to_state %}
         {% set attributes = price.attributes %}
         {% set service_mode = attributes.get('service_mode') %}
-        {% set station_details = [attributes.get('station_name'), attributes.get('brand'), service_mode | title if service_mode else none] | select | list %}
-        {{ price.name | default('Market Summary price', true) }}: {{ '%.3f' | format(price.state | float) if is_number(price.state) else price.state }}
+        {% set station_details = [attributes.get('station_name'), attributes.get('brand'), {'self': 'Self-service', 'served': 'Servito'}.get(service_mode) if service_mode else none] | select | list %}
+        {{ price.name | default('Prezzo del riepilogo di mercato', true) }}: {{ '%.3f' | format(price.state | float) if is_number(price.state) else "non disponibile" }}
         {%- if attributes.get('unit_of_measurement') %} {{ attributes.unit_of_measurement }}{% endif %}
         {%- if station_details %} ({{ station_details | join(', ') }}){% endif %}.
+  - variables:
+      message: !input message_template
   - choose: []
     default: !input notify_action
 mode: single

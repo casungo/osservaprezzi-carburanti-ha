@@ -1,0 +1,113 @@
+blueprint:
+  name: Riepilogo settimanale dei prezzi
+  description: Confronta il prezzo più basso con la media della rilevazione settimanale. Per ogni distributore usa il prezzo valido più basso per il carburante scelto.
+  domain: automation
+  source_url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/blueprints/automation/osservaprezzi_carburanti/weekly_price_recap.yaml
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    notify_action:
+      name: Azione di notifica
+      description: Usa {{ title }} e {{ message }} nella notifica. Usa {{ maps_url }} per la navigazione quando disponibile.
+      selector:
+        action: {}
+    message_template:
+      name: Modello del messaggio
+      description: Puoi usare {{ default_message }}, {{ title }} e {{ maps_url }}.
+      default: '{{ default_message }}'
+      selector:
+        text:
+          multiline: true
+    fuel_type:
+      name: Carburante
+      default: Gasolio
+      selector:
+        select:
+          options: [Benzina, Gasolio, GPL, Metano]
+    service_mode:
+      name: Modalità di servizio
+      default: any
+      selector:
+        select:
+          options:
+            - value: any
+              label: Tutte
+            - value: self
+              label: Self-service
+            - value: served
+              label: Servito
+    time:
+      name: Orario
+      default: '08:00:00'
+      selector:
+        time: {}
+    weekday:
+      name: Giorno della settimana
+      default: mon
+      selector:
+        select:
+          options:
+            - value: mon
+              label: Lunedì
+            - value: tue
+              label: Martedì
+            - value: wed
+              label: Mercoledì
+            - value: thu
+              label: Giovedì
+            - value: fri
+              label: Venerdì
+            - value: sat
+              label: Sabato
+            - value: sun
+              label: Domenica
+variables:
+  fuel_type: !input fuel_type
+triggers:
+  - trigger: time
+    at: !input time
+conditions:
+  - condition: time
+    weekday: !input weekday
+actions:
+  - action: osservaprezzi_carburanti.compare_stations
+    data:
+      fuel_type: !input fuel_type
+      service_mode: !input service_mode
+      exclude_stale: true
+      sort_by: price
+    response_variable: comparison
+  - variables:
+      stations: >-
+        {{ comparison.ranking | selectattr('fuel_name', 'eq', fuel_type)
+            | rejectattr('station_id', 'none') | unique(attribute='station_id') | list }}
+      cheapest: "{{ stations | first | default(none) }}"
+      title: Riepilogo settimanale dei prezzi
+      maps_url: >-
+        {% set station_id = cheapest.station_id if cheapest is not none else none %}
+        {% set location = namespace(latitude=none, longitude=none) %}
+        {% if station_id is not none %}
+          {% for entity in integration_entities('osservaprezzi_carburanti') %}
+            {% if is_number(state_attr(entity, 'latitude')) and is_number(state_attr(entity, 'longitude'))
+                  and device_attr(entity, 'serial_number') | string == station_id | string %}
+              {% set location.latitude = state_attr(entity, 'latitude') %}
+              {% set location.longitude = state_attr(entity, 'longitude') %}
+              {% break %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ 'https://www.google.com/maps/dir/?api=1&destination=' ~ location.latitude ~ ',' ~ location.longitude
+           if location.latitude is not none else '' }}
+      default_message: |-
+        {% if cheapest is not none -%}
+        {% set average = stations | map(attribute='price') | average %}
+        {{ fuel_type }}: minimo {{ '%.3f' | format(cheapest.price) }} {{ cheapest.unit }} ({{ cheapest.station_name }}).
+        Media di {{ stations | count }} distributori: {{ '%.3f' | format(average) }} {{ cheapest.unit }}. Differenza: {{ '%.3f' | format(average - cheapest.price) }} {{ cheapest.unit }}.
+        {%- else -%}
+        Nessun prezzo valido per {{ fuel_type }}.
+        {%- endif %}
+  - variables:
+      message: !input message_template
+  - choose: []
+    default: !input notify_action
+mode: single

@@ -1,0 +1,160 @@
+blueprint:
+  name: Fuel price drop alert
+  description: Notify when a fuel price drops below a target or by a minimum amount.
+  domain: automation
+  source_url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/blueprints/automation/osservaprezzi_carburanti/en/fuel_price_drop_alert.yaml
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    notify_action:
+      name: Notification action
+      description: Use {{ title }} and {{ message }} in the notification. Use {{ maps_url }} for navigation when available.
+      selector:
+        action: {}
+    target_price:
+      name: Target price (€/L or €/kg)
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.001
+          mode: box
+    minimum_drop:
+      name: Minimum price drop (€/L or €/kg)
+      description: Set to 0 to disable alerts based on the size of the price drop.
+      default: 0.02
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.001
+          mode: box
+    fuel:
+      name: Fuel name (empty for all)
+      default: ''
+      selector:
+        select:
+          custom_value: true
+          options: [Benzina, Gasolio, GPL, Metano]
+    station_device:
+      name: Station device (optional)
+      description: When set, the device takes precedence over the station ID.
+      default: ''
+      selector:
+        device:
+          filter:
+            - integration: osservaprezzi_carburanti
+    station_id:
+      name: Station ID (empty for all)
+      default: ''
+      selector:
+        text: {}
+    service_mode:
+      name: Service mode
+      default: any
+      selector:
+        select:
+          options: [any, self, served]
+    message_template:
+      name: Message template
+      description: You can use {{ default_message }}, {{ title }}, and {{ maps_url }}.
+      default: '{{ default_message }}'
+      selector:
+        text:
+          multiline: true
+    quiet_hours:
+      name: Quiet hours
+      description: Set the same start and end time to disable quiet hours.
+      collapsed: true
+      input:
+        quiet_hours_start:
+          name: Start
+          default: '00:00:00'
+          selector:
+            time: {}
+        quiet_hours_end:
+          name: End
+          default: '00:00:00'
+          selector:
+            time: {}
+    cooldown_minutes:
+      name: Minimum time between notifications
+      description: Set to 0 to disable the cooldown.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 1440
+          step: 1
+          unit_of_measurement: min
+          mode: box
+variables:
+  target_price: !input target_price
+  minimum_drop: !input minimum_drop
+  fuel: !input fuel
+  station_id: !input station_id
+  station_device: !input station_device
+  service_mode: !input service_mode
+  quiet_hours_start: !input quiet_hours_start
+  quiet_hours_end: !input quiet_hours_end
+  cooldown_minutes: !input cooldown_minutes
+triggers:
+  - trigger: event
+    event_type: osservaprezzi_carburanti_price_changed
+conditions:
+  - condition: template
+    value_template: >-
+      {% set event_service_mode = trigger.event.data.service_mode | default('served') %}
+      {% set selected_fuel = fuel | trim | lower %}
+      {% set device = station_device | default('') %}
+      {% set selected_station = device_attr(device, 'serial_number') if device else station_id | trim %}
+      {{ trigger.event.data.direction == 'down'
+         and (selected_fuel == '' or selected_fuel in
+              [trigger.event.data.fuel | lower, trigger.event.data.fuel_name | default('') | lower])
+         and (selected_station == '' or (selected_station is not none
+              and trigger.event.data.station_id | string == selected_station | string))
+         and (service_mode == 'any' or service_mode == event_service_mode)
+         and ((target_price | float(0) > 0 and trigger.event.data.new_price | float(0) < target_price | float(0))
+              or (minimum_drop | float(0) > 0 and trigger.event.data.delta | float(0) <= -(minimum_drop | float(0)))) }}
+  - condition: or
+    conditions:
+      - condition: template
+        value_template: "{{ quiet_hours_start == quiet_hours_end }}"
+      - condition: not
+        conditions:
+          - condition: time
+            after: !input quiet_hours_start
+            before: !input quiet_hours_end
+  - condition: template
+    value_template: >-
+      {% set minutes = cooldown_minutes | int(0) %}
+      {% set last = state_attr(this.entity_id, 'last_triggered') if this is defined and this is not none else none %}
+      {{ minutes == 0 or last is none or (now() - last).total_seconds() >= minutes * 60 }}
+actions:
+  - variables:
+      title: Fuel price drop
+      maps_url: >-
+        {% set station_id = trigger.event.data.get('station_id') %}
+        {% set location = namespace(latitude=none, longitude=none) %}
+        {% if station_id is not none %}
+          {% for entity in integration_entities('osservaprezzi_carburanti') %}
+            {% if is_number(state_attr(entity, 'latitude')) and is_number(state_attr(entity, 'longitude'))
+                  and device_attr(entity, 'serial_number') | string == station_id | string %}
+              {% set location.latitude = state_attr(entity, 'latitude') %}
+              {% set location.longitude = state_attr(entity, 'longitude') %}
+              {% break %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ 'https://www.google.com/maps/dir/?api=1&destination=' ~ location.latitude ~ ',' ~ location.longitude
+           if location.latitude is not none else '' }}
+      default_message: >-
+        {{ trigger.event.data.station_name }}: {{ trigger.event.data.fuel_name | default(trigger.event.data.fuel) }} ({{ {'self': 'Self', 'served': 'Served'}.get(trigger.event.data.service_mode | default('served'), '') }})
+        {{ '%.3f' | format(trigger.event.data.old_price | float) }} → {{ '%.3f' | format(trigger.event.data.new_price | float) }} {{ trigger.event.data.unit | default('€/L') }}
+        ({{ '%.3f' | format(trigger.event.data.delta | float) }} {{ trigger.event.data.unit | default('€/L') }}).
+  - variables:
+      message: !input message_template
+  - choose: []
+    default: !input notify_action
+mode: queued

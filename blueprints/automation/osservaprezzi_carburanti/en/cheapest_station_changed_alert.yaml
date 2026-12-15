@@ -1,0 +1,65 @@
+blueprint:
+  name: Cheapest station changed
+  description: Notifies when the station reported by a Cheapest Market Summary sensor changes.
+  domain: automation
+  source_url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/blueprints/automation/osservaprezzi_carburanti/en/cheapest_station_changed_alert.yaml
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    notify_action:
+      name: Notification action
+      description: Use {{ title }} and {{ message }} in the notification. Use {{ maps_url }} for navigation when available.
+      selector:
+        action: {}
+    message_template:
+      name: Message template
+      description: You can use {{ default_message }}, {{ title }}, and {{ maps_url }}.
+      default: '{{ default_message }}'
+      selector:
+        text:
+          multiline: true
+    summary_sensor:
+      name: Cheapest Market Summary sensor
+      selector:
+        entity:
+          filter:
+            domain: sensor
+            integration: osservaprezzi_carburanti
+triggers:
+  - trigger: state
+    entity_id: !input summary_sensor
+    attribute: station_id
+conditions:
+  - condition: template
+    value_template: >-
+      {% set old = trigger.from_state %}
+      {% set new = trigger.to_state %}
+      {{ old is not none and new is not none and is_number(old.state) and is_number(new.state)
+         and old.attributes.get('station_id') and new.attributes.get('station_id')
+         and old.attributes.station_id != new.attributes.station_id }}
+actions:
+  - variables:
+      title: New cheapest station
+      maps_url: >-
+        {% set station_id = trigger.to_state.attributes.get('station_id') %}
+        {% set location = namespace(latitude=none, longitude=none) %}
+        {% if station_id is not none %}
+          {% for entity in integration_entities('osservaprezzi_carburanti') %}
+            {% if is_number(state_attr(entity, 'latitude')) and is_number(state_attr(entity, 'longitude'))
+                  and device_attr(entity, 'serial_number') | string == station_id | string %}
+              {% set location.latitude = state_attr(entity, 'latitude') %}
+              {% set location.longitude = state_attr(entity, 'longitude') %}
+              {% break %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ 'https://www.google.com/maps/dir/?api=1&destination=' ~ location.latitude ~ ',' ~ location.longitude
+           if location.latitude is not none else '' }}
+      default_message: |-
+        {% set price = trigger.to_state %}
+        {{ price.attributes.get('station_name') or price.name }}: {{ '%.3f' | format(price.state | float) }} {{ price.attributes.get('unit_of_measurement', '€/L') }}.
+  - variables:
+      message: !input message_template
+  - choose: []
+    default: !input notify_action
+mode: single

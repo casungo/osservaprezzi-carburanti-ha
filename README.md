@@ -215,20 +215,41 @@ Each station device also exposes native Home Assistant device automations:
 
 ### Blueprints
 
-Four ready-to-use automation blueprints are provided in [`blueprints/automation/osservaprezzi_carburanti/`](./blueprints/automation/osservaprezzi_carburanti/):
+Import the blueprint in your preferred language. You can also copy the files into `<config>/blueprints/automation/osservaprezzi_carburanti/` in your Home Assistant configuration.
 
-- **`station_price_change_alert.yaml`** — notifies when a selected station's **Price change** (`event.*`) entity reports a price drop or increase, with filters for fuel, service mode, target price, and minimum change.
-- **`fuel_price_drop_alert.yaml`** — notifies when a price drops below a target or by a minimum delta using `osservaprezzi_carburanti_price_changed`. You can filter by station ID, fuel, and service mode.
-- **`cheapest_station_digest.yaml`** — sends a scheduled ranking digest using `osservaprezzi_carburanti.compare_stations`. Use `target_stations` to limit the comparison to selected stations and `quantity` (liters or kg) to estimate cost and savings. Set the maximum number of results and sort by price or distance from a zone or map location.
-- **`market_summary_price_alert.yaml`** — notifies when a selected Market Summary sensor falls below a target price.
+| Blueprint | Description | Italiano | English |
+| --- | --- | --- | --- |
+| Fuel price drop | Filter by station device, station ID, fuel, and service mode. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Ffuel_price_drop_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Ffuel_price_drop_alert.yaml) |
+| Station price change | Use a station’s Price Change event with a price threshold or minimum change. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fstation_price_change_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fstation_price_change_alert.yaml) |
+| Scheduled price ranking | Sort by price or distance. Enter a quantity for estimated cost and savings. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fcheapest_station_digest.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fcheapest_station_digest.yaml) |
+| Market Summary price threshold | Notify when the selected sensor drops below a threshold. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fmarket_summary_price_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fmarket_summary_price_alert.yaml) |
+| 30-day low | Notify at a 30-day low, optionally during opening hours. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fthirty_day_low_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fthirty_day_low_alert.yaml) |
+| Low fuel refuel assistant | Find an inexpensive open station when the vehicle is low on fuel. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Flow_fuel_refuel_assistant.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Flow_fuel_refuel_assistant.yaml) |
+| Cheapest station changed | Notify when the Cheapest sensor reports a different station. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fcheapest_station_changed_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fcheapest_station_changed_alert.yaml) |
+| Stale prices | Check the age of selected prices daily. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fstale_prices_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fstale_prices_alert.yaml) |
+| Weekly price recap | Compare the lowest price with the market average in a weekly snapshot. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fweekly_price_recap.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fweekly_price_recap.yaml) |
 
-Copy the files into `<config>/blueprints/automation/osservaprezzi_carburanti/` in Home Assistant, create automations from them, and use `{{ message }}` in your notification action.
+For drop and change alerts, quiet hours can cross midnight. Equal start and end times disable quiet hours. Set the minimum interval in minutes to limit how often each automation sends alerts.
+
+In **Notification action**, use `{{ title }}` and `{{ message }}`. You can customize the text in **Message template** with `{{ default_message }}`, `{{ title }}`, and `{{ maps_url }}`. The Google Maps link requires the station’s **Location** sensor. Rankings and recaps link to the first station.
+
+For the [Companion App](https://companion.home-assistant.io/docs/notifications/notifications-basic/#opening-a-url), replace `notify.mobile_app_mio_telefono` with your phone’s action. Tapping the notification opens Google Maps when available or the default dashboard otherwise.
+
+```yaml
+- action: notify.mobile_app_mio_telefono
+  data:
+    title: "{{ title }}"
+    message: "{{ message }}"
+    data:
+      url: "{{ maps_url or '/lovelace/0' }}"
+      clickAction: "{{ maps_url or '/lovelace/0' }}"
+```
 
 ---
 
 ## Dashboard Examples
 
-See the [dashboard examples](./docs/dashboards.md) for the Hub overview, station detail, map, and price ranking.
+See the [dashboard examples](./docs/dashboards.en.md) for the Hub overview, station detail, map, and price ranking.
 
 <details>
 <summary>Built-in Lovelace cards (Map, Markdown ranking, Entities)</summary>
@@ -246,16 +267,20 @@ type: markdown
 title: Cheapest self-service diesel
 content: |-
   {%- set ns = namespace(rows=[]) -%}
-  {%- for sensor in expand('sensor.station_one_diesel_self', 'sensor.station_two_diesel_self') -%}
-    {%- if is_number(sensor.state) and sensor.state | float > 0 and sensor.attributes.get('price_is_stale') is not true -%}
-      {%- set station = sensor.attributes.get('station_name') or sensor.name -%}
-      {%- set ns.rows = ns.rows + [(sensor.state | float, station | replace('|', '&#124;'))] -%}
+  {%- for price in expand(integration_entities('osservaprezzi_carburanti')) -%}
+    {%- if price.attributes.get('fuel_type_name') == 'Gasolio'
+        and price.attributes.get('service_mode') == 'self'
+        and price.attributes.get('unit_of_measurement') == '€/L'
+        and is_number(price.state) and price.state | float > 0
+        and price.attributes.get('price_is_stale') is not true -%}
+      {%- set station = price.attributes.get('station_name') or price.name -%}
+      {%- set ns.rows = ns.rows + [(price.state | float, station | replace('|', '&#124;'))] -%}
     {%- endif -%}
   {%- endfor -%}
-  {%- if ns.rows -%}
+  {%- if ns.rows %}
   | Rank | Station | Diesel (€/L) |
   | ---: | --- | ---: |
-  {%- for price, station in ns.rows | sort %}
+  {%- for price, station in ns.rows %}
   | {{ loop.index }} | {{ station }} | {{ '%.3f' | format(price) }} |
   {%- endfor %}
   {%- else -%}
@@ -364,7 +389,7 @@ The card hides prices that exceed the station's configured staleness threshold.
 
 ## Development & Support
 
-- **Docs** · [v3 migration guide](./docs/migration-v3.md) · [Dashboard examples](./docs/dashboards.md)
+- **Docs** · [v3 migration guide](./docs/migration-v3.md) · [Dashboard examples](./docs/dashboards.en.md)
 - **Issues & requests**: open a [GitHub issue](https://github.com/casungo/osservaprezzi-carburanti-ha/issues/new) including the integration version, setup method, and the Home Assistant diagnostics download.
 
 ## License

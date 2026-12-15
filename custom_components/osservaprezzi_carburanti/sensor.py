@@ -46,6 +46,7 @@ from .const import (
     DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
     DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
     DEFAULT_PRICE_STALE_HOURS,
+    EVENT_CHEAPEST_CHANGED,
     HUB_UNIQUE_ID,
     MARKET_SUMMARY_FUELS,
     ScheduleChangeType,
@@ -258,6 +259,7 @@ class MarketSummaryState:
             for fuel, candidate in station_prices.items():
                 prices.setdefault(fuel, []).append(candidate)
 
+        previous = self.summaries
         self.summaries = {
             fuel: MarketFuelSummary(
                 min(candidates, key=lambda item: item.price),
@@ -271,6 +273,26 @@ class MarketSummaryState:
             for entity in pair:
                 if entity.hass is not None:
                     entity.async_write_ha_state()
+
+        for fuel in self.summaries.keys() & previous.keys():
+            old = previous[fuel].cheapest
+            new = self.summaries[fuel].cheapest
+            old_id, new_id = old.station.get("id"), new.station.get("id")
+            if old_id is not None and new_id is not None and str(old_id) != str(new_id):
+                fuel_name = discovered[fuel]
+                self.hass.bus.async_fire(
+                    EVENT_CHEAPEST_CHANGED,
+                    {
+                        "fuel": fuel,
+                        "unit": fuel_unit(fuel_name),
+                        "old_station_id": str(old_id),
+                        "old_station_name": station_display_name(old.station, str(old_id)),
+                        "old_price": old.price,
+                        "new_station_id": str(new_id),
+                        "new_station_name": station_display_name(new.station, str(new_id)),
+                        "new_price": new.price,
+                    },
+                )
 
         new_entities: list[MarketSummarySensor] = []
         for fuel, label in discovered.items():

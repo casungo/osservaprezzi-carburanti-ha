@@ -91,12 +91,16 @@ def price_history_metadata(
     history: object,
 ) -> dict[str, Any]:
     """Return finite statistics for recorded prices."""
-    prices = [
-        number
-        for entry in (history if isinstance(history, list) else [])
-        if isinstance(entry, dict) and (number := finite_price(entry.get("price"))) is not None
-    ]
-    minimum = min(prices) if prices else None
+    prices: list[float] = []
+    minimum: float | None = None
+    for entry in history if isinstance(history, list) else []:
+        if not isinstance(entry, dict) or (sample := finite_price(entry.get("price"))) is None:
+            continue
+        prices.append(sample)
+        daily_minimum = finite_price(entry.get("min_price"))
+        if daily_minimum is not None and 0 < daily_minimum < sample:
+            sample = daily_minimum
+        minimum = min(minimum, sample) if minimum is not None else sample
     maximum = max(prices) if prices else None
     average = round(sum(value / len(prices) for value in prices), 3) if prices else None
     current = finite_price(price)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from zoneinfo import ZoneInfo
 
 from custom_components.osservaprezzi_carburanti import binary_sensor as binary_sensor_module
@@ -185,7 +186,7 @@ def test_open_closed_sensor_caches_state_reschedules_and_checks_coordinator_avai
     monkeypatch.setattr(binary_sensor_module.dt_util, "now", lambda: datetime(2026, 6, 1, 12, 0))
 
     coordinator = SimpleNamespace(
-        data=_sample_station_data(), hass="hass", last_update_success=True
+        data=_sample_station_data(), hass=MagicMock(), last_update_success=True
     )
     entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
     sensor = StationOpenClosedBinarySensor(coordinator, entry)
@@ -205,6 +206,10 @@ def test_open_closed_sensor_caches_state_reschedules_and_checks_coordinator_avai
     # Transition tick at 20:00 flips cached state to False without re-reading now() on is_on.
     sensor._handle_time_tick(datetime(2026, 6, 1, 20, 0))
     assert sensor.is_on is False
+    coordinator.hass.bus.async_fire.assert_called_once_with(
+        binary_sensor_module.EVENT_STATION_OPENING_CHANGED,
+        {"station_id": "12345", "is_open": False},
+    )
 
     # Failed coordinator marks entity unavailable even with valid schedule.
     coordinator.last_update_success = False

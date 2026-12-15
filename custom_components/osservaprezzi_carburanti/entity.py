@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, ScheduleChangeType
 from .coordinator import CarburantiDataUpdateCoordinator
-from .data_helpers import station_display_name
+from .data_helpers import osservaprezzi_url, station_display_name
 from .schedule import compute_next_change
 
 _SUPPORTS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__annotations__", {})
@@ -87,9 +87,7 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
         """Return the device info shared by all station entities."""
         station_info = self.station_info
         station_name = station_display_name(station_info, self._station_id)
-        configuration_url = (
-            f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{self._station_id}"
-        )
+        configuration_url = osservaprezzi_url(self._station_id)
         if (
             _SUPPORTS_VIA_DEVICE_ID
             and (hub_device_id := self.coordinator.config_entry.runtime_data.hub_device_id)

@@ -590,7 +590,7 @@
     },
     "compare_stations": {
       "name": "Compare station prices",
-      "description": "Compares fuel prices across the selected stations. If no target is set, compares all loaded stations.",
+      "description": "Find the cheapest or nearest configured station for a fuel using the latest available prices. When sorted by price, ranking[0] is the cheapest match. Use only_open for stations known to be open. You can select stations, the Hub, or station IDs. Without a selection, the action compares all loaded stations.",
       "fields": {
         "fuel_type": {
           "name": "Fuel type",
@@ -623,22 +623,34 @@
         "zone": {
           "name": "Zone",
           "description": "Zone used to calculate distances."
+        },
+        "station_ids": {
+          "name": "Station IDs",
+          "description": "Osservaprezzi IDs of configured stations to compare."
+        },
+        "limit": {
+          "name": "Maximum ranking entries",
+          "description": "Return up to this many rows after sorting, from 1 to 100. Omit to keep the full ranking."
         }
       }
     },
     "refresh_prices": {
       "name": "Refresh fuel prices",
-      "description": "Refreshes prices for stations selected by target or station ID. If neither is set, refreshes all active stations.",
+      "description": "Request live fuel prices for selected stations or station IDs. Select the Hub or omit the selection to refresh all active stations. Use continue_on_error to report successful and failed station IDs separately.",
       "fields": {
         "station_ids": {
           "name": "Station IDs",
           "description": "Optional list of configured Osservaprezzi station IDs to refresh."
+        },
+        "continue_on_error": {
+          "name": "Return partial results",
+          "description": "Return failed station IDs and counts along with the successful results. By default the action raises an error if any refresh fails."
         }
       }
     },
     "search_registry": {
       "name": "Search station registry",
-      "description": "Searches the locally cached official registry and returns matching stations.",
+      "description": "Find stations in the official registry near a location or by municipality, province, brand or other text. Returns station IDs, locations and links. Use Compare station prices for fuel prices from configured stations.",
       "fields": {
         "query": {
           "name": "Text",
@@ -671,6 +683,20 @@
         "zone": {
           "name": "Zone",
           "description": "Zone used as the search center."
+        },
+        "exclude_configured": {
+          "name": "Exclude configured stations",
+          "description": "Show only stations not already configured in Osservaprezzi."
+        }
+      }
+    },
+    "clear_station_cache": {
+      "name": "Clear station price cache",
+      "description": "Administrator action. Clears the stored snapshot and resets the price history for the selected loaded stations.",
+      "fields": {
+        "station_ids": {
+          "name": "Station IDs",
+          "description": "One or more Osservaprezzi IDs of loaded stations."
         }
       }
     }
@@ -708,6 +734,21 @@
         "self": "Self",
         "served": "Served"
       }
+    },
+    "station_service": {
+      "options": {
+        "food_beverage": "Food & Beverage",
+        "workshop": "Workshop",
+        "parking": "Camper/Truck Parking",
+        "dump_station": "Camper Dump Station",
+        "playground": "Children's Area",
+        "atm": "ATM",
+        "disabled_access": "Disabled Services",
+        "wifi": "Wi-Fi",
+        "tire_service": "Tire Service",
+        "car_wash": "Car Wash",
+        "ev_charging": "EV Charging"
+      }
     }
   },
   "exceptions": {
@@ -737,6 +778,12 @@
     },
     "missing_coordinates": {
       "message": "Both latitude and longitude are required."
+    },
+    "invalid_station_cache_ids": {
+      "message": "One or more station IDs do not match a loaded station."
+    },
+    "station_cache_reset_failed": {
+      "message": "Unable to clear the price cache for station {station_id}."
     }
   },
   "config_subentries": {
@@ -960,11 +1007,20 @@
     "trigger_type": {
       "price_changed": "Fuel price changes",
       "price_decreased": "Fuel price decreases",
-      "price_increased": "Fuel price increases"
+      "price_increased": "Fuel price increases",
+      "station_opened": "Station opens",
+      "station_closed": "Station closes",
+      "reached_30d_low": "Fuel price drops to its 30-day low"
     },
     "condition_type": {
       "is_open": "Station is open",
-      "is_closed": "Station is closed"
+      "is_closed": "Station is closed",
+      "is_price_stale": "A fuel price at the station is stale",
+      "has_fresh_prices": "All fuel prices at the station are fresh",
+      "has_service": "Station offers a service"
+    },
+    "action_type": {
+      "refresh_prices": "Refresh station prices"
     }
   }
 }

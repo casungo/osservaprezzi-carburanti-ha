@@ -216,8 +216,8 @@ def _json_loads_object(raw):
     return value
 
 
-def _async_register_admin_service(hass, domain, service, handler):
-    hass.services.async_register(domain, service, handler, admin_only=True)
+def _async_register_admin_service(hass, domain, service, handler, schema=None):
+    hass.services.async_register(domain, service, handler, admin_only=True, schema=schema)
 
 
 def _mock_ha_modules():

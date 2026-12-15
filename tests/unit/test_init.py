@@ -187,7 +187,13 @@ def _build_hass_with_services() -> tuple[MagicMock, dict[str, object]]:
             [
                 SimpleNamespace(
                     entry_id="service_fixture",
-                    subentries={},
+                    subentries={
+                        key: SimpleNamespace(
+                            subentry_type="station",
+                            data={init_module.CONF_STATION_ID: coordinator.station_id},
+                        )
+                        for key, coordinator in hass.service_coordinators.items()
+                    },
                     state=services_module.ConfigEntryState.LOADED,
                     runtime_data=SimpleNamespace(stations=stations),
                 )
@@ -456,6 +462,7 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
                     "price_delta": 0.1,
                     "price_direction": "up",
                     "price_is_stale": False,
+                    "is_30d_low": None,
                 }
             },
         }
@@ -568,9 +575,15 @@ def test_search_registry_service_returns_public_matches(monkeypatch) -> None:
                 "province": "RM",
                 "station_type": "Stradale",
                 "configured": True,
+                "latitude": None,
+                "longitude": None,
+                "google_maps_url": None,
+                "osservaprezzi_url": "https://carburanti.mise.gov.it/ospzSearch/dettaglio/123",
             }
         ],
         "result_count": 1,
+        "total_matches": 1,
+        "truncated": False,
         "registry_updated": "2026-07-28T00:00:00+00:00",
         "registry_is_stale": True,
     }

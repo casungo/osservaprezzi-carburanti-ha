@@ -590,7 +590,7 @@
     },
     "compare_stations": {
       "name": "Confronta prezzi stazioni",
-      "description": "Confronta i prezzi dei carburanti nelle stazioni selezionate. Senza una selezione, confronta tutte le stazioni caricate.",
+      "description": "Trova la stazione configurata più economica o più vicina per un carburante, usando gli ultimi prezzi disponibili. Ordinando per prezzo, ranking[0] è il risultato più economico. Usa only_open per includere solo le stazioni con apertura confermata. Puoi selezionare le stazioni, l’Hub o indicare gli ID. Senza una selezione, il confronto usa tutte le stazioni caricate.",
       "fields": {
         "fuel_type": {
           "name": "Tipo di carburante",
@@ -623,22 +623,34 @@
         "zone": {
           "name": "Zona",
           "description": "Zona usata per calcolare le distanze."
+        },
+        "station_ids": {
+          "name": "ID delle stazioni",
+          "description": "ID Osservaprezzi delle stazioni configurate da confrontare."
+        },
+        "limit": {
+          "name": "Righe massime in classifica",
+          "description": "Restituisce fino a questo numero di righe dopo l’ordinamento, da 1 a 100. Ometti il campo per ottenere la classifica completa."
         }
       }
     },
     "refresh_prices": {
       "name": "Aggiorna prezzi carburanti",
-      "description": "Aggiorna i prezzi delle stazioni selezionate o indicate tramite ID. Senza una selezione o un ID, aggiorna tutte le stazioni attive.",
+      "description": "Richiede i prezzi aggiornati per le stazioni selezionate o indicate tramite ID. Seleziona l’Hub o ometti la selezione per aggiornare tutte le stazioni attive. Usa continue_on_error per ottenere gli ID delle stazioni aggiornate e di quelle per cui l’aggiornamento non è riuscito.",
       "fields": {
         "station_ids": {
           "name": "ID delle stazioni",
           "description": "Elenco facoltativo degli ID Osservaprezzi delle stazioni configurate da aggiornare."
+        },
+        "continue_on_error": {
+          "name": "Restituisci i risultati parziali",
+          "description": "Restituisce anche gli ID e il numero delle stazioni per cui l’aggiornamento non è riuscito. Per impostazione predefinita, l’azione restituisce un errore se un aggiornamento fallisce."
         }
       }
     },
     "search_registry": {
       "name": "Cerca nel registro stazioni",
-      "description": "Cerca nel registro ufficiale memorizzato localmente e restituisce le stazioni corrispondenti.",
+      "description": "Cerca nel registro ufficiale le stazioni vicine a una posizione oppure filtra per comune, provincia, marchio o altro testo. Restituisce ID, coordinate e link. Per i prezzi delle stazioni configurate, usa Confronta prezzi stazioni.",
       "fields": {
         "query": {
           "name": "Testo",
@@ -671,6 +683,20 @@
         "zone": {
           "name": "Zona",
           "description": "Zona usata come centro della ricerca."
+        },
+        "exclude_configured": {
+          "name": "Escludi stazioni configurate",
+          "description": "Mostra solo le stazioni ancora da configurare in Osservaprezzi."
+        }
+      }
+    },
+    "clear_station_cache": {
+      "name": "Cancella cache dei prezzi delle stazioni",
+      "description": "Azione per amministratori. Elimina la copia locale e azzera lo storico prezzi delle stazioni caricate selezionate.",
+      "fields": {
+        "station_ids": {
+          "name": "ID delle stazioni",
+          "description": "Uno o più ID Osservaprezzi di stazioni caricate."
         }
       }
     }
@@ -708,6 +734,21 @@
         "self": "Self",
         "served": "Servito"
       }
+    },
+    "station_service": {
+      "options": {
+        "food_beverage": "Food & Beverage",
+        "workshop": "Officina",
+        "parking": "Sosta camper/tir",
+        "dump_station": "Scarico camper",
+        "playground": "Area bambini",
+        "atm": "Bancomat",
+        "disabled_access": "Servizi per disabili",
+        "wifi": "Wi-Fi",
+        "tire_service": "Gommista",
+        "car_wash": "Autolavaggio",
+        "ev_charging": "Ricarica elettrica"
+      }
     }
   },
   "exceptions": {
@@ -737,6 +778,12 @@
     },
     "missing_coordinates": {
       "message": "Latitudine e longitudine sono entrambe obbligatorie."
+    },
+    "invalid_station_cache_ids": {
+      "message": "Uno o più ID non corrispondono a una stazione caricata."
+    },
+    "station_cache_reset_failed": {
+      "message": "Impossibile cancellare la cache dei prezzi della stazione {station_id}."
     }
   },
   "config_subentries": {
@@ -960,11 +1007,20 @@
     "trigger_type": {
       "price_changed": "Il prezzo del carburante cambia",
       "price_decreased": "Il prezzo del carburante diminuisce",
-      "price_increased": "Il prezzo del carburante aumenta"
+      "price_increased": "Il prezzo del carburante aumenta",
+      "station_opened": "La stazione apre",
+      "station_closed": "La stazione chiude",
+      "reached_30d_low": "Il prezzo del carburante scende al minimo degli ultimi 30 giorni"
     },
     "condition_type": {
       "is_open": "Il distributore è aperto",
-      "is_closed": "Il distributore è chiuso"
+      "is_closed": "Il distributore è chiuso",
+      "is_price_stale": "La stazione ha almeno un prezzo obsoleto",
+      "has_fresh_prices": "Tutti i prezzi della stazione sono aggiornati",
+      "has_service": "La stazione offre un servizio"
+    },
+    "action_type": {
+      "refresh_prices": "Aggiorna i prezzi della stazione"
     }
   }
 }

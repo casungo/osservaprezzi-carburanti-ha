@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
+from .const import EVENT_STATION_OPENING_CHANGED
 from .coordinator import CarburantiDataUpdateCoordinator
 from .entity import (
     OsservaprezziBaseEntity,
@@ -98,6 +99,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
     _attr_has_entity_name = True
     _unrecorded_attributes = frozenset({MATCH_ALL})
     _open: bool | None = None
+    _opening_state_known = False
 
     def __init__(
         self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
@@ -107,6 +109,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         self._attr_translation_key = "station_open_closed"
         self._attr_unique_id = f"{self._station_id}_open_closed"
         self._open = self._is_currently_open()
+        self._opening_state_known = self.available
 
     def _is_currently_open(self, now: datetime | None = None) -> bool:
         """Check if the station is currently open."""
@@ -128,13 +131,25 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         return min(change_time, next_midnight) if change_time is not None else next_midnight
 
     @callback
+    def _update_opening_state(self, now: datetime | None = None) -> None:
+        is_open = self._is_currently_open(now)
+        was_known = self._opening_state_known
+        was_open = self._open
+        self._opening_state_known = self.available
+        self._open = is_open
+        if was_known and self._opening_state_known and was_open != is_open:
+            self.hass.bus.async_fire(
+                EVENT_STATION_OPENING_CHANGED, {"station_id": self._station_id, "is_open": is_open}
+            )
+
+    @callback
     def _handle_coordinator_update(self) -> None:
-        self._open = self._is_currently_open()
+        self._update_opening_state()
         super()._handle_coordinator_update()
 
     @callback
     def _handle_time_tick(self, now: datetime) -> None:
-        self._open = self._is_currently_open(dt_util.as_local(now))
+        self._update_opening_state(dt_util.as_local(now))
         super()._handle_time_tick(now)
 
     @property

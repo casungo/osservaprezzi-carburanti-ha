@@ -803,7 +803,9 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 vol.Schema(
                     {
                         vol.Optional(CONF_STATION_ID): SelectSelector(
-                            SelectSelectorConfig(options=options, multiple=self._is_multiple_selection())
+                            SelectSelectorConfig(
+                                options=options, multiple=self._is_multiple_selection()
+                            )
                         ),
                         vol.Optional(CONF_REFINE_SEARCH, default=False): BooleanSelector(),
                     }

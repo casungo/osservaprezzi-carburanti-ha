@@ -6,6 +6,7 @@ import json
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -233,6 +234,7 @@ def _mock_ha_modules():
         "homeassistant.components.button",
         "homeassistant.components.event",
         "homeassistant.components.binary_sensor",
+        "homeassistant.components.binary_sensor.const",
         "homeassistant.config_entries",
         "homeassistant.core",
         "homeassistant.helpers",
@@ -282,6 +284,9 @@ def _mock_ha_modules():
     sys.modules["homeassistant.components.sensor"].SensorStateClass = MagicMock(
         MEASUREMENT="measurement"
     )
+    sys.modules[
+        "homeassistant.components.binary_sensor.const"
+    ].BinarySensorDeviceClass = SimpleNamespace(PROBLEM="problem")
     sys.modules[
         "homeassistant.components.binary_sensor"
     ].BinarySensorEntity = _MockBinarySensorEntity
@@ -378,6 +383,9 @@ def _mock_ha_modules():
     for name in ("as_local", "as_utc", "parse_datetime", "get_default_time_zone"):
         setattr(sys.modules["homeassistant.util.dt"], name, MagicMock())
     sys.modules["homeassistant.util.dt"].now = MagicMock(
+        return_value=datetime(2026, 10, 18, 12, tzinfo=UTC)
+    )
+    sys.modules["homeassistant.util.dt"].utcnow = MagicMock(
         return_value=datetime(2026, 10, 18, 12, tzinfo=UTC)
     )
     sys.modules["homeassistant.helpers.device_registry"].async_get = MagicMock()

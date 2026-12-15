@@ -60,7 +60,8 @@ async def test_restore_accepts_numeric_station_id_and_rejects_mismatch(
     await coordinator.async_restore()
 
     assert coordinator.data == _cached_payload(123)
-    assert coordinator.last_refresh_from_cache is False
+    # Restored data is cached data: it counts as such until a live refresh succeeds.
+    assert coordinator.last_refresh_from_cache is True
 
     coordinator._store.async_load = AsyncMock(return_value=_cached_payload(456))
     coordinator.data = None

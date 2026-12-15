@@ -1,25 +1,35 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from datetime import datetime, time, timedelta
 from typing import Any
 
-from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorEntityDescription
+from homeassistant.components.binary_sensor import (
+    BinarySensorEntity,
+    BinarySensorEntityDescription,
+)
+from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
+from .const import HUB_UNIQUE_ID, STATION_SERVICE_KEYS
 from .coordinator import CarburantiDataUpdateCoordinator
+from .csv_manager import get_shared_csv_manager
 from .entity import (
     OsservaprezziBaseEntity,
     ScheduleAwareEntity,
     _get_available_service_ids,
+    hub_device_info,
 )
 from .runtime import OsservaprezziConfigEntry
 from .schedule import (
     find_schedule_for_day,
     has_valid_opening_hours,
+    is_italian_holiday,
     is_station_open,
     schedule_intervals_for_date,
 )
@@ -33,20 +43,20 @@ SERVICE_BINARY_SENSOR_DESCRIPTIONS: tuple[BinarySensorEntityDescription, ...] = 
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
     )
-    for service_id, translation_key in (
-        ("1", "food_beverage"),
-        ("2", "workshop"),
-        ("3", "parking"),
-        ("4", "dump_station"),
-        ("5", "playground"),
-        ("6", "atm"),
-        ("7", "disabled_access"),
-        ("8", "wifi"),
-        ("9", "tire_service"),
-        ("10", "car_wash"),
-        ("11", "ev_charging"),
-    )
+    for service_id, translation_key in STATION_SERVICE_KEYS.items()
 )
+
+
+def _has_open_closed_schedule(data: Mapping[str, Any] | None) -> bool:
+    """Recognize reported schedules even if only self-service is offered."""
+    return has_valid_opening_hours(data) or any(
+        _self_service_h24(row) for row in (data or {}).get("opening_hours", [])
+    )
+
+
+def _self_service_h24(schedule: dict[str, Any]) -> bool:
+    """Recognize MIMIT's always-available self-service on staffed closure days."""
+    return bool(schedule.get("flagChiusura") and schedule.get("flagSelf"))
 
 
 async def async_setup_entry(
@@ -66,7 +76,7 @@ async def async_setup_entry(
             data = coordinator.data or {}
             entities: list[BinarySensorEntity] = []
             if (
-                has_valid_opening_hours(data)
+                _has_open_closed_schedule(data)
                 and f"{station_id}_open_closed" not in known_unique_ids
             ):
                 entities.append(StationOpenClosedBinarySensor(coordinator, subentry))
@@ -90,6 +100,104 @@ async def async_setup_entry(
 
     for subentry_id, station in entry.runtime_data.stations.items():
         setup_station(subentry_id, station.coordinator)
+        async_add_entities(
+            [StationUsingCachedDataBinarySensor(station.coordinator, station.coordinator.subentry)],
+            config_subentry_id=subentry_id,
+        )
+    async_add_entities([HubCsvRegistryStaleBinarySensor()], config_subentry_id=None)
+
+
+class HubCsvRegistryStaleBinarySensor(BinarySensorEntity):
+    """Report a missing or expired station registry."""
+
+    _attr_device_info = hub_device_info()
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_unique_id = f"{HUB_UNIQUE_ID}_csv_registry_stale"
+    _attr_translation_key = "csv_registry_stale"
+    _attr_should_poll = False
+    _expiry_listener: Callable[[], None] | None = None
+
+    @property
+    def is_on(self) -> bool:
+        """Return whether the registry is stale."""
+        return bool(get_shared_csv_manager(self.hass).registry_status()["is_stale"])
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            get_shared_csv_manager(self.hass).async_add_listener(self._registry_changed)
+        )
+        self.async_on_remove(self._cancel_expiry)
+        self._schedule_expiry()
+
+    @callback
+    def _cancel_expiry(self) -> None:
+        if self._expiry_listener is not None:
+            self._expiry_listener()
+            self._expiry_listener = None
+
+    @callback
+    def _schedule_expiry(self) -> None:
+        expiry = get_shared_csv_manager(self.hass).stale_at
+        if expiry is not None and expiry > dt_util.now():
+            self._expiry_listener = async_track_point_in_utc_time(
+                self.hass, self._expiry_reached, dt_util.as_utc(expiry)
+            )
+
+    @callback
+    def _registry_changed(self) -> None:
+        self._cancel_expiry()
+        self._schedule_expiry()
+        self.async_write_ha_state()
+
+    @callback
+    def _expiry_reached(self, now: datetime) -> None:
+        self._expiry_listener = None
+        self.async_write_ha_state()
+
+
+class StationUsingCachedDataBinarySensor(OsservaprezziBaseEntity, BinarySensorEntity):
+    """Report when the coordinator is serving a cached station payload."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_translation_key = "using_cached_data"
+
+    def __init__(
+        self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
+    ) -> None:
+        super().__init__(coordinator, subentry)
+        self._attr_unique_id = f"{self._station_id}_using_cached_data"
+
+    @property
+    def is_on(self) -> bool:
+        """Return whether the latest station payload comes from cache."""
+        return self.coordinator.last_refresh_from_cache
+
+    @property
+    def available(self) -> bool:
+        """Require a station payload before reporting its source."""
+        return super().available and self.coordinator.data is not None
+
+
+def _schedule_description(schedule: dict[str, Any] | None, now: datetime) -> tuple[str, str | None]:
+    """Describe the reported staffed schedule for one day."""
+    if schedule is None:
+        return "unavailable", None
+    if schedule.get("flagChiusura"):
+        return "closed", None
+    if schedule.get("flagNonComunicato"):
+        return "unavailable", None
+    if schedule.get("flagH24"):
+        return "always_open", "24/7"
+    intervals = schedule_intervals_for_date(schedule, now.date(), now.tzinfo)
+    if intervals:
+        return "scheduled", ", ".join(f"{start:%H:%M}-{end:%H:%M}" for start, end in intervals)
+    return "unavailable", None
 
 
 class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
@@ -118,7 +226,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
     @callback
     def _next_transition_time(self, now: datetime | None = None) -> datetime | None:
         """Refresh today's schedule at local midnight or the next state change."""
-        if not has_valid_opening_hours(self.coordinator.data):
+        if not _has_open_closed_schedule(self.coordinator.data):
             return None
         current = now or dt_util.now()
         next_midnight = datetime.combine(
@@ -150,40 +258,47 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         now = dt_util.now()
         rows = self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
         schedule = find_schedule_for_day(rows, now.isoweekday(), now.date())
+        status, hours = _schedule_description(schedule, now)
+        weekly_schedule = {}
+        for day_id, day in enumerate(
+            (
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday",
+                "holidays",
+            ),
+            start=1,
+        ):
+            row = next((row for row in rows if row.get("giornoSettimanaId") == day_id), None)
+            day_status, day_hours = _schedule_description(row, now)
+            weekly_schedule[day] = {"status": day_status, "hours": day_hours}
         result: dict[str, Any] = {
             "self_service_available": None,
             "served_available": None,
-            "today_schedule": None,
-            "today_schedule_status": "unavailable",
+            "today_schedule": hours,
+            "today_schedule_status": status,
+            "is_holiday_today": is_italian_holiday(now.date()),
+            "weekly_schedule": weekly_schedule,
+            # MIMIT can report staffed closure with self-service still offered 24/7.
+            "self_service_h24": schedule is not None and _self_service_h24(schedule),
         }
-        if schedule is None:
-            return result
-        for key, field in (
-            ("self_service_available", "flagSelf"),
-            ("served_available", "flagServito"),
-        ):
-            if schedule.get(field) is not None:
-                result[key] = bool(schedule[field])
-        if schedule.get("flagChiusura"):
-            result["today_schedule_status"] = "closed"
-        elif schedule.get("flagNonComunicato"):
-            return result
-        elif schedule.get("flagH24"):
-            result["today_schedule"] = "24/7"
-            result["today_schedule_status"] = "always_open"
-        else:
-            intervals = schedule_intervals_for_date(schedule, now.date(), now.tzinfo)
-            if intervals:
-                result["today_schedule"] = ", ".join(
-                    f"{start:%H:%M}-{end:%H:%M}" for start, end in intervals
-                )
-                result["today_schedule_status"] = "scheduled"
+        if schedule is not None:
+            for key, field in (
+                ("self_service_available", "flagSelf"),
+                ("served_available", "flagServito"),
+            ):
+                if schedule.get(field) is not None:
+                    result[key] = bool(schedule[field])
         return result
 
     @property
     def available(self) -> bool:
         """Return True if schedule data is available."""
-        return bool(super().available and has_valid_opening_hours(self.coordinator.data))
+        return bool(super().available and _has_open_closed_schedule(self.coordinator.data))
 
 
 class StationServiceBinarySensor(OsservaprezziBaseEntity, BinarySensorEntity):

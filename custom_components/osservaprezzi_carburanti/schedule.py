@@ -17,7 +17,7 @@ FIXED_HOLIDAYS = frozenset(
 )
 
 
-def _is_italian_holiday(check_date: date) -> bool:
+def is_italian_holiday(check_date: date) -> bool:
     """Check if a date is an Italian national public holiday."""
     if (check_date.month, check_date.day) in FIXED_HOLIDAYS:
         return True
@@ -102,7 +102,7 @@ def find_schedule_for_day(
     check_date: date,
 ) -> dict[str, Any] | None:
     """Find the schedule entry for a given weekday, considering holidays."""
-    if _is_italian_holiday(check_date):
+    if is_italian_holiday(check_date):
         for day in opening_hours:
             if day.get("giornoSettimanaId") == HOLIDAY_SCHEDULE_ID:
                 return day

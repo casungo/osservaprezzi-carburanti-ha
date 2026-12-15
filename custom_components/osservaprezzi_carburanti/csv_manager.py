@@ -255,6 +255,13 @@ class CSVStationManager:
         """Return the timestamp of the last successful registry update."""
         return self._last_update
 
+    @property
+    def stale_at(self) -> datetime | None:
+        """Return when the last successful registry check expires."""
+        if (last_update := self._last_update) is None:
+            return None
+        return last_update + timedelta(hours=CSV_UPDATE_INTERVAL)
+
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         """Subscribe to registry timestamp updates."""
@@ -764,9 +771,8 @@ class CSVStationManager:
     def registry_status(self) -> dict[str, Any]:
         """Return a privacy-safe summary of the registry cache."""
         last_update = self._last_update
-        is_stale = last_update is None or dt_util.now() - last_update >= timedelta(
-            hours=CSV_UPDATE_INTERVAL
-        )
+        stale_at = self.stale_at
+        is_stale = stale_at is None or dt_util.now() >= stale_at
         return {
             "initialized": self._initialized,
             "station_count": len(self._stations_cache) or self._cached_station_count,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.util import dt as dt_util
@@ -41,6 +41,16 @@ def price_stale_at(last_update: object, stale_hours: int) -> datetime | None:
     if parsed is None:
         return None
     return parsed + timedelta(hours=stale_hours, minutes=1)
+
+
+def price_change_percentage(price: object, reference_price: object) -> float | None:
+    """Return a finite percentage change for a nonzero reference price."""
+    current = finite_price(price)
+    reference = finite_price(reference_price)
+    if current is None or not reference:
+        return None
+    percentage = (current / reference - 1) * 100
+    return round(percentage, 2) if math.isfinite(percentage) else None
 
 
 def price_metadata(
@@ -91,24 +101,42 @@ def price_history_metadata(
     history: object,
 ) -> dict[str, Any]:
     """Return finite statistics for recorded prices."""
-    prices = [
-        number
-        for entry in (history if isinstance(history, list) else [])
-        if isinstance(entry, dict) and (number := finite_price(entry.get("price"))) is not None
-    ]
+    prices: list[float] = []
+    dated_prices: dict[date, float] = {}
+    for entry in history if isinstance(history, list) else []:
+        if not isinstance(entry, dict) or (number := finite_price(entry.get("price"))) is None:
+            continue
+        prices.append(number)
+        raw_date = entry.get("date")
+        if not isinstance(raw_date, str):
+            continue
+        try:
+            recorded_on = date.fromisoformat(raw_date)
+        except ValueError:
+            continue
+        dated_prices[recorded_on] = number
+
     minimum = min(prices) if prices else None
     maximum = max(prices) if prices else None
     average = round(sum(value / len(prices) for value in prices), 3) if prices else None
+    history_days = len(dated_prices)
+    today = dt_util.now().date()
+    cutoff = today - timedelta(days=6)
+    recent = [value for day, value in dated_prices.items() if cutoff <= day <= today]
+    average_7d = round(sum(value / len(recent) for value in recent), 3) if recent else None
     current = finite_price(price)
-    percentage = None
-    if average and current is not None:
-        difference = (current / average - 1) * 100
-        if math.isfinite(difference):
-            percentage = round(difference, 2)
     return {
         "min_30d": minimum,
         "max_30d": maximum,
         "avg_30d": average,
-        "vs_avg_30d_pct": percentage,
-        "is_30d_low": current <= minimum if current is not None and minimum is not None else None,
+        "vs_avg_30d_pct": price_change_percentage(current, average),
+        "history_days": history_days,
+        "is_30d_low": current <= minimum
+        if history_days >= 2 and current is not None and minimum is not None
+        else None,
+        "is_30d_high": current >= maximum
+        if history_days >= 2 and current is not None and maximum is not None
+        else None,
+        "avg_7d": average_7d,
+        "vs_avg_7d_pct": price_change_percentage(current, average_7d),
     }

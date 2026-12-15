@@ -285,9 +285,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
                     DEFAULT_CRON_EXPRESSION,
                 )
                 next_run = get_next_run_time(DEFAULT_CRON_EXPRESSION)
-            station.listener = async_track_point_in_utc_time(
-                hass, refresh, dt_util.as_utc(next_run)
-            )
+            station.next_refresh = dt_util.as_utc(next_run)
+            station.listener = async_track_point_in_utc_time(hass, refresh, station.next_refresh)
+            if station.schedule_listener is not None:
+                station.schedule_listener()
 
         async def refresh(now: datetime) -> None:
             try:

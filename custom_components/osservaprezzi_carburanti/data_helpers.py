@@ -66,3 +66,8 @@ def normalize_service_mode(mode: str) -> str:
     """Match the API and legacy Italian spelling to the options value."""
     mode = mode.lower()
     return ServiceMode.SERVED if mode == "servito" else mode
+
+
+def station_detail_url(station_id: str) -> str:
+    """Return the public MIMIT detail page for a station."""
+    return f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{station_id}"

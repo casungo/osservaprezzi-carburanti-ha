@@ -51,13 +51,18 @@ def test_station_repair_placeholders() -> None:
         steps = issue["fix_flow"]["step"]
         for message in (
             issue["title"],
-            steps["init"]["description"],
             steps["remove_station"]["description"],
         ):
             assert {name for _, name, _, _ in Formatter().parse(message) if name is not None} == {
                 "station",
                 "station_id",
             }
+
+        assert {
+            name
+            for _, name, _, _ in Formatter().parse(steps["init"]["description"])
+            if name is not None
+        } == {"station", "station_id", "previous_location"}
 
 
 def test_next_schedule_change_translates_attribute_values() -> None:

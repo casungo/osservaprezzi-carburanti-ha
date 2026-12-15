@@ -28,7 +28,7 @@ from .csv_manager import CSVStationManager
 from .data_helpers import fuel_display_name, fuel_unit, normalize_service_mode, parse_coordinate
 from .models import ProcessedFuel, ProcessedPayload, ProcessedStationInfo, StationPayload
 from .price_metadata import finite_price
-from .runtime import OsservaprezziConfigEntry
+from .runtime import OsservaprezziConfigEntry, take_validated_station
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -196,12 +196,14 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         while True:
             attempts += 1
             try:
-                if fast_fail:
-                    data = await fetch_station_data(
-                        self.hass, station_id, max_wait=INTERACTIVE_MAX_WAIT_SECONDS
-                    )
-                else:
-                    data = await fetch_station_data(self.hass, station_id)
+                data = take_validated_station(self.hass, station_id)
+                if data is None:
+                    if fast_fail:
+                        data = await fetch_station_data(
+                            self.hass, station_id, max_wait=INTERACTIVE_MAX_WAIT_SECONDS
+                        )
+                    else:
+                        data = await fetch_station_data(self.hass, station_id)
                 if not self.csv_manager.is_data_available(self.station_id):
                     _LOGGER.info("Initializing CSV station data")
                     if not await self.csv_manager.async_initialize(station_id=self.station_id):

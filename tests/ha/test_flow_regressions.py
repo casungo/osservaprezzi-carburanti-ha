@@ -41,9 +41,8 @@ async def test_coordinate_selectors(
     assert result["type"] is FlowResultType.FORM
     fields = result["data_schema"].schema
     location = next(marker for marker in fields if marker.schema == "location")
-    station_type = next(
-        marker for marker in fields if marker.schema == config_flow.CONF_STATION_TYPE
-    )
+    advanced = fields[config_flow.CONF_ADVANCED_FILTERS].schema.schema
+    station_type = advanced[config_flow.CONF_STATION_TYPE]
     assert isinstance(fields[location], LocationSelector)
     assert fields[location].config == {"radius": True}
     assert config_flow.CONF_RADIUS_KM not in fields
@@ -56,9 +55,9 @@ async def test_coordinate_selectors(
         }
     else:
         assert location.description is None
-    assert isinstance(fields[station_type], SelectSelector)
-    assert fields[station_type].config["options"] == ["Stradale", "Autostradale"]
-    assert fields[station_type].config["custom_value"] is True
+    assert isinstance(station_type, SelectSelector)
+    assert station_type.config["options"] == ["Stradale", "Autostradale"]
+    assert station_type.config["custom_value"] is True
 
 
 async def test_reconfigure_duplicate_is_rejected_before_station_api(
@@ -110,7 +109,7 @@ async def test_capped_search_selection_uses_real_flow_handler(hass, monkeypatch)
     )
     limit = 1
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"municipality": "Roma", "result_limit": limit}
+        result["flow_id"], {"municipality": "Roma", "advanced_filters": {"result_limit": limit}}
     )
     assert result["step_id"] == "select_station"
     assert result["description_placeholders"]["result_limit"] == str(limit)
@@ -168,7 +167,7 @@ async def test_repair_replaces_station_from_local_registry(hass: HomeAssistant, 
     result = await flow_manager.async_init(DOMAIN, data={"issue_id": issue_id})
     flow_id = result["flow_id"]
     placeholders = {"station": "Station 123", "station_id": "123"}
-    assert result["description_placeholders"] == placeholders
+    assert result["description_placeholders"] == {**placeholders, "previous_location": "—"}
     result = await flow_manager.async_configure(flow_id, {"next_step_id": "remove_station"})
     assert result["type"] is FlowResultType.FORM
     assert result["description_placeholders"] == placeholders

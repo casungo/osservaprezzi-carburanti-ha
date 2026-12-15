@@ -375,8 +375,11 @@ def _mock_ha_modules():
     sys.modules["homeassistant.util.hass_dict"].HassKey = HassKey
     sys.modules["homeassistant.util.hass_dict"].HassDict = dict
     # Explicit attributes let monkeypatch restore shared mocks between tests.
-    for name in ("as_local", "as_utc", "parse_datetime", "get_default_time_zone"):
+    for name in ("parse_datetime", "get_default_time_zone"):
         setattr(sys.modules["homeassistant.util.dt"], name, MagicMock())
+    # Identity conversions keep real datetime arithmetic and strftime working.
+    sys.modules["homeassistant.util.dt"].as_local = lambda value: value
+    sys.modules["homeassistant.util.dt"].as_utc = lambda value: value
     sys.modules["homeassistant.util.dt"].now = MagicMock(
         return_value=datetime(2026, 10, 18, 12, tzinfo=UTC)
     )

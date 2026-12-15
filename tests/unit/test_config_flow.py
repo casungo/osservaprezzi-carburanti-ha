@@ -79,7 +79,8 @@ def test_validate_station_success(monkeypatch):
     )
 
     result = asyncio.run(_validate_station(hass_mock, " 1234 "))
-    assert result == {"name": "Test Station"}
+    assert result["name"] == "Test Station"
+    assert result["payload"] == fetch_mock.return_value
     fetch_mock.assert_awaited_once_with(
         hass_mock, "1234", max_wait=api.INTERACTIVE_MAX_WAIT_SECONDS
     )
@@ -296,7 +297,7 @@ def test_config_flow_home_errors(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_candidate_label_contains_distance_location_and_id() -> None:
     label = OsservaprezziCarburantiConfigFlow._format_candidate_label(_candidate())
 
-    assert label == "1.2 km · Station · Via Roma 1 · Brand · Stradale · ID 123"
+    assert label == "1.2 km · Station · Brand · Stradale · Via Roma 1, Roma, RM · ID 123"
 
 
 def test_candidate_label_without_distance_uses_area_and_avoids_duplicate_brand() -> None:
@@ -315,7 +316,7 @@ def test_candidate_label_without_distance_uses_area_and_avoids_duplicate_brand()
     assert label == "Brand Roma · Roma, RM · ID 456"
 
 
-def test_candidate_label_caps_long_chip_text() -> None:
+def test_candidate_label_preserves_brand_type_and_address() -> None:
     candidate = StationCandidate(
         station_id="987654",
         name="Stazione di servizio con un nome molto lungo",
@@ -329,9 +330,8 @@ def test_candidate_label_caps_long_chip_text() -> None:
 
     label = OsservaprezziCarburantiConfigFlow._format_candidate_label(candidate)
 
-    assert len(label) <= 64
     assert "Via con un indirizzo" in label
-    assert "Un marchio" not in label
+    assert "Un marchio altrettanto lungo · Stradale" in label
     assert label.endswith(" · ID 987654")
 
 
@@ -400,6 +400,7 @@ def test_config_flow_area_reports_registry_error(
     flow = _make_config_flow(monkeypatch)
     manager = SimpleNamespace(
         registry_station_types=lambda: (),
+        registry_provinces=lambda: (),
         async_ensure_registry=AsyncMock(side_effect=RegistryUnavailableError("offline")),
     )
     monkeypatch.setattr(
@@ -450,7 +451,6 @@ def test_failed_batch_selection_retains_choices_without_creating_hub(monkeypatch
 def test_long_label_without_address_keeps_distance_and_id() -> None:
     candidate = StationCandidate("123", "Station " * 20, None, None, None, None, None, 12.5)
     label = OsservaprezziCarburantiConfigFlow._format_candidate_label(candidate)
-    assert len(label) <= 64
     assert label.startswith("12 km · ")
     assert label.endswith(" · ID 123")
 
@@ -543,10 +543,6 @@ def _make_station_flow(monkeypatch):
     flow.async_update_and_abort = MagicMock(
         side_effect=lambda *args, **kwargs: {"type": "abort", **kwargs}
     )
-    monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.validate_cron_expression",
-        lambda cron: cron == "0 6 * * *",
-    )
     return flow, entry, station
 
 
@@ -564,7 +560,7 @@ def test_station_subentry_rejects_duplicate_without_validation(monkeypatch):
 
 
 def test_station_settings_save_padded_custom_cron(monkeypatch):
-    flow, entry, station = _make_station_flow(monkeypatch)
+    flow, _entry, _station = _make_station_flow(monkeypatch)
     values = {
         CONF_REFRESH_SCHEDULE: "custom",
         CONF_PRICE_STALE_HOURS: "48",
@@ -580,7 +576,14 @@ def test_station_settings_save_padded_custom_cron(monkeypatch):
         CONF_TRACKED_FUELS: ["HVO"],
         CONF_TRACKED_SERVICE_MODES: ["served", "self"],
     }
-    flow.async_update_and_abort.assert_called_once_with(entry, station, data=result["data"])
+    flow.async_update_and_abort.assert_called_once()
+    assert flow.async_update_and_abort.call_args.kwargs["data"] == {
+        CONF_STATION_ID: "123",
+        CONF_CRON_EXPRESSION: "0 6 * * *",
+        CONF_PRICE_STALE_HOURS: 48,
+        CONF_TRACKED_FUELS: ["HVO"],
+        CONF_TRACKED_SERVICE_MODES: ["served", "self"],
+    }
 
 
 @pytest.mark.parametrize(
@@ -700,11 +703,7 @@ def test_hub_market_summary_options_include_saved_and_reported_fuels(monkeypatch
     )
 
 
-def test_hub_options_custom_schedule_preserves_settings(monkeypatch):
-    monkeypatch.setattr(
-        "custom_components.osservaprezzi_carburanti.config_flow.validate_cron_expression",
-        lambda value: value == "0 6 * * 1-5",
-    )
+def test_hub_options_custom_schedule_preserves_settings():
     flow = OsservaprezziCarburantiConfigFlow.async_get_options_flow(None)
     existing_options = {CONF_TRACKED_FUELS: ["HVO"], "legacy": "preserved"}
     flow.config_entry = SimpleNamespace(options=existing_options, runtime_data=None)

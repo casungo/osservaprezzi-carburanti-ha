@@ -894,6 +894,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     assert result["type"] is FlowResultType.FORM
     assert result["description_placeholders"]["next_run"] != "—"
     fields = result["data_schema"].schema
+    fields = {**fields, **fields["market_summary"].schema.schema}
     optional_fields = {key.schema for key in fields if isinstance(key, vol.Optional)}
     assert {"tracked_fuels", "tracked_service_modes", "market_summary_fuels"} <= optional_fields
     selectors = {key.schema: selector for key, selector in fields.items()}
@@ -921,9 +922,11 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
             "price_stale_hours": "48",
             "tracked_service_modes": ["served"],
             "tracked_fuels": [" Benzina ", "benzina", "   "],
-            "market_summary_fuels": ["Benzina", "Metano", " HVO ", "hvo!", "GNL", "---", "   "],
-            "market_summary_service_mode": "served",
-            "market_summary_exclude_stale": True,
+            "market_summary": {
+                "market_summary_fuels": ["Benzina", "Metano", " HVO ", "hvo!", "GNL", "---", "   "],
+                "market_summary_service_mode": "served",
+                "market_summary_exclude_stale": True,
+            },
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -972,12 +975,14 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         result["flow_id"],
         {
             "refresh_schedule": "custom",
-            "market_summary_fuels": ["Benzina", "Metano", "GNL"],
-            "market_summary_exclude_stale": False,
+            "market_summary": {
+                "market_summary_fuels": ["Benzina", "Metano", "GNL"],
+                "market_summary_exclude_stale": False,
+            },
         },
     )
     assert result["step_id"] == "custom_cron"
-    assert result["description_placeholders"]["next_run"] != "—"
+    assert result["description_placeholders"]["next_runs"] != "—"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"cron_expression": "invalid"}
     )
@@ -995,7 +1000,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
-            "market_summary_enabled": False,
+            "market_summary": {"market_summary_enabled": False},
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -1014,8 +1019,10 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         {
             "tracked_fuels": [],
             "tracked_service_modes": [],
-            "market_summary_enabled": True,
-            "market_summary_fuels": ["Benzina", "GPL"],
+            "market_summary": {
+                "market_summary_enabled": True,
+                "market_summary_fuels": ["Benzina", "GPL"],
+            },
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY

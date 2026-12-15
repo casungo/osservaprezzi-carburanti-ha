@@ -390,6 +390,8 @@ async def _measure(
                     flow["flow_id"], {"next_step_id": "station_id"}
                 )
                 flow = await manager.async_configure(flow["flow_id"], {"station_id": station_id})
+                if flow.get("step_id") == "confirm_stations":
+                    flow = await manager.async_configure(flow["flow_id"], {})
                 if str(flow["type"]) != "create_entry":
                     raise AssertionError(f"Config flow failed: {flow}")
         await _ready(hass, len(station_ids))

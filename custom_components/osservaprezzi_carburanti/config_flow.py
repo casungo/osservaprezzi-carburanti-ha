@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import logging
+import re
 from abc import abstractmethod
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from math import isfinite
+from time import monotonic
+from types import MappingProxyType
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import aiohttp
 
-from homeassistant import config_entries
+from homeassistant import config_entries, data_entry_flow
 from homeassistant.config_entries import (
     ConfigFlowContext,
     ConfigFlowResult,
@@ -40,6 +44,7 @@ from homeassistant.util import dt as dt_util
 from .api import INTERACTIVE_MAX_WAIT_SECONDS, fetch_station_data
 from .const import (
     CONF_CRON_EXPRESSION,
+    CONF_CUSTOM_NAME,
     CONF_MARKET_SUMMARY_ENABLED,
     CONF_MARKET_SUMMARY_EXCLUDE_STALE,
     CONF_MARKET_SUMMARY_FUELS,
@@ -60,7 +65,7 @@ from .const import (
     SUBENTRY_TYPE_STATION,
     ServiceMode,
 )
-from .cron_helper import CronSimError, get_next_run_time, validate_cron_expression
+from .cron_helper import CronSimError, cron_has_short_interval, get_next_run_time
 from .csv_manager import RegistrySnapshot, RegistryUnavailableError, get_shared_csv_manager
 from .data_helpers import (
     as_coordinate,
@@ -70,7 +75,11 @@ from .data_helpers import (
     parse_coordinate,
 )
 from .discovery import StationCandidate, find_nearby_stations, find_stations_by_area
-from .runtime import OsservaprezziConfigEntry, StationRuntimeData
+from .runtime import (
+    OsservaprezziConfigEntry,
+    StationRuntimeData,
+    cache_validated_station,
+)
 
 # HA 2026.10 switched its config flow schemas to Probatio.
 if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 10):
@@ -87,6 +96,13 @@ CONF_MUNICIPALITY = "municipality"
 CONF_PROVINCE = "province"
 CONF_TEXT_FILTER = "text_filter"
 CONF_STATION_TYPE = "station_type"
+CONF_ADVANCED_FILTERS = "advanced_filters"
+CONF_REFRESH_REGISTRY = "refresh_registry"
+CONF_REFINE_SEARCH = "refine_search"
+CONF_MARKET_SUMMARY = "market_summary"
+CONF_PREVIEW_CRON = "preview_cron"
+CONF_RESET_TO_HUB_DEFAULTS = "reset_to_hub_defaults"
+CONF_REGISTRY_NAME = "registry_name"
 CONF_RESULT_LIMIT = "result_limit"
 DEFAULT_RADIUS_KM = 5
 DEFAULT_RESULT_LIMIT = 20
@@ -100,6 +116,81 @@ REFRESH_SCHEDULES = {
     "weekdays": "0 8 * * 1-5",
 }
 DISCOVERY_STEPS = ["home", "coordinates", "zone", "area", "station_id"]
+STATION_DEFAULTS = {
+    CONF_CRON_EXPRESSION: DEFAULT_CRON_EXPRESSION,
+    CONF_PRICE_STALE_HOURS: DEFAULT_PRICE_STALE_HOURS,
+    CONF_TRACKED_FUELS: [],
+    CONF_TRACKED_SERVICE_MODES: [],
+}
+
+
+def _section_fields(key: str, fields: dict[Any, Any]) -> dict[Any, Any]:
+    """Group fields where Home Assistant supplies the section serializer."""
+    section = getattr(data_entry_flow, "section", None)
+    if section is None:
+        return fields
+    return {vol.Optional(key): section(vol.Schema(fields), {"collapsed": True})}
+
+
+def _flatten_section(user_input: dict[str, Any], key: str) -> dict[str, Any]:
+    """Flatten form sections while accepting direct field submissions."""
+    return {
+        **{field: value for field, value in user_input.items() if field != key},
+        **user_input.get(key, {}),
+    }
+
+
+def _normalize_station_id(value: str) -> str:
+    """Accept an ID or a link to the public station details page."""
+    value = value.strip()
+    if "://" not in value:
+        return value
+    try:
+        url = urlsplit(value)
+    except ValueError as err:
+        raise InvalidStation("Invalid station URL") from err
+    match = re.fullmatch(r"/ospzSearch/dettaglio/([0-9]+)/?", url.path)
+    if (
+        url.scheme not in {"https", "http"}
+        or url.hostname not in {"carburanti.mise.gov.it", "carburanti.mimit.gov.it"}
+        or match is None
+    ):
+        raise InvalidStation("Invalid station URL")
+    return match[1]
+
+
+def _custom_cron_form(
+    current_cron: str, user_input: dict[str, Any] | None
+) -> tuple[str | None, dict[str, str], dict[str, str]]:
+    """Validate the submitted cron expression and prepare the local-time preview."""
+    cron = current_cron if user_input is None else user_input[CONF_CRON_EXPRESSION].strip()
+    errors: dict[str, str] = {}
+    runs: list[datetime] = []
+    try:
+        run = dt_util.now()
+        for _ in range(3):
+            run = get_next_run_time(cron, run)
+            runs.append(run)
+        if user_input is not None and cron_has_short_interval(cron, timedelta(minutes=15)):
+            errors[CONF_CRON_EXPRESSION] = "cron_too_frequent"
+    except CronSimError, StopIteration, TypeError, ValueError:
+        if user_input is not None:
+            errors[CONF_CRON_EXPRESSION] = "invalid_cron_expression"
+    save = user_input is not None and not errors and not user_input.get(CONF_PREVIEW_CRON)
+    return (
+        (cron if save else None),
+        errors,
+        {"next_runs": " · ".join(map(_format_datetime, runs)) or "—"},
+    )
+
+
+def _custom_cron_schema(current_cron: str) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_CRON_EXPRESSION, default=current_cron): str,
+            vol.Optional(CONF_PREVIEW_CRON, default=False): BooleanSelector(),
+        }
+    )
 
 
 def _format_datetime(value: datetime | None) -> str:
@@ -153,7 +244,7 @@ class InvalidStation(HomeAssistantError):
 
 async def _validate_station(hass: HomeAssistant, station_id: str) -> dict[str, Any]:
     """Validate the station_id by making an API call."""
-    normalized_station_id = station_id.strip()
+    normalized_station_id = _normalize_station_id(station_id)
     if not normalized_station_id:
         raise InvalidStation("Station ID is empty")
 
@@ -163,7 +254,7 @@ async def _validate_station(hass: HomeAssistant, station_id: str) -> dict[str, A
         )
         if not data.get("id") or not data.get("name"):
             raise InvalidStation("Invalid station data received")
-        return {"name": data["name"]}
+        return {"name": data["name"], "payload": data, "validated_at": monotonic()}
     except aiohttp.ClientResponseError as err:
         if err.status == 404:
             raise InvalidStation("Station not found") from err
@@ -181,6 +272,10 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
 
     _multiple_selection = False
 
+    def _is_multiple_selection(self) -> bool:
+        """Whether this flow accepts several stations in one submission."""
+        return self._multiple_selection
+
     def __init__(self) -> None:
         """Keep search suggestions only for the lifetime of this flow."""
         super().__init__()
@@ -189,6 +284,9 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         self._registry_updated = "—"
         self._search_step_id = "home"
         self._result_limit = DEFAULT_RESULT_LIMIT
+        self._total_matches: int | None = None
+        self._pending_stations: dict[str, dict[str, Any]] = {}
+        self._confirm_return_step = "station_id"
         self._failed_station = ""
         self._failed_station_id = ""
 
@@ -207,11 +305,45 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         station_id: str,
         station_info: dict[str, Any] | None = None,
     ) -> ResultT:
-        normalized = station_id.strip()
+        normalized = _normalize_station_id(station_id)
         if normalized in self._configured_station_ids():
             return self.async_abort(reason="already_configured")
         station_info = station_info or await _validate_station(self.hass, normalized)
-        return await self._async_create_selected_stations([normalized], {normalized: station_info})
+        return await self._async_confirm_selection({normalized: station_info}, "station_id")
+
+    async def _async_confirm_selection(
+        self, stations: dict[str, dict[str, Any]], return_step: str
+    ) -> ResultT:
+        """Show reported fuels before saving validated stations."""
+        self._pending_stations = stations
+        self._confirm_return_step = return_step
+        return await self.async_step_confirm_stations()
+
+    async def async_step_confirm_stations(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ResultT:
+        """Save the validated selection or go back to revise it."""
+        if user_input is not None and user_input.get(CONF_REFINE_SEARCH):
+            if self._confirm_return_step == "select_station":
+                return await self._async_step_select_station()
+            return await self.async_step_station_id()
+        stations = self._pending_stations
+        if user_input is not None or not any("payload" in info for info in stations.values()):
+            return await self._async_create_selected_stations(list(stations), stations)
+
+        reported = []
+        for station_id, info in stations.items():
+            fuels = dict.fromkeys(
+                fuel_display_name(fuel["name"]) for fuel in info["payload"]["fuels"]
+            )
+            reported.append(f"- {info['name']} (ID {station_id}) — {', '.join(fuels) or '—'}")
+        return self.async_show_form(
+            step_id="confirm_stations",
+            data_schema=vol.Schema(
+                {vol.Optional(CONF_REFINE_SEARCH, default=False): BooleanSelector()}
+            ),
+            description_placeholders={"station_fuels": "\n".join(reported)},
+        )
 
     async def _handle_station_input(
         self, user_input: dict[str, Any] | None, step_id: str
@@ -220,7 +352,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                station_id = str(user_input.get(CONF_STATION_ID, ""))
+                station_id = str(user_input.get(CONF_STATION_ID) or "")
                 return await self._async_create_station_entry(station_id)
             except InvalidStation:
                 errors[CONF_STATION_ID] = "invalid_station"
@@ -325,7 +457,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
 
         fields = {
             vol.Required("location"): LocationSelector(LocationSelectorConfig(radius=True)),
-            **self._common_search_fields(),
+            **_section_fields(CONF_ADVANCED_FILTERS, self._common_search_fields()),
         }
         return self.async_show_form(
             step_id="coordinates",
@@ -334,7 +466,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         )
 
     async def async_step_zone(self, user_input: dict[str, Any] | None = None) -> ResultT:
-        """Find stations near a Home Assistant zone."""
+        """Find stations using coordinates from a Home Assistant entity."""
         errors: dict[str, str] = {}
         if user_input is not None:
             self._search_inputs["zone"] = dict(user_input)
@@ -359,7 +491,9 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
             data_schema=self.add_suggested_values_to_schema(
                 self._nearby_search_schema(
                     {
-                        vol.Required("zone"): EntitySelector(EntitySelectorConfig(domain="zone")),
+                        vol.Required("zone"): EntitySelector(
+                            EntitySelectorConfig(domain=["zone", "person", "device_tracker"])
+                        ),
                     }
                 ),
                 self._search_inputs.get("zone"),
@@ -372,31 +506,39 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         errors: dict[str, str] = {}
         if user_input is not None:
             self._search_inputs["area"] = dict(user_input)
+            filters = _flatten_section(user_input, CONF_ADVANCED_FILTERS)
+            municipality = str(filters.get(CONF_MUNICIPALITY) or "").strip()
+            province = str(filters.get(CONF_PROVINCE) or "").strip()
             try:
-                snapshot = await get_shared_csv_manager(self.hass).async_ensure_registry(
-                    allow_stale=True
-                )
-                limit, text_filter, station_type = self._search_filters(user_input)
-                candidates = await self.hass.async_add_executor_job(
-                    partial(
-                        find_stations_by_area,
-                        snapshot.stations,
-                        municipality=str(user_input[CONF_MUNICIPALITY]),
-                        province=str(user_input.get(CONF_PROVINCE) or ""),
-                        text_filter=text_filter,
-                        station_type=station_type,
-                        limit=limit,
+                limit, text_filter, station_type = self._search_filters(filters)
+                if not any((municipality, province, text_filter, station_type)):
+                    errors["base"] = "at_least_one_filter"
+                else:
+                    snapshot = await self._async_search_registry(filters)
+                    candidates = await self.hass.async_add_executor_job(
+                        partial(
+                            find_stations_by_area,
+                            snapshot.stations,
+                            municipality=municipality,
+                            province=province,
+                            text_filter=text_filter,
+                            station_type=station_type,
+                            limit=None,
+                        )
                     )
-                )
-                if candidates:
-                    self._store_search_results(candidates, snapshot, "area", limit)
-                    return await self._async_step_select_station()
-                errors["base"] = "no_stations_found"
+                    if candidates:
+                        self._store_search_results(candidates, snapshot, "area", limit)
+                        return await self._async_step_select_station()
+                    errors["base"] = "no_stations_found"
             except RegistryUnavailableError:
                 errors["base"] = "registry_unavailable"
-            except (KeyError, TypeError, ValueError) as err:
+            except (TypeError, ValueError) as err:
                 _LOGGER.exception("Unexpected area station search error: %s", err)
                 errors["base"] = "unknown"
+        else:
+            manager = get_shared_csv_manager(self.hass)
+            if not manager.registry_provinces():
+                await manager.async_load_cached_data()
 
         return self.async_show_form(
             step_id="area",
@@ -406,6 +548,15 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
             ),
             errors=errors,
         )
+
+    async def _async_search_registry(self, filters: dict[str, Any]) -> RegistrySnapshot:
+        """Read the local registry, refreshing it first when requested."""
+        manager = get_shared_csv_manager(self.hass)
+        if filters.get(CONF_REFRESH_REGISTRY) and not await manager.async_update_csv_data(
+            force_update=True
+        ):
+            raise RegistryUnavailableError("The station registry could not be refreshed")
+        return await manager.async_ensure_registry(allow_stale=True)
 
     async def _async_search_nearby(
         self,
@@ -417,13 +568,12 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
     ) -> tuple[ResultT | None, str | None]:
         """Run a local coordinate search and return a flow result or error key."""
         try:
+            user_input = _flatten_section(user_input, CONF_ADVANCED_FILTERS)
             radius_km = float(user_input[CONF_RADIUS_KM])
             if not 0 < radius_km <= MAX_RADIUS_KM:
                 raise ValueError("Nearby search radius is out of range")
             limit, text_filter, station_type = self._search_filters(user_input)
-            snapshot = await get_shared_csv_manager(self.hass).async_ensure_registry(
-                allow_stale=True
-            )
+            snapshot = await self._async_search_registry(user_input)
             candidates = await self.hass.async_add_executor_job(
                 partial(
                     find_nearby_stations,
@@ -431,7 +581,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                     latitude=latitude,
                     longitude=longitude,
                     radius_km=radius_km,
-                    limit=limit,
+                    limit=None,
                     text_filter=text_filter,
                     station_type=station_type,
                 )
@@ -466,6 +616,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         )
         return {
             vol.Optional(CONF_TEXT_FILTER, default=""): str,
+            vol.Optional(CONF_REFRESH_REGISTRY, default=False): BooleanSelector(),
             vol.Optional(CONF_STATION_TYPE, default=""): station_type_selector,
             vol.Required(
                 CONF_RESULT_LIMIT,
@@ -495,16 +646,19 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 mode=NumberSelectorMode.BOX,
             )
         )
-        fields.update(self._common_search_fields())
+        fields.update(_section_fields(CONF_ADVANCED_FILTERS, self._common_search_fields()))
         return vol.Schema(fields)
 
     def _area_search_schema(self) -> vol.Schema:
         """Build a municipality-based search schema."""
+        provinces = get_shared_csv_manager(self.hass).registry_provinces()
         fields: dict[Any, Any] = {
-            vol.Required(CONF_MUNICIPALITY): str,
-            vol.Optional(CONF_PROVINCE, default=""): str,
+            vol.Optional(CONF_MUNICIPALITY): str,
+            vol.Optional(CONF_PROVINCE): SelectSelector(
+                SelectSelectorConfig(options=list(provinces), custom_value=True)
+            ),
         }
-        fields.update(self._common_search_fields())
+        fields.update(_section_fields(CONF_ADVANCED_FILTERS, self._common_search_fields()))
         return vol.Schema(fields)
 
     def _registry_station_types(self) -> tuple[str, ...]:
@@ -519,7 +673,8 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         result_limit: int = DEFAULT_RESULT_LIMIT,
     ) -> None:
         """Keep public station candidates and registry status for selection."""
-        self._nearby_candidates = tuple(candidates)
+        self._total_matches = len(candidates)
+        self._nearby_candidates = candidates[:result_limit]
         self._registry_updated = _format_datetime(snapshot.updated_at)
         self._search_step_id = source_step
         self._result_limit = result_limit
@@ -530,6 +685,8 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
 
     async def _async_step_select_station(self, user_input: dict[str, Any] | None = None) -> ResultT:
         """Handle a nearby station selection."""
+        if user_input is not None and user_input.get(CONF_REFINE_SEARCH):
+            return await self._async_return_to_search_step()
         candidates = self._nearby_candidates
         if not candidates:
             return await self._async_return_to_search_step()
@@ -555,7 +712,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 if (
                     not selected_ids
                     or not set(selected_ids) <= candidate_ids
-                    or (not self._multiple_selection and len(selected_ids) != 1)
+                    or (not self._is_multiple_selection() and len(selected_ids) != 1)
                 ):
                     raise InvalidStation("Station is not in the current nearby results")
 
@@ -610,9 +767,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                             )
                             break
                     else:
-                        return await self._async_create_selected_stations(
-                            new_selected_ids, station_info
-                        )
+                        return await self._async_confirm_selection(station_info, "select_station")
             except InvalidStation:
                 errors["base"] = "invalid_station"
             except RateLimited:
@@ -637,6 +792,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         ]
         description_placeholders.update(
             {
+                "shown_count": str(len(available_candidates)),
                 "failed_station": self._failed_station,
                 "failed_station_id": self._failed_station_id,
             }
@@ -646,15 +802,16 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
             data_schema=self.add_suggested_values_to_schema(
                 vol.Schema(
                     {
-                        vol.Required(CONF_STATION_ID): SelectSelector(
-                            SelectSelectorConfig(options=options, multiple=self._multiple_selection)
-                        )
+                        vol.Optional(CONF_STATION_ID): SelectSelector(
+                            SelectSelectorConfig(options=options, multiple=self._is_multiple_selection())
+                        ),
+                        vol.Optional(CONF_REFINE_SEARCH, default=False): BooleanSelector(),
                     }
                 ),
                 {
                     CONF_STATION_ID: (
                         [station_id for station_id in selected_ids if station_id in available_ids]
-                        if self._multiple_selection
+                        if self._is_multiple_selection()
                         else selected_ids[0]
                         if selected_ids and selected_ids[0] in available_ids
                         else None
@@ -699,6 +856,11 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 sum(candidate.station_id in configured_ids for candidate in self._nearby_candidates)
             ),
             "result_count": str(len(self._nearby_candidates)),
+            "total_matches": str(
+                self._total_matches
+                if self._total_matches is not None
+                else len(self._nearby_candidates)
+            ),
             "result_limit": str(self._result_limit),
         }
 
@@ -713,30 +875,16 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 else f"{candidate.distance_km:.0f}"
             )
             prefix = f"{distance} km · "
-        suffix = f" · ID {candidate.station_id}"
-        location = candidate.address or ", ".join(
-            value for value in (candidate.municipality, candidate.province) if value
-        )
         parts = [candidate.name]
-        if location:
-            parts.append(location)
         if candidate.brand and candidate.brand.casefold() not in candidate.name.casefold():
             parts.append(candidate.brand)
         if candidate.station_type:
             parts.append(candidate.station_type)
-        label = prefix + " · ".join(parts) + suffix
-        if len(label) <= 64:
-            return label
-
-        def shorten(value: str, budget: int) -> str:
-            return value if len(value) <= budget else value[: budget - 1].rstrip() + "…"
-
-        budget = 64 - len(prefix) - len(suffix)
+        area = ", ".join(value for value in (candidate.municipality, candidate.province) if value)
+        location = ", ".join(value for value in (candidate.address, area) if value)
         if location:
-            name = shorten(candidate.name, min(18, budget // 2))
-            location = shorten(location, budget - len(name) - 3)
-            return prefix + name + " · " + location + suffix
-        return prefix + shorten(candidate.name, budget) + suffix
+            parts.append(location)
+        return prefix + " · ".join([*parts, f"ID {candidate.station_id}"])
 
 
 class OsservaprezziCarburantiConfigFlow(
@@ -776,6 +924,8 @@ class OsservaprezziCarburantiConfigFlow(
     ) -> ConfigFlowResult:
         await self.async_set_unique_id(HUB_UNIQUE_ID)
         self._abort_if_unique_id_configured()
+        for station_id in station_ids:
+            _cache_selection(self.hass, station_id, station_info[station_id])
         return self.async_create_entry(
             title="Osservaprezzi Carburanti",
             data={},
@@ -815,9 +965,10 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
         )
         errors: dict[str, str] = {}
         if user_input is not None:
-            schedule = user_input[CONF_REFRESH_SCHEDULE]
+            form_input = _flatten_section(user_input, CONF_MARKET_SUMMARY)
+            schedule = form_input[CONF_REFRESH_SCHEDULE]
             try:
-                stale_hours = int(user_input[CONF_PRICE_STALE_HOURS])
+                stale_hours = int(form_input[CONF_PRICE_STALE_HOURS])
             except TypeError, ValueError:
                 stale_hours = 0
             if stale_hours not in PRICE_STALE_HOUR_OPTIONS:
@@ -829,13 +980,13 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                     **current,
                     **{
                         key: value
-                        for key, value in user_input.items()
+                        for key, value in form_input.items()
                         if key != CONF_REFRESH_SCHEDULE
                     },
                     CONF_PRICE_STALE_HOURS: stale_hours,
                     CONF_TRACKED_SERVICE_MODES: [
                         normalize_service_mode(mode)
-                        for mode in user_input.get(CONF_TRACKED_SERVICE_MODES) or []
+                        for mode in form_input.get(CONF_TRACKED_SERVICE_MODES) or []
                     ],
                 }
                 for key in (CONF_TRACKED_FUELS, CONF_MARKET_SUMMARY_FUELS):
@@ -892,29 +1043,37 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                         translation_key="service_mode",
                     )
                 ),
-                field(
-                    CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED
-                ): BooleanSelector(),
-                vol.Optional(
-                    CONF_MARKET_SUMMARY_FUELS, default=current.get(CONF_MARKET_SUMMARY_FUELS, [])
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=_fuel_options(current.get(CONF_MARKET_SUMMARY_FUELS, []), stations),
-                        multiple=True,
-                        custom_value=True,
-                    )
+                **_section_fields(
+                    CONF_MARKET_SUMMARY,
+                    {
+                        field(
+                            CONF_MARKET_SUMMARY_ENABLED, DEFAULT_MARKET_SUMMARY_ENABLED
+                        ): BooleanSelector(),
+                        vol.Optional(
+                            CONF_MARKET_SUMMARY_FUELS,
+                            default=current.get(CONF_MARKET_SUMMARY_FUELS, []),
+                        ): SelectSelector(
+                            SelectSelectorConfig(
+                                options=_fuel_options(
+                                    current.get(CONF_MARKET_SUMMARY_FUELS, []), stations
+                                ),
+                                multiple=True,
+                                custom_value=True,
+                            )
+                        ),
+                        field(
+                            CONF_MARKET_SUMMARY_SERVICE_MODE, DEFAULT_MARKET_SUMMARY_SERVICE_MODE
+                        ): SelectSelector(
+                            SelectSelectorConfig(
+                                options=[mode.value for mode in ServiceMode],
+                                translation_key="service_mode",
+                            )
+                        ),
+                        field(
+                            CONF_MARKET_SUMMARY_EXCLUDE_STALE, DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE
+                        ): BooleanSelector(),
+                    },
                 ),
-                field(
-                    CONF_MARKET_SUMMARY_SERVICE_MODE, DEFAULT_MARKET_SUMMARY_SERVICE_MODE
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=[mode.value for mode in ServiceMode],
-                        translation_key="service_mode",
-                    )
-                ),
-                field(
-                    CONF_MARKET_SUMMARY_EXCLUDE_STALE, DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE
-                ): BooleanSelector(),
             }
         )
         return self.async_show_form(
@@ -929,20 +1088,17 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
     ) -> ConfigFlowResult:
         """Validate a custom schedule before saving the hub options."""
         current_cron = self.config_entry.options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            cron = user_input[CONF_CRON_EXPRESSION].strip()
-            if validate_cron_expression(cron):
-                return self._save_schedule(cron)
-            errors[CONF_CRON_EXPRESSION] = "invalid_cron_expression"
+        cron, errors, placeholders = _custom_cron_form(current_cron, user_input)
+        if cron is not None:
+            return self._save_schedule(cron)
         return self.async_show_form(
             step_id="custom_cron",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema({vol.Required(CONF_CRON_EXPRESSION, default=current_cron): str}),
-                user_input,
+                _custom_cron_schema(current_cron),
+                {**user_input, CONF_PREVIEW_CRON: False} if user_input is not None else None,
             ),
             errors=errors,
-            description_placeholders={"next_run": _next_run(current_cron)},
+            description_placeholders=placeholders,
         )
 
     def _save_schedule(self, cron: str) -> ConfigFlowResult:
@@ -951,11 +1107,30 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
         )
 
 
+def _cache_selection(hass: HomeAssistant, station_id: str, info: dict[str, Any]) -> None:
+    if "payload" in info:
+        cache_validated_station(hass, station_id, info["payload"], info["validated_at"])
+
+
+def _replacement_settings(
+    subentry: config_entries.ConfigSubentry, station_id: str, name: str
+) -> dict[str, Any]:
+    """Preserve the alias and remember the public name of the replacement."""
+    data = {**subentry.data, CONF_STATION_ID: station_id}
+    if CONF_CUSTOM_NAME in data:
+        data[CONF_REGISTRY_NAME] = name
+    return data
+
+
 class StationSubentryFlow(
     _StationDiscoveryMixin[SubentryFlowContext, SubentryFlowResult, tuple[str, str]],
     config_entries.ConfigSubentryFlow,
 ):
     """Discover, add and reconfigure a station on the hub."""
+
+    def _is_multiple_selection(self) -> bool:
+        """Allow adding several stations at once, but only one when reconfiguring."""
+        return self.context.get("source") != config_entries.SOURCE_RECONFIGURE
 
     def _configured_station_ids(self) -> set[str]:
         return {
@@ -969,27 +1144,45 @@ class StationSubentryFlow(
         station_ids: list[str],
         station_info: dict[str, dict[str, Any]],
     ) -> SubentryFlowResult:
-        station_id = station_ids[0]
-        if station_id in self._configured_station_ids():
+        configured = self._configured_station_ids()
+        station_ids = [station_id for station_id in station_ids if station_id not in configured]
+        if not station_ids:
             return self.async_abort(reason="already_configured")
+        station_id = station_ids[0]
+        name = station_info[station_id]["name"]
         if self.context.get("source") == config_entries.SOURCE_RECONFIGURE:
             subentry = self._get_reconfigure_subentry()
             result = self.async_update_and_abort(
                 self._get_entry(),
                 subentry,
-                title=station_info[station_id]["name"],
+                title=subentry.data.get(CONF_CUSTOM_NAME) or name,
                 unique_id=station_id,
-                data_updates={CONF_STATION_ID: station_id},
+                data=_replacement_settings(subentry, station_id, name),
             )
+            _cache_selection(self.hass, station_id, station_info[station_id])
             issue_registry.async_delete_issue(
                 self.hass, DOMAIN, f"station_not_found_{subentry.subentry_id}"
             )
             return result
-        return self.async_create_entry(
-            title=station_info[station_id]["name"],
+        result = self.async_create_entry(
+            title=name,
             data={CONF_STATION_ID: station_id},
             unique_id=station_id,
         )
+        entry = self._get_entry()
+        for additional_id in station_ids[1:]:
+            self.hass.config_entries.async_add_subentry(
+                entry,
+                config_entries.ConfigSubentry(
+                    data=MappingProxyType({CONF_STATION_ID: additional_id}),
+                    subentry_type=SUBENTRY_TYPE_STATION,
+                    title=station_info[additional_id]["name"],
+                    unique_id=additional_id,
+                ),
+            )
+        for selected_id in station_ids:
+            _cache_selection(self.hass, selected_id, station_info[selected_id])
+        return result
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Offer discovery and manual entry for a new station."""
@@ -1016,13 +1209,20 @@ class StationSubentryFlow(
     ) -> SubentryFlowResult:
         """Choose a refresh schedule and which prices to track."""
         hub_options = self._get_entry().options
-        current = {**hub_options, **self._get_reconfigure_subentry().data}
+        subentry = self._get_reconfigure_subentry()
+        current = {**hub_options, **subentry.data}
+        has_overrides = not STATION_DEFAULTS.keys().isdisjoint(subentry.data)
         current_cron = current.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
         current_schedule = next(
             (key for key, cron in REFRESH_SCHEDULES.items() if cron == current_cron), "custom"
         )
         errors: dict[str, str] = {}
         if user_input is not None:
+            self._custom_name = str(
+                user_input.get(CONF_CUSTOM_NAME, subentry.data.get(CONF_CUSTOM_NAME, "")) or ""
+            ).strip()
+            if user_input.get(CONF_RESET_TO_HUB_DEFAULTS):
+                return self._save_station_settings({})
             schedule = user_input[CONF_REFRESH_SCHEDULE]
             try:
                 stale_hours = int(user_input[CONF_PRICE_STALE_HOURS])
@@ -1050,6 +1250,14 @@ class StationSubentryFlow(
         tracked_fuels = current.get(CONF_TRACKED_FUELS, [])
         schema = vol.Schema(
             {
+                vol.Optional(
+                    CONF_CUSTOM_NAME, default=subentry.data.get(CONF_CUSTOM_NAME, "")
+                ): str,
+                **(
+                    {vol.Optional(CONF_RESET_TO_HUB_DEFAULTS, default=False): BooleanSelector()}
+                    if has_overrides
+                    else {}
+                ),
                 vol.Required(CONF_REFRESH_SCHEDULE, default=current_schedule): SelectSelector(
                     SelectSelectorConfig(
                         options=[*REFRESH_SCHEDULES, "custom"],
@@ -1086,11 +1294,17 @@ class StationSubentryFlow(
             }
         )
         return self.async_show_form(
-            step_id="station_settings",
+            step_id="station_settings_overrides" if has_overrides else "station_settings",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
             errors=errors,
             description_placeholders={"next_run": _next_run(current_cron)},
         )
+
+    async def async_step_station_settings_overrides(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Handle the settings form shown for stations with overrides."""
+        return await self.async_step_station_settings(user_input)
 
     async def async_step_custom_cron(
         self, user_input: dict[str, Any] | None = None
@@ -1099,35 +1313,28 @@ class StationSubentryFlow(
         hub_options = self._get_entry().options
         current = {**hub_options, **self._get_reconfigure_subentry().data}
         current_cron = current.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            cron = user_input[CONF_CRON_EXPRESSION].strip()
-            if validate_cron_expression(cron):
-                return self._save_schedule(cron)
-            errors[CONF_CRON_EXPRESSION] = "invalid_cron_expression"
+        cron, errors, placeholders = _custom_cron_form(current_cron, user_input)
+        if cron is not None:
+            return self._save_schedule(cron)
         return self.async_show_form(
             step_id="custom_cron",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema({vol.Required(CONF_CRON_EXPRESSION, default=current_cron): str}),
-                user_input,
+                _custom_cron_schema(current_cron),
+                {**user_input, CONF_PREVIEW_CRON: False} if user_input is not None else None,
             ),
             errors=errors,
-            description_placeholders={"next_run": _next_run(current_cron)},
+            description_placeholders=placeholders,
         )
 
     def _save_schedule(self, cron: str) -> SubentryFlowResult:
+        return self._save_station_settings({**self._station_settings, CONF_CRON_EXPRESSION: cron})
+
+    def _save_station_settings(self, settings: dict[str, Any]) -> SubentryFlowResult:
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
-        defaults = {
-            CONF_CRON_EXPRESSION: DEFAULT_CRON_EXPRESSION,
-            CONF_PRICE_STALE_HOURS: DEFAULT_PRICE_STALE_HOURS,
-            CONF_TRACKED_FUELS: [],
-            CONF_TRACKED_SERVICE_MODES: [],
-        }
-        settings: dict[str, Any] = {**self._station_settings, CONF_CRON_EXPRESSION: cron}
-        data = {key: value for key, value in subentry.data.items() if key not in defaults}
+        data = {key: value for key, value in subentry.data.items() if key not in STATION_DEFAULTS}
         for key, value in settings.items():
-            hub_value = entry.options.get(key, defaults[key])
+            hub_value = entry.options.get(key, STATION_DEFAULTS[key])
             if key == CONF_TRACKED_FUELS:
                 differs = {item.strip().casefold() for item in value if item.strip()} != {
                     item.strip().casefold() for item in hub_value if item.strip()
@@ -1140,7 +1347,14 @@ class StationSubentryFlow(
                 differs = value != hub_value
             if differs:
                 data[key] = value
-        return self.async_update_and_abort(entry, subentry, data=data)
+        public_name = data.pop(CONF_REGISTRY_NAME, subentry.title)
+        data.pop(CONF_CUSTOM_NAME, None)
+        if self._custom_name:
+            data[CONF_CUSTOM_NAME] = self._custom_name
+            data[CONF_REGISTRY_NAME] = public_name
+        return self.async_update_and_abort(
+            entry, subentry, title=self._custom_name or public_name, data=data
+        )
 
     def _fuel_options(self, tracked_fuels: list[str]) -> list[str]:
         """Combine common fuels, current prices and the saved selection."""

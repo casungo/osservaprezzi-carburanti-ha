@@ -42,7 +42,7 @@ def test_repair_flow(monkeypatch):
     entry.subentries["four"] = SimpleNamespace(
         subentry_id="four", subentry_type="other", unique_id="4", data={"station_id": "4"}
     )
-    assert flow._configured_station_ids() == {"2"}
+    assert flow._configured_station_ids() == {"1", "2"}
     assert asyncio.run(flow.async_step_station_id({"station_id": "2"})) == "abort"
     flow.async_abort.assert_called_with(reason="already_configured")
     for exc, error in (

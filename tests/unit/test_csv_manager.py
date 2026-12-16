@@ -127,6 +127,21 @@ class TestCSVParsing:
         assert separator == "|"
         assert stations_cache["33333"]["name"] == "Station\nNewline"
 
+    def test_parse_live_feed_unterminated_quote(self, csv_manager):
+        """Rows copied from the live MIMIT feed with unterminated quotes must not abort the parse."""
+        fixture = Path(__file__).parent / "fixtures" / "anagrafica_dirty_quotes.csv"
+        content = fixture.read_text(encoding="utf-8")
+
+        success, separator, stations_cache, extraction_date = (
+            csv_manager._parse_csv_content_to_cache(io.StringIO(content))
+        )
+
+        assert success is True
+        assert separator == "|"
+        assert extraction_date == "2026-12-14"
+        assert "24895" in stations_cache
+        assert stations_cache["24895"]["province"] == "AN"
+
     def test_italian_decimal_format(self, csv_manager):
         _parse_csv_lines(csv_manager, SEMICOLON_CSV_LINES)
         station = csv_manager._stations_cache.get("12345")

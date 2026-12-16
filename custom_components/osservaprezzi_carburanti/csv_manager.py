@@ -556,8 +556,16 @@ class CSVStationManager:
             return False, separator, {}, None
         stations_cache: dict[str, StationRecord] = {}
 
-        reader = csv.reader(text_stream, delimiter=separator, strict=True)
-        for line_num, values in enumerate(reader, start=header_line_num + 1):
+        reader = csv.reader(text_stream, delimiter=separator)
+        while True:
+            try:
+                values = next(reader)
+            except StopIteration:
+                break
+            except csv.Error as err:
+                # The live MIMIT feed contains unescaped quotes; skip the row, not the download.
+                _LOGGER.warning("Skipping malformed CSV line %d: %s", reader.line_num, err)
+                continue
             try:
                 parsed_station = self._parse_station_values(values, col_indices)
                 if parsed_station is None:
@@ -565,7 +573,7 @@ class CSVStationManager:
                 station_id, station_data = parsed_station
                 stations_cache[station_id] = station_data
             except (IndexError, TypeError, ValueError) as err:
-                _LOGGER.warning("Error parsing CSV line %d: %s", line_num, err)
+                _LOGGER.warning("Error parsing CSV line %d: %s", reader.line_num, err)
 
         _LOGGER.info("Parsed %d stations from CSV", len(stations_cache))
         if not stations_cache:

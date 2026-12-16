@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import os
 import sys
@@ -104,7 +105,9 @@ def test_live_registry_csv_is_compatible(monkeypatch: pytest.MonkeyPatch) -> Non
     assert len(lines) >= 3, "Expected a preamble, header, and station rows"
     monkeypatch.setattr(csv_manager, "async_get_clientsession", MagicMock())
     manager = CSVStationManager(MagicMock())
-    success, separator, stations = manager._parse_csv_content_to_cache(content)
+    success, separator, stations, _extraction_date = manager._parse_csv_content_to_cache(
+        io.StringIO(content)
+    )
     assert separator in {"|", ";"}
     columns = manager._build_column_indices(lines[1], separator)
     assert all(index >= 0 for index in columns.values()), f"Unexpected CSV header: {lines[1]}"

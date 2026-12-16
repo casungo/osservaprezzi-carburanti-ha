@@ -91,6 +91,22 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
         if brand.casefold() == "pompebianche":
             brand = "Pompe Bianche"
         station_type = " ".join((station_info.get("station_type") or "").split())
+        if (
+            _SUPPORTS_VIA_DEVICE_ID
+            and (hub_device_id := self.coordinator.config_entry.runtime_data.hub_device_id)
+            is not None
+        ):
+            return DeviceInfo(
+                identifiers={(DOMAIN, self._station_id)},
+                serial_number=self._station_id,
+                entry_type=DeviceEntryType.SERVICE,
+                name=station_name,
+                manufacturer=brand or None,
+                model=station_type or "Fuel Station",
+                configuration_url=station_detail_url(self._station_id),
+                via_device_id=hub_device_id,
+            )
+        # Home Assistant versions before 2026.8 use the hub identifier.
         device_info = DeviceInfo(
             identifiers={(DOMAIN, self._station_id)},
             serial_number=self._station_id,
@@ -100,14 +116,6 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
             model=station_type or "Fuel Station",
             configuration_url=station_detail_url(self._station_id),
         )
-        if (
-            _SUPPORTS_VIA_DEVICE_ID
-            and (hub_device_id := self.coordinator.config_entry.runtime_data.hub_device_id)
-            is not None
-        ):
-            cast(dict[str, object], device_info)["via_device_id"] = hub_device_id
-            return device_info
-        # Home Assistant versions before 2026.8 use the hub identifier.
         cast(dict[str, object], device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
         return device_info
 

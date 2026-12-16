@@ -1,0 +1,92 @@
+blueprint:
+  name: Stale prices alert
+  description: Checks the selected sensors daily. Notifies when a price is marked stale or was last updated at least the configured number of days ago.
+  domain: automation
+  source_url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/blueprints/automation/osservaprezzi_carburanti/en/stale_prices_alert.yaml
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    notify_action:
+      name: Notification action
+      description: Use {{ title }} and {{ message }} in the notification. Use {{ maps_url }} for navigation when available.
+      selector:
+        action: {}
+    message_template:
+      name: Message template
+      description: You can use {{ default_message }}, {{ title }}, and {{ maps_url }}.
+      default: '{{ default_message }}'
+      selector:
+        text:
+          multiline: true
+    price_sensors:
+      name: Station fuel price sensors
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: sensor
+            integration: osservaprezzi_carburanti
+    time:
+      name: Time
+      default: '09:00:00'
+      selector:
+        time: {}
+    days:
+      name: Days without an update
+      default: 7
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+          unit_of_measurement: days
+          mode: box
+variables:
+  price_sensors: !input price_sensors
+  days: !input days
+triggers:
+  - trigger: time
+    at: !input time
+conditions: []
+actions:
+  - variables:
+      stale_entities: >-
+        {% set cutoff = as_timestamp(now()) - days | int * 86400 %}
+        {% set stale = namespace(entities=[]) %}
+        {% for price in expand(price_sensors) %}
+          {% set updated = as_timestamp(price.attributes.get('last_update'), none) %}
+          {% if price.attributes.get('price_is_stale') is true or (updated is not none and updated <= cutoff) %}
+            {% set stale.entities = stale.entities + [price.entity_id] %}
+          {% endif %}
+        {% endfor %}
+        {{ stale.entities }}
+  - condition: template
+    value_template: "{{ stale_entities | count > 0 }}"
+  - variables:
+      title: Stale fuel prices
+      maps_url: >-
+        {% set location = namespace(latitude=none, longitude=none) %}
+        {% for entity in stale_entities %}
+          {% set station_id = device_attr(entity, 'serial_number') %}
+          {% if station_id is not none and location.latitude is none %}
+            {% for candidate in integration_entities('osservaprezzi_carburanti') %}
+              {% if is_number(state_attr(candidate, 'latitude')) and is_number(state_attr(candidate, 'longitude'))
+                    and device_attr(candidate, 'serial_number') | string == station_id | string %}
+                {% set location.latitude = state_attr(candidate, 'latitude') %}
+                {% set location.longitude = state_attr(candidate, 'longitude') %}
+                {% break %}
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+        {% endfor %}
+        {{ 'https://www.google.com/maps/dir/?api=1&destination=' ~ location.latitude ~ ',' ~ location.longitude
+           if location.latitude is not none else '' }}
+      default_message: |-
+        {% for price in expand(stale_entities) %}
+        - {{ price.name }}
+        {%- endfor %}
+  - variables:
+      message: !input message_template
+  - choose: []
+    default: !input notify_action
+mode: single

@@ -1,0 +1,124 @@
+blueprint:
+  name: Low fuel refuel assistant
+  description: When fuel drops below the threshold, finds the lowest price among nearby open, configured stations. The zone takes precedence over the selected map location.
+  domain: automation
+  source_url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/blueprints/automation/osservaprezzi_carburanti/en/low_fuel_refuel_assistant.yaml
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    notify_action:
+      name: Notification action
+      description: Use {{ title }} and {{ message }} in the notification. Use {{ maps_url }} for navigation when available.
+      selector:
+        action: {}
+    message_template:
+      name: Message template
+      description: You can use {{ default_message }}, {{ title }}, and {{ maps_url }}.
+      default: '{{ default_message }}'
+      selector:
+        text:
+          multiline: true
+    fuel_level:
+      name: Fuel level sensor (%)
+      selector:
+        entity:
+          filter:
+            domain: sensor
+    threshold:
+      name: Refuel threshold
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: '%'
+          mode: box
+    fuel_type:
+      name: Fuel
+      default: Gasolio
+      selector:
+        select:
+          options: [Benzina, Gasolio, GPL, Metano]
+    service_mode:
+      name: Service mode
+      default: any
+      selector:
+        select:
+          options: [any, self, served]
+    zone:
+      name: Origin zone (optional)
+      default: ''
+      selector:
+        entity:
+          filter:
+            domain: zone
+    location:
+      name: Origin location (alternative to a zone)
+      default: {}
+      selector:
+        location:
+          radius: false
+    radius_km:
+      name: Maximum straight-line distance
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          unit_of_measurement: km
+          mode: box
+variables:
+  fuel_type: !input fuel_type
+  service_mode: !input service_mode
+  zone: !input zone
+  location: !input location
+  radius_km: !input radius_km
+triggers:
+  - trigger: numeric_state
+    entity_id: !input fuel_level
+    below: !input threshold
+conditions:
+  - condition: template
+    value_template: >-
+      {{ (zone and is_number(state_attr(zone, 'latitude')) and is_number(state_attr(zone, 'longitude')))
+         or (not zone and is_number(location.get('latitude')) and is_number(location.get('longitude'))) }}
+actions:
+  - action: osservaprezzi_carburanti.compare_stations
+    data: >-
+      {{ dict(fuel_type=fuel_type, service_mode=service_mode, only_open=true,
+              exclude_stale=true, sort_by='price', **({'zone': zone} if zone else {'location': location})) }}
+    response_variable: comparison
+  - variables:
+      station: >-
+        {{ comparison.ranking | selectattr('fuel_name', 'eq', fuel_type)
+            | selectattr('distance_km', 'defined')
+            | selectattr('distance_km', 'le', radius_km | float) | first | default(none) }}
+      title: Time to refuel
+      maps_url: >-
+        {% set station_id = station.station_id if station is not none else none %}
+        {% set location = namespace(latitude=none, longitude=none) %}
+        {% if station_id is not none %}
+          {% for entity in integration_entities('osservaprezzi_carburanti') %}
+            {% if is_number(state_attr(entity, 'latitude')) and is_number(state_attr(entity, 'longitude'))
+                  and device_attr(entity, 'serial_number') | string == station_id | string %}
+              {% set location.latitude = state_attr(entity, 'latitude') %}
+              {% set location.longitude = state_attr(entity, 'longitude') %}
+              {% break %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ 'https://www.google.com/maps/dir/?api=1&destination=' ~ location.latitude ~ ',' ~ location.longitude
+           if location.latitude is not none else '' }}
+      default_message: |-
+        {% if station is not none -%}
+        {{ station.station_name }}: {{ station.fuel_name }}, {{ '%.3f' | format(station.price) }} {{ station.unit }} at {{ station.distance_km }} km.
+        {%- else -%}
+        No open station with a valid price within {{ radius_km }} km.
+        {%- endif %}
+  - variables:
+      message: !input message_template
+  - choose: []
+    default: !input notify_action
+mode: single

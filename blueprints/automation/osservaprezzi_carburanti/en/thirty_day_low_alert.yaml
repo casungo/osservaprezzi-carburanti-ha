@@ -1,0 +1,80 @@
+blueprint:
+  name: 30-day low alert
+  description: Notifies when a price reaches its 30-day low. To limit alerts to opening hours, select the Open sensor for the same station.
+  domain: automation
+  source_url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/blueprints/automation/osservaprezzi_carburanti/en/thirty_day_low_alert.yaml
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    notify_action:
+      name: Notification action
+      description: Use {{ title }} and {{ message }} in the notification. Use {{ maps_url }} for navigation when available.
+      selector:
+        action: {}
+    message_template:
+      name: Message template
+      description: You can use {{ default_message }}, {{ title }}, and {{ maps_url }}.
+      default: '{{ default_message }}'
+      selector:
+        text:
+          multiline: true
+    price_sensor:
+      name: Fuel price sensor
+      selector:
+        entity:
+          filter:
+            domain: sensor
+            integration: osservaprezzi_carburanti
+    open_sensor:
+      name: Station Open sensor (optional)
+      default: ''
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+            integration: osservaprezzi_carburanti
+    only_open:
+      name: Only when the station is open
+      default: false
+      selector:
+        boolean: {}
+variables:
+  only_open: !input only_open
+  open_sensor: !input open_sensor
+triggers:
+  - trigger: state
+    entity_id: !input price_sensor
+    attribute: is_30d_low
+conditions:
+  - condition: template
+    value_template: >-
+      {% set price = trigger.to_state %}
+      {{ trigger.from_state is not none and is_number(trigger.from_state.state)
+         and price is not none and is_number(price.state)
+         and price.attributes.get('is_30d_low') is true
+         and (not only_open or (open_sensor and is_state(open_sensor, 'on'))) }}
+actions:
+  - variables:
+      title: 30-day low
+      maps_url: >-
+        {% set station_id = device_attr(trigger.entity_id, 'serial_number') %}
+        {% set location = namespace(latitude=none, longitude=none) %}
+        {% if station_id is not none %}
+          {% for entity in integration_entities('osservaprezzi_carburanti') %}
+            {% if is_number(state_attr(entity, 'latitude')) and is_number(state_attr(entity, 'longitude'))
+                  and device_attr(entity, 'serial_number') | string == station_id | string %}
+              {% set location.latitude = state_attr(entity, 'latitude') %}
+              {% set location.longitude = state_attr(entity, 'longitude') %}
+              {% break %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ 'https://www.google.com/maps/dir/?api=1&destination=' ~ location.latitude ~ ',' ~ location.longitude
+           if location.latitude is not none else '' }}
+      default_message: |-
+        {{ trigger.to_state.name }}: {{ '%.3f' | format(trigger.to_state.state | float) }} {{ trigger.to_state.attributes.get('unit_of_measurement', '€/L') }}.
+  - variables:
+      message: !input message_template
+  - choose: []
+    default: !input notify_action
+mode: single

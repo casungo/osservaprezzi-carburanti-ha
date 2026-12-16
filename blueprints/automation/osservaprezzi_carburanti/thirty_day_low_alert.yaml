@@ -1,0 +1,80 @@
+blueprint:
+  name: Avviso di minimo a 30 giorni
+  description: Avvisa quando il prezzo entra al minimo degli ultimi 30 giorni. Per limitare l’avviso agli orari di apertura, seleziona anche il sensore Aperto dello stesso distributore.
+  domain: automation
+  source_url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/blueprints/automation/osservaprezzi_carburanti/thirty_day_low_alert.yaml
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    notify_action:
+      name: Azione di notifica
+      description: Usa {{ title }} e {{ message }} nella notifica. Usa {{ maps_url }} per la navigazione quando disponibile.
+      selector:
+        action: {}
+    message_template:
+      name: Modello del messaggio
+      description: Puoi usare {{ default_message }}, {{ title }} e {{ maps_url }}.
+      default: '{{ default_message }}'
+      selector:
+        text:
+          multiline: true
+    price_sensor:
+      name: Sensore del prezzo
+      selector:
+        entity:
+          filter:
+            domain: sensor
+            integration: osservaprezzi_carburanti
+    open_sensor:
+      name: Sensore Aperto del distributore (facoltativo)
+      default: ''
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+            integration: osservaprezzi_carburanti
+    only_open:
+      name: Solo a distributore aperto
+      default: false
+      selector:
+        boolean: {}
+variables:
+  only_open: !input only_open
+  open_sensor: !input open_sensor
+triggers:
+  - trigger: state
+    entity_id: !input price_sensor
+    attribute: is_30d_low
+conditions:
+  - condition: template
+    value_template: >-
+      {% set price = trigger.to_state %}
+      {{ trigger.from_state is not none and is_number(trigger.from_state.state)
+         and price is not none and is_number(price.state)
+         and price.attributes.get('is_30d_low') is true
+         and (not only_open or (open_sensor and is_state(open_sensor, 'on'))) }}
+actions:
+  - variables:
+      title: Minimo a 30 giorni
+      maps_url: >-
+        {% set station_id = device_attr(trigger.entity_id, 'serial_number') %}
+        {% set location = namespace(latitude=none, longitude=none) %}
+        {% if station_id is not none %}
+          {% for entity in integration_entities('osservaprezzi_carburanti') %}
+            {% if is_number(state_attr(entity, 'latitude')) and is_number(state_attr(entity, 'longitude'))
+                  and device_attr(entity, 'serial_number') | string == station_id | string %}
+              {% set location.latitude = state_attr(entity, 'latitude') %}
+              {% set location.longitude = state_attr(entity, 'longitude') %}
+              {% break %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ 'https://www.google.com/maps/dir/?api=1&destination=' ~ location.latitude ~ ',' ~ location.longitude
+           if location.latitude is not none else '' }}
+      default_message: |-
+        {{ trigger.to_state.name }}: {{ '%.3f' | format(trigger.to_state.state | float) }} {{ trigger.to_state.attributes.get('unit_of_measurement', '€/L') }}.
+  - variables:
+      message: !input message_template
+  - choose: []
+    default: !input notify_action
+mode: single

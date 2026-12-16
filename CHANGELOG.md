@@ -5,35 +5,88 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.1.0-beta.1] - 2026-12-16
+
+First beta pre-release of the `3.1.0` series, integrating improvements across product features,
+diagnostic entities, setup UX, actions/events/Assist, blueprints & dashboards, reliability,
+internal architecture, Italian-first documentation & translations, visual assets, and CI.
 
 ### Added
 
-- **Comparison and search filters:** `compare_stations` accepts `brands`/`exclude_brands`,
-  `fuel_family`, `station_type`, `required_services`, `exclude_suspect`, `open_for_minutes`, and
-  `origin_entity` (zone, person, or device tracker); `search_registry` gains the same brand
-  filters, `origin_entity`, and corridor search with `origin`, `destination`, and
-  `corridor_width_km`.
-- **Detour-aware totals:** with a `quantity` and an origin, `compare_stations` reports
-  `detour_cost_eur`, `net_total_eur`, and `net_savings_eur` using `consumption_per_100km` and
-  `round_trip`, and new `sort_by` options (`net_cost`, `vs_avg_30d`, `freshness`). The response
-  adds a `summary` block with the cheapest and most expensive offers, the average price, the
-  spread, the eligible count, and the excluded (closed/stale/suspect) counts.
-- **New actions:** `preview_station` fetches live MIMIT data for a station without configuring it,
-  and `get_price_history` returns the saved daily prices for the selected stations and fuels.
-- **Market Summary options:** filter by station type, include only open stations (auto-updating),
-  and limit the summary to devices assigned to selected areas or labels; ties on the cheapest
-  price prefer the most recent update, then the station ID.
-- **Richer price metadata:** fuel sensors report 7-day average and change, the cheapest weekday of
-  the last 30 days, a configurable history window (30, 60, or 90 days), and a `price_is_suspect`
-  flag for prices outside 0.30–4.00 €/L or €/kg.
-- **Hub options:** vehicle profile defaults (refuel quantity and consumption per 100 km) for
-  `use_vehicle_profile` comparisons, the price history window, and additional holidays in `MM-DD`
-  format applied to the opening-hours schedule.
-- **Schedules and units:** new `mimit_smart` refresh preset (08:45, 13:45, 19:45), multiple station
-  IDs accepted in the initial setup step, hydrogen prices in `€/kg`, informational logs when a
-  station's brand or operator changes, and a `missing_from_registry` diagnostics flag for stations
-  with live data that are absent from the MIMIT CSV.
+- **Detour-aware comparisons, filters, and new actions:**
+  - `compare_stations` supports `brands`/`exclude_brands`, `fuel_family`, `station_type`,
+    `required_services`, `exclude_suspect`, `open_for_minutes`, `station_ids`, `limit` (1–100),
+    `origin_entity` (zone, person, or device tracker), `consumption_per_100km`, `round_trip`,
+    `use_vehicle_profile`, `detour_cost_eur`, `net_total_eur`, `net_savings_eur`, `sort_by`
+    (`price`, `distance`, `net_cost`, `vs_avg_30d`, `freshness`), enriched row metadata
+    (coordinates, navigation URLs, `is_open`, `price_delta`, `price_direction`, `is_30d_low`,
+    `vs_avg_30d_pct`, `self_served_spread_eur`), and a `summary` block.
+  - `search_registry` adds `brands`/`exclude_brands`, `origin_entity`, corridor search
+    (`origin`, `destination`, `corridor_width_km`), `exclude_configured`, coordinates,
+    `google_maps_url`, `osservaprezzi_url`, `total_matches`, and `truncated`.
+  - `refresh_prices` adds `continue_on_error` returning `failed_station_ids` and `failed_count`.
+  - New actions: `preview_station`, `get_price_history`, and admin-only `clear_station_cache`.
+- **New diagnostic entities and richer attributes:**
+  - Hub diagnostic sensors (`registry_station_count`, `stale_prices_count`, `last_refresh`) and
+    binary sensor (`csv_registry_stale`); per-station `next_refresh` sensor and
+    `using_cached_data` binary sensor.
+  - Fuel sensors expose `history_days`, `is_30d_high`, `price_delta_pct`, `avg_7d`,
+    `vs_avg_7d_pct`, `delta_7d`, `best_weekday_30d`, `price_is_suspect`, and optional
+    60-day / 90-day statistics (`min_60d`/`max_60d`/`avg_60d`, `min_90d`/`max_90d`/`avg_90d`).
+  - Market Summary supports `only_open`, `station_type`, `areas`, and `labels` filters,
+    deterministic tie-breaking (newest update, then station ID), `median_price`, `price_spread`,
+    `stale_excluded_count`, `second_cheapest_price`, `savings_vs_average`, and the
+    `osservaprezzi_carburanti_cheapest_changed` bus event.
+  - Location and opening-hours entities add `distance_from_home_km`, `available_services`,
+    `osservaprezzi_url`, `is_holiday_today`, and `weekly_schedule`.
+- **Device automations and Assist guide:**
+  - New device triggers (`station_opened`, `station_closed`, `reached_30d_low`), device conditions
+    (`is_price_stale`, `has_fresh_prices`, `has_service`), and device action (`refresh_prices`).
+  - `osservaprezzi_carburanti_price_changed` adds `is_30d_low` and `vs_avg_30d_pct`.
+  - Added Italian [Assist and voice guide](./docs/assist.md).
+- **Config flow, subentry, and options UX:**
+  - Multi-station selection in `StationSubentryFlow`, multi-ID and Osservaprezzi URL paste in the
+    station ID step, validated payload reuse on initial setup, optional `custom_name`,
+    `reset_to_hub_defaults`, search refinement & confirmation steps, optional `municipality`,
+    province dropdown, `person`/`device_tracker` support in zone search, collapsible
+    `advanced_filters` and `market_summary` sections, 3-run custom cron preview, 120 h / 336 h
+    staleness presets, `mimit_smart` refresh preset (08:45, 13:45, 19:45), configurable
+    30/60/90-day history window, vehicle profile defaults, custom `MM-DD` holidays, and nearby
+    station lookup in the 404 repair flow.
+- **9 Italian-first blueprints, dashboards, translations, and visual assets:**
+  - Expanded to 9 Italian blueprints in `blueprints/automation/osservaprezzi_carburanti/` with
+    9 English counterparts in `en/`, `source_url`, My HA import badges, quiet hours, cooldown,
+    custom `title`, and `maps_url` support.
+  - Modern Italian-first [dashboards guide](./docs/dashboards.md) (`docs/dashboards.en.md` in
+    English), Italian-first `README.md` (`README.en.md`), `docs/migration-v3.md`
+    (`docs/migration-v3.en.md`), `CONTRIBUTING.md`, `SECURITY.md`, Italian GitHub issue templates,
+    and German (`de.json`) + French (`fr.json`) UI translations.
+  - 14 Italian dark/light Home Assistant screenshots (`docs/images/`), reproducible capture
+    script (`scripts/capture_readme_screenshots.py`), lossless PNG optimization, and `1600x512`
+    `@2x` brand logos.
+
+### Changed
+
+- **Italian-first default docs and blueprints:** `README.md`, `docs/dashboards.md`,
+  `docs/migration-v3.md`, primary blueprints, and GitHub issue templates are now in Italian by
+  default, with English equivalents at `README.en.md`, `docs/dashboards.en.md`,
+  `docs/migration-v3.en.md`, and `blueprints/automation/osservaprezzi_carburanti/en/`.
+  `README.it.md` has been replaced by `README.md`.
+- **Gaseous fuel units (`€/kg`):** `GNC` and hydrogen (`H2`, `idrogeno`, `hydrogen`) now use
+  `€/kg` alongside `Metano`, `Biometano`, `L-GNC`, `GNL`, `LNG`, and `CNG`.
+- **30-day low/high threshold:** `is_30d_low` and `is_30d_high` now return `None` until at least
+  2 distinct days of price history are recorded.
+- **Custom cron guardrail:** The UI rejects custom cron expressions with consecutive runs less
+  than 15 minutes apart.
+- **Reliability, performance, and internal architecture:**
+  - Deterministic cron stagger and retry jitter, CSV download size cap (50 MiB) and 120 s timeout,
+    UTF-8-SIG / CP1252 decoding with dynamic header detection and tolerant malformed-row skipping,
+    `410 Gone` handling, province index for registry search, coalesced `MarketSummaryState`
+    refreshes, UTC DST-safe staleness deadlines, and holiday `flagNonComunicato` fallback fix.
+  - Modularized internal layout (`migrations.py`, `csv_cache.py`, `market_summary.py`,
+    `options_helpers.py`, `schema.py`), expanded fuel acronyms, version metadata in diagnostics
+    (`integration_version`, `ha_version`, `python_version`), stricter Ruff lint rules (`C90`,
+    `DTZ`, `PIE`, `RET`, `TC`), and dual `v2.8.0`/`v3.0.0` Docker upgrade + release draft CI.
 
 ## [3.0.0] - 2026-12-06
 

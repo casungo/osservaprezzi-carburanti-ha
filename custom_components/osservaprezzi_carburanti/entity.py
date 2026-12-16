@@ -31,7 +31,14 @@ _SUPPORTS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__annotations_
 
 def hub_device_kwargs() -> dict[str, Any]:
     """Return keyword arguments for registering the hub device."""
-    return dict(hub_device_info())
+    return {
+        "identifiers": {(DOMAIN, HUB_UNIQUE_ID)},
+        "entry_type": DeviceEntryType.SERVICE,
+        "manufacturer": "MIMIT",
+        "model": "Osservaprezzi Carburanti",
+        "translation_key": "hub",
+        "configuration_url": "https://carburanti.mise.gov.it/",
+    }
 
 
 def hub_device_info() -> DeviceInfo:

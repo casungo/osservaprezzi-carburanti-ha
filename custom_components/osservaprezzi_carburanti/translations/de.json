@@ -1,0 +1,2055 @@
+{
+  "device": {
+    "hub": {
+      "name": "Osservaprezzi Carburanti"
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Osservaprezzi Carburanti einrichten",
+        "description": "Wähle, wie du eine Tankstelle hinzufügen möchtest.",
+        "menu_options": {
+          "home": "Tankstellen in der Nähe des Zuhauses suchen",
+          "coordinates": "Tankstellen in der Nähe von Koordinaten suchen",
+          "area": "Im Tankstellenverzeichnis suchen",
+          "station_id": "Tankstellen-ID eingeben",
+          "zone": "Tankstellen in der Nähe einer Zone suchen"
+        }
+      },
+      "home": {
+        "title": "Tankstellen in der Nähe des Zuhauses suchen",
+        "description": "Der Standort deines Zuhauses in Home Assistant wird vorübergehend zur Entfernungsberechnung auf diesem Gerät verwendet. Er wird weder gespeichert noch an das MIMIT oder andere Anbieter übermittelt.",
+        "data": {
+          "radius_km": "Suchradius (km)",
+          "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+          "station_type": "Tankstellentyp enthält",
+          "result_limit": "Maximale Anzahl an Ergebnissen",
+          "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+        },
+        "data_description": {
+          "radius_km": "Suche im Umkreis von 0,1 bis 200 km um dein Zuhause in Home Assistant.",
+          "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+          "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+          "result_limit": "Zeige 1 bis 100 Treffer an, beginnend mit den nächstgelegenen Tankstellen.",
+          "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+        },
+        "sections": {
+          "advanced_filters": {
+            "name": "Erweiterte Suchfilter",
+            "data": {
+              "text_filter": "Suchbegriff",
+              "station_type": "Tankstellentyp",
+              "result_limit": "Maximale Ergebnisse",
+              "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+            },
+            "data_description": {
+              "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+              "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+              "result_limit": "Zeigt zwischen 1 und 100 Treffer, beginnend mit den nächstgelegenen Tankstellen.",
+              "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+            }
+          }
+        }
+      },
+      "coordinates": {
+        "title": "Tankstellen in der Nähe von Koordinaten suchen",
+        "description": "Wähle den Standort und den Suchradius auf der Karte. Beide werden nur für diese lokale Suche verwendet und weder gespeichert noch an das MIMIT oder andere Anbieter übermittelt.",
+        "data": {
+          "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+          "station_type": "Tankstellentyp enthält",
+          "result_limit": "Maximale Anzahl an Ergebnissen",
+          "location": "Standort",
+          "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+        },
+        "data_description": {
+          "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+          "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+          "result_limit": "Zeige 1 bis 100 Treffer an, beginnend mit den nächstgelegenen Tankstellen.",
+          "location": "Setze die Markierung in die Mitte des Suchgebiets und passe den Radius an.",
+          "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+        },
+        "sections": {
+          "advanced_filters": {
+            "name": "Erweiterte Suchfilter",
+            "data": {
+              "text_filter": "Suchbegriff",
+              "station_type": "Tankstellentyp",
+              "result_limit": "Maximale Ergebnisse",
+              "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+            },
+            "data_description": {
+              "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+              "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+              "result_limit": "Zeigt zwischen 1 und 100 Treffer, beginnend mit den nächstgelegenen Tankstellen.",
+              "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+            }
+          }
+        }
+      },
+      "area": {
+        "title": "Im Tankstellenverzeichnis suchen",
+        "description": "Durchsuche die lokale Kopie des offiziellen Tankstellenverzeichnisses nach Gemeinde und optionalen Filtern.",
+        "data": {
+          "municipality": "Gemeinde",
+          "province": "Provinz",
+          "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+          "station_type": "Tankstellentyp enthält",
+          "result_limit": "Maximale Anzahl an Ergebnissen",
+          "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+        },
+        "data_description": {
+          "municipality": "Gib den Gemeindenamen aus dem Tankstellenverzeichnis ganz oder teilweise ein.",
+          "province": "Gib das Provinzkürzel ein, etwa RM für Rom, oder lasse das Feld leer, um alle Provinzen zu durchsuchen.",
+          "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+          "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+          "result_limit": "Zeige 1 bis 100 Treffer nach Tankstellennamen sortiert an.",
+          "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+        },
+        "sections": {
+          "advanced_filters": {
+            "name": "Erweiterte Suchfilter",
+            "data": {
+              "text_filter": "Suchbegriff",
+              "station_type": "Tankstellentyp",
+              "result_limit": "Maximale Ergebnisse",
+              "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+            },
+            "data_description": {
+              "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+              "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+              "result_limit": "Zeigt zwischen 1 und 100 Treffer, sortiert nach Tankstellenname.",
+              "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+            }
+          }
+        }
+      },
+      "station_id": {
+        "title": "Tankstellen-ID eingeben",
+        "description": "Gib die Tankstellen-ID ein, um die Kraftstoffpreise zu verfolgen.\n\nSo findest du die Tankstellen-ID:\n1. Öffne carburanti.mise.gov.it/ospzSearch/zona\n2. Suche die Tankstelle und öffne ihre Detailseite\n3. Kopiere die ID aus der URL (zum Beispiel 1111 in …/dettaglio/1111)",
+        "data": {
+          "station_id": "Tankstellen-ID"
+        },
+        "data_description": {
+          "station_id": "Gib die Nummer ein, die in der Osservaprezzi-URL der Tankstelle nach /dettaglio/ steht."
+        }
+      },
+      "select_station": {
+        "title": "Tankstellen auswählen",
+        "description": "Zeigt {shown_count} von {total_matches} passenden Tankstellen. Unter den ersten Ergebnissen bereits eingerichtet: {configured_count}. Register aktualisiert am {registry_updated}. Verfeinere die Suche, um weitere Tankstellen zu sehen.",
+        "data": {
+          "station_id": "Tankstellen",
+          "refine_search": "Suche verfeinern"
+        },
+        "data_description": {
+          "station_id": "Nutze die Adresse und die Tankstellen-ID, um Tankstellen mit ähnlichen Namen zu unterscheiden.",
+          "refine_search": "Option aktivieren und absenden, um zu den Suchfiltern zurückzukehren."
+        }
+      },
+      "zone": {
+        "title": "Tankstellen in der Nähe einer Zone suchen",
+        "data": {
+          "zone": "Zone",
+          "radius_km": "Suchradius (km)",
+          "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+          "station_type": "Tankstellentyp enthält",
+          "result_limit": "Maximale Anzahl an Ergebnissen",
+          "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+        },
+        "data_description": {
+          "zone": "Wähle eine vorhandene Home-Assistant-Zone als Mittelpunkt der Suche.",
+          "radius_km": "Suche im Umkreis von 0,1 bis 200 km um den Mittelpunkt der Zone.",
+          "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+          "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+          "result_limit": "Zeige 1 bis 100 Treffer an, beginnend mit den nächstgelegenen Tankstellen.",
+          "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+        },
+        "description": "Home Assistant verwendet die aktuellen Koordinaten der Entität für die lokale Registersuche. Die Koordinaten werden weder gespeichert noch an MIMIT oder andere Dienste gesendet.",
+        "sections": {
+          "advanced_filters": {
+            "name": "Erweiterte Suchfilter",
+            "data": {
+              "text_filter": "Suchbegriff",
+              "station_type": "Tankstellentyp",
+              "result_limit": "Maximale Ergebnisse",
+              "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+            },
+            "data_description": {
+              "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+              "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+              "result_limit": "Zeigt zwischen 1 und 100 Treffer, beginnend mit den nächstgelegenen Tankstellen.",
+              "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+            }
+          }
+        }
+      },
+      "confirm_stations": {
+        "title": "Tankstellenauswahl bestätigen",
+        "description": "Von MIMIT gemeldete Kraftstoffe mit Preisen\n\n{station_fuels}\n\nEin Bindestrich bedeutet, dass keine Kraftstoffe gemeldet wurden.",
+        "data": {
+          "refine_search": "Auswahl ändern"
+        },
+        "data_description": {
+          "refine_search": "Option aktivieren und absenden, um zur Tankstellenliste zurückzukehren."
+        }
+      }
+    },
+    "error": {
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten.",
+      "cannot_connect": "Die Verbindung zum Dienst konnte nicht hergestellt werden.",
+      "invalid_station": "Ungültige Tankstellen-ID oder Tankstelle nicht gefunden.",
+      "home_location_unavailable": "In Home Assistant ist kein gültiger Standort für dein Zuhause hinterlegt. Lege ihn unter System > Allgemein fest oder verwende eine Tankstellen-ID.",
+      "invalid_location": "Gib gültige Werte für Breiten- und Längengrad ein.",
+      "invalid_radius": "Wähle einen Suchradius zwischen 0,1 und 200 km.",
+      "registry_unavailable": "Das offizielle Tankstellenverzeichnis ist derzeit nicht verfügbar. Versuche es erneut oder verwende eine Tankstellen-ID.",
+      "no_stations_found": "Keine Tankstelle entspricht der Suche. Erweitere das Suchgebiet, lockere die Filter oder verwende eine Tankstellen-ID.",
+      "already_configured": "Diese Tankstelle ist bereits eingerichtet.",
+      "all_stations_configured": "Alle gefundenen Tankstellen sind bereits eingerichtet. Erweitere die Suche oder ändere die Filter, um weitere Tankstellen hinzuzufügen.",
+      "rate_limited": "Der Dienst hat zu viele Anfragen erhalten. Warte kurz und versuche es erneut.",
+      "station_validation_failed": "{failed_station} (ID {failed_station_id}) konnte nicht überprüft werden. Prüfe die Auswahl und versuche es erneut.",
+      "at_least_one_filter": "Gib mindestens einen Suchfilter ein."
+    },
+    "abort": {
+      "already_configured": "Diese Konfiguration ist bereits eingerichtet."
+    }
+  },
+  "issues": {
+    "station_not_found": {
+      "title": "Tankstelle {station} (ID {station_id}) nicht gefunden",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Tankstelle nicht gefunden",
+            "description": "Wähle, ob du {station} (ID {station_id}) ersetzen oder entfernen möchtest. Zuletzt bekannte Adresse oder Gemeinde: {previous_location}.",
+            "menu_options": {
+              "replace_station": "Tankstelle ersetzen",
+              "remove_station": "Tankstelle entfernen",
+              "near_previous_location": "Tankstellen in der Nähe des vorherigen Standorts suchen"
+            }
+          },
+          "replace_station": {
+            "title": "Tankstelle ersetzen",
+            "description": "Wähle, wie du die neue Tankstelle suchen möchtest.",
+            "menu_options": {
+              "home": "Tankstellen in der Nähe des Zuhauses suchen",
+              "coordinates": "Tankstellen in der Nähe von Koordinaten suchen",
+              "area": "Im Tankstellenverzeichnis suchen",
+              "station_id": "Tankstellen-ID eingeben",
+              "zone": "Tankstellen in der Nähe einer Zone suchen"
+            }
+          },
+          "remove_station": {
+            "title": "Tankstelle entfernen",
+            "description": "Möchtest du {station} (ID {station_id}) aus der Integration entfernen?"
+          },
+          "home": {
+            "title": "Tankstellen in der Nähe des Zuhauses suchen",
+            "description": "Der Standort deines Zuhauses in Home Assistant wird vorübergehend zur Entfernungsberechnung auf diesem Gerät verwendet. Er wird weder gespeichert noch an das MIMIT oder andere Anbieter übermittelt.",
+            "data": {
+              "radius_km": "Suchradius (km)",
+              "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+              "station_type": "Tankstellentyp enthält",
+              "result_limit": "Maximale Anzahl an Ergebnissen",
+              "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+            },
+            "data_description": {
+              "result_limit": "Zeige 1 bis 100 Treffer an, beginnend mit den nächstgelegenen Tankstellen.",
+              "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+              "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+              "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt.",
+              "radius_km": "Suche im Umkreis von 0,1 bis 200 km um dein Zuhause in Home Assistant."
+            },
+            "sections": {
+              "advanced_filters": {
+                "name": "Erweiterte Suchfilter",
+                "data": {
+                  "text_filter": "Suchbegriff",
+                  "station_type": "Tankstellentyp",
+                  "result_limit": "Maximale Ergebnisse",
+                  "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+                },
+                "data_description": {
+                  "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+                  "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+                  "result_limit": "Bis zu 100 Treffer anzeigen.",
+                  "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+                }
+              }
+            }
+          },
+          "coordinates": {
+            "title": "Tankstellen in der Nähe von Koordinaten suchen",
+            "description": "Wähle den Standort und den Suchradius auf der Karte. Beide werden nur für diese lokale Suche verwendet und weder gespeichert noch an das MIMIT oder andere Anbieter übermittelt.",
+            "data": {
+              "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+              "station_type": "Tankstellentyp enthält",
+              "result_limit": "Maximale Anzahl an Ergebnissen",
+              "location": "Standort",
+              "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+            },
+            "data_description": {
+              "result_limit": "Zeige 1 bis 100 Treffer an, beginnend mit den nächstgelegenen Tankstellen.",
+              "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+              "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+              "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt.",
+              "location": "Setze die Markierung in die Mitte des Suchgebiets und passe den Radius an."
+            },
+            "sections": {
+              "advanced_filters": {
+                "name": "Erweiterte Suchfilter",
+                "data": {
+                  "text_filter": "Suchbegriff",
+                  "station_type": "Tankstellentyp",
+                  "result_limit": "Maximale Ergebnisse",
+                  "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+                },
+                "data_description": {
+                  "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+                  "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+                  "result_limit": "Bis zu 100 Treffer anzeigen.",
+                  "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+                }
+              }
+            }
+          },
+          "zone": {
+            "title": "Tankstellen in der Nähe einer Zone suchen",
+            "data": {
+              "zone": "Zone",
+              "radius_km": "Suchradius (km)",
+              "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+              "station_type": "Tankstellentyp enthält",
+              "result_limit": "Maximale Anzahl an Ergebnissen",
+              "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+            },
+            "data_description": {
+              "zone": "Wähle eine vorhandene Home-Assistant-Zone als Mittelpunkt der Suche.",
+              "radius_km": "Suche im Umkreis von 0,1 bis 200 km um den Mittelpunkt der Zone.",
+              "result_limit": "Zeige 1 bis 100 Treffer an, beginnend mit den nächstgelegenen Tankstellen.",
+              "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+              "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+              "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+            },
+            "description": "Wähle eine Home-Assistant-Zone und suche nach Tankstellen in ihrer Nähe.",
+            "sections": {
+              "advanced_filters": {
+                "name": "Erweiterte Suchfilter",
+                "data": {
+                  "text_filter": "Suchbegriff",
+                  "station_type": "Tankstellentyp",
+                  "result_limit": "Maximale Ergebnisse",
+                  "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+                },
+                "data_description": {
+                  "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+                  "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+                  "result_limit": "Bis zu 100 Treffer anzeigen.",
+                  "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+                }
+              }
+            }
+          },
+          "area": {
+            "title": "Im Tankstellenverzeichnis suchen",
+            "description": "Durchsuche die lokale Kopie des offiziellen Tankstellenverzeichnisses nach Gemeinde und optionalen Filtern.",
+            "data": {
+              "municipality": "Gemeinde",
+              "province": "Provinz",
+              "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+              "station_type": "Tankstellentyp enthält",
+              "result_limit": "Maximale Anzahl an Ergebnissen",
+              "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+            },
+            "data_description": {
+              "province": "Gib das Provinzkürzel ein, etwa RM für Rom, oder lasse das Feld leer, um alle Provinzen zu durchsuchen.",
+              "result_limit": "Zeige 1 bis 100 Treffer nach Tankstellennamen sortiert an.",
+              "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+              "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+              "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt.",
+              "municipality": "Gib den Gemeindenamen aus dem Tankstellenverzeichnis ganz oder teilweise ein."
+            },
+            "sections": {
+              "advanced_filters": {
+                "name": "Erweiterte Suchfilter",
+                "data": {
+                  "text_filter": "Suchbegriff",
+                  "station_type": "Tankstellentyp",
+                  "result_limit": "Maximale Ergebnisse",
+                  "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+                },
+                "data_description": {
+                  "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+                  "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+                  "result_limit": "Bis zu 100 Treffer anzeigen.",
+                  "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+                }
+              }
+            }
+          },
+          "station_id": {
+            "title": "Tankstellen-ID eingeben",
+            "description": "Gib die Tankstellen-ID ein, um die Kraftstoffpreise zu verfolgen.\n\nSo findest du die Tankstellen-ID:\n1. Öffne carburanti.mise.gov.it/ospzSearch/zona\n2. Suche die Tankstelle und öffne ihre Detailseite\n3. Kopiere die ID aus der URL (zum Beispiel 1111 in …/dettaglio/1111)",
+            "data": {
+              "station_id": "Tankstellen-ID"
+            },
+            "data_description": {
+              "station_id": "Gib die Nummer ein, die in der Osservaprezzi-URL der Tankstelle nach /dettaglio/ steht."
+            }
+          },
+          "select_station": {
+            "title": "Tankstelle auswählen",
+            "description": "Zeigt {shown_count} von {total_matches} passenden Tankstellen. Unter den ersten Ergebnissen bereits eingerichtet: {configured_count}. Register aktualisiert am {registry_updated}. Verfeinere die Suche, um weitere Tankstellen zu sehen.",
+            "data": {
+              "station_id": "Tankstelle",
+              "refine_search": "Suche verfeinern"
+            },
+            "data_description": {
+              "refine_search": "Option aktivieren und absenden, um zu den Suchfiltern zurückzukehren.",
+              "station_id": "Nutze die Adresse und die Tankstellen-ID, um Tankstellen mit ähnlichen Namen zu unterscheiden."
+            }
+          },
+          "confirm_stations": {
+            "title": "Tankstellenauswahl bestätigen",
+            "description": "Von MIMIT gemeldete Kraftstoffe mit Preisen\n\n{station_fuels}\n\nEin Bindestrich bedeutet, dass keine Kraftstoffe gemeldet wurden.",
+            "data": {
+              "refine_search": "Auswahl ändern"
+            },
+            "data_description": {
+              "refine_search": "Option aktivieren und absenden, um zur Tankstellenliste zurückzukehren."
+            }
+          }
+        },
+        "error": {
+          "invalid_station": "Ungültige Tankstelle.",
+          "already_configured": "Die Tankstelle ist bereits eingerichtet.",
+          "rate_limited": "Zu viele Anfragen. Versuche es später erneut.",
+          "cannot_connect": "Die Verbindung konnte nicht hergestellt werden.",
+          "unknown": "Ein unerwarteter Fehler ist aufgetreten.",
+          "home_location_unavailable": "In Home Assistant ist kein gültiger Standort für dein Zuhause hinterlegt. Lege ihn unter System > Allgemein fest oder verwende eine Tankstellen-ID.",
+          "invalid_location": "Gib gültige Werte für Breiten- und Längengrad ein.",
+          "invalid_radius": "Wähle einen Suchradius zwischen 0,1 und 200 km.",
+          "registry_unavailable": "Das offizielle Tankstellenverzeichnis ist derzeit nicht verfügbar. Versuche es erneut oder verwende eine Tankstellen-ID.",
+          "no_stations_found": "Keine Tankstelle entspricht der Suche. Erweitere das Suchgebiet, lockere die Filter oder verwende eine Tankstellen-ID.",
+          "all_stations_configured": "Alle gefundenen Tankstellen sind bereits eingerichtet. Erweitere die Suche oder ändere die Filter, um weitere Tankstellen hinzuzufügen.",
+          "at_least_one_filter": "Gib mindestens einen Suchfilter ein."
+        },
+        "abort": {
+          "already_configured": "Die Tankstelle ist bereits eingerichtet."
+        }
+      }
+    },
+    "csv_registry_stale": {
+      "title": "Tankstellenverzeichnis ist veraltet",
+      "description": "Das Tankstellenverzeichnis konnte nicht aktualisiert werden und ist mehr als sieben Tage alt."
+    }
+  },
+  "entity": {
+    "event": {
+      "price_changed": {
+        "name": "Preisänderung",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "price_up": "Preis gestiegen",
+              "price_down": "Preis gesunken"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "csv_registry_last_update": {
+        "name": "Letzte Aktualisierung des Tankstellenverzeichnisses"
+      },
+      "monitored_stations": {
+        "name": "Überwachte Tankstellen"
+      },
+      "fuel_price_petrol_self": {
+        "name": "{fuel} (Selbstbedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "fuel_price_petrol_served": {
+        "name": "{fuel} (Bedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "fuel_price_diesel_self": {
+        "name": "{fuel} (Selbstbedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "fuel_price_diesel_served": {
+        "name": "{fuel} (Bedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "fuel_price_lpg_self": {
+        "name": "{fuel} (Selbstbedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "fuel_price_lpg_served": {
+        "name": "{fuel} (Bedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "fuel_price_methane_self": {
+        "name": "{fuel} (Selbstbedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "fuel_price_methane_served": {
+        "name": "{fuel} (Bedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "fuel_price_other_self": {
+        "name": "{fuel} (Selbstbedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "fuel_price_other_served": {
+        "name": "{fuel} (Bedienung)",
+        "state_attributes": {
+          "price_direction": {
+            "name": "Preistrend",
+            "state": {
+              "up": "Steigend",
+              "down": "Fallend",
+              "unchanged": "Unverändert",
+              "new": "Neu"
+            }
+          },
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "history_days": {
+            "name": "Tage mit aufgezeichnetem Preis"
+          },
+          "is_30d_low": {
+            "name": "Auf 30-Tage-Tief"
+          },
+          "is_30d_high": {
+            "name": "Auf 30-Tage-Hoch"
+          },
+          "price_delta_pct": {
+            "name": "Preisänderung (%)"
+          },
+          "avg_7d": {
+            "name": "7-Tage-Durchschnitt"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Abweichung vom 7-Tage-Durchschnitt (%)"
+          },
+          "delta_7d": {
+            "name": "Änderung seit dem ältesten Preis der letzten 7 Tage"
+          },
+          "price_is_suspect": {
+            "name": "Unplausibler Preis"
+          },
+          "best_weekday_30d": {
+            "name": "Günstigster Wochentag der letzten 30 Tage"
+          },
+          "min_60d": {
+            "name": "Niedrigster Preis der letzten 60 Tage"
+          },
+          "max_60d": {
+            "name": "Höchster Preis der letzten 60 Tage"
+          },
+          "avg_60d": {
+            "name": "Durchschnittspreis der letzten 60 Tage"
+          },
+          "min_90d": {
+            "name": "Niedrigster Preis der letzten 90 Tage"
+          },
+          "max_90d": {
+            "name": "Höchster Preis der letzten 90 Tage"
+          },
+          "avg_90d": {
+            "name": "Durchschnittspreis der letzten 90 Tage"
+          }
+        }
+      },
+      "location": {
+        "name": "Standort",
+        "state_attributes": {
+          "distance_from_home_km": {
+            "name": "Entfernung von Zuhause (km)"
+          },
+          "available_services": {
+            "name": "Verfügbare Dienste"
+          },
+          "osservaprezzi_url": {
+            "name": "Osservaprezzi-Tankstellenseite"
+          }
+        }
+      },
+      "next_change": {
+        "name": "Nächste Änderung der Öffnungszeiten",
+        "state_attributes": {
+          "change_type": {
+            "name": "Art der Änderung",
+            "state": {
+              "opens_at": "Öffnet um",
+              "closes_at": "Schließt um",
+              "always_open": "Immer geöffnet",
+              "no_schedule": "Keine Öffnungszeiten verfügbar",
+              "no_opening": "Keine Öffnung geplant"
+            }
+          }
+        }
+      },
+      "station_company": {
+        "name": "Unternehmen"
+      },
+      "station_phone": {
+        "name": "Telefon"
+      },
+      "station_email": {
+        "name": "E-Mail"
+      },
+      "station_website": {
+        "name": "Website"
+      },
+      "market_cheapest": {
+        "name": "Niedrigster Preis für {fuel}",
+        "state_attributes": {
+          "service_mode": {
+            "name": "Bedienungsart",
+            "state": {
+              "self": "Selbstbedienung",
+              "served": "Bedienung"
+            }
+          },
+          "subentry_id": {
+            "name": "Tankstellen-Untereintrags-ID"
+          },
+          "station_address": {
+            "name": "Tankstellenadresse"
+          },
+          "latitude": {
+            "name": "Breitengrad"
+          },
+          "longitude": {
+            "name": "Längengrad"
+          },
+          "municipality": {
+            "name": "Gemeinde"
+          },
+          "is_open": {
+            "name": "Jetzt geöffnet"
+          },
+          "osservaprezzi_url": {
+            "name": "Osservaprezzi-Tankstellenseite"
+          },
+          "second_cheapest_price": {
+            "name": "Zweitniedrigster Preis"
+          },
+          "savings_vs_average": {
+            "name": "Ersparnis pro Einheit gegenüber dem Durchschnitt"
+          }
+        }
+      },
+      "market_average": {
+        "name": "Durchschnittspreis für {fuel}",
+        "state_attributes": {
+          "median_price": {
+            "name": "Medianpreis"
+          },
+          "price_spread": {
+            "name": "Differenz zwischen höchstem und niedrigstem Preis"
+          },
+          "stale_excluded_count": {
+            "name": "Veraltete Preise ausgeschlossen"
+          }
+        }
+      },
+      "registry_station_count": {
+        "name": "Tankstellen im Register"
+      },
+      "stale_prices_count": {
+        "name": "Veraltete Preise"
+      },
+      "last_refresh": {
+        "name": "Letzte Live-Preisaktualisierung"
+      },
+      "next_refresh": {
+        "name": "Nächste geplante Aktualisierung"
+      }
+    },
+    "binary_sensor": {
+      "station_open_closed": {
+        "name": "Geöffnet",
+        "state": {
+          "on": "Geöffnet",
+          "off": "Geschlossen"
+        },
+        "state_attributes": {
+          "today_schedule_status": {
+            "name": "Heutige Öffnungszeiten",
+            "state": {
+              "closed": "Geschlossen",
+              "always_open": "Rund um die Uhr geöffnet",
+              "scheduled": "Öffnungszeiten vorhanden",
+              "unavailable": "Nicht verfügbar"
+            }
+          },
+          "is_holiday_today": {
+            "name": "Heute Feiertag"
+          },
+          "weekly_schedule": {
+            "name": "Wochen- und Feiertagsöffnungszeiten"
+          },
+          "self_service_h24": {
+            "name": "24-Stunden-SB an Schließtagen mit Personal"
+          }
+        }
+      },
+      "food_beverage": {
+        "name": "Gastronomie"
+      },
+      "workshop": {
+        "name": "Werkstatt"
+      },
+      "parking": {
+        "name": "Parkplatz für Wohnmobile und Lkw"
+      },
+      "dump_station": {
+        "name": "Entsorgungsstation für Wohnmobile"
+      },
+      "playground": {
+        "name": "Kinderbereich"
+      },
+      "atm": {
+        "name": "Geldautomat"
+      },
+      "disabled_access": {
+        "name": "Barrierefreie Einrichtungen"
+      },
+      "wifi": {
+        "name": "WLAN"
+      },
+      "tire_service": {
+        "name": "Reifenservice"
+      },
+      "car_wash": {
+        "name": "Autowäsche"
+      },
+      "ev_charging": {
+        "name": "Ladestation für Elektrofahrzeuge"
+      },
+      "csv_registry_stale": {
+        "name": "Tankstellenregister veraltet"
+      },
+      "using_cached_data": {
+        "name": "Zwischengespeicherte Tankstellendaten aktiv"
+      }
+    },
+    "button": {
+      "refresh_all_prices": {
+        "name": "Alle Preise aktualisieren"
+      },
+      "update_station_registry": {
+        "name": "Tankstellenverzeichnis aktualisieren"
+      },
+      "refresh_prices": {
+        "name": "Preise aktualisieren"
+      }
+    }
+  },
+  "services": {
+    "force_csv_update": {
+      "name": "Aktualisierung des Tankstellenverzeichnisses erzwingen",
+      "description": "Lädt sofort das offizielle Tankstellenverzeichnis herunter und aktualisiert alle eingerichteten Tankstellen."
+    },
+    "clear_cache": {
+      "name": "Cache des Tankstellenverzeichnisses leeren",
+      "description": "Löscht die lokale Kopie des Tankstellenverzeichnisses und lädt sie erneut herunter."
+    },
+    "compare_stations": {
+      "name": "Tankstellenpreise vergleichen",
+      "description": "Vergleicht die Kraftstoffpreise der ausgewählten Tankstellen. Ohne Ziel werden alle geladenen Tankstellen verglichen.",
+      "fields": {
+        "fuel_type": {
+          "name": "Kraftstoffart",
+          "description": "Optionaler Filter nach Name oder Schlüssel des Kraftstoffs, unabhängig von Groß- und Kleinschreibung."
+        },
+        "service_mode": {
+          "name": "Bedienungsart",
+          "description": "Filtere nach Preisen für Selbstbedienung oder Bedienung."
+        },
+        "exclude_stale": {
+          "name": "Veraltete Preise ausschließen",
+          "description": "Schließe Preise aus, die älter als die konfigurierte Schwelle sind."
+        },
+        "only_open": {
+          "name": "Nur geöffnete Tankstellen",
+          "description": "Berücksichtige nur derzeit geöffnete Tankstellen."
+        },
+        "quantity": {
+          "name": "Menge",
+          "description": "Optionale Menge in Litern oder Kilogramm, je nach Kraftstoff. Die Ersparnis wird je Einheit berechnet."
+        },
+        "sort_by": {
+          "name": "Sortieren nach",
+          "description": "Sortiere die Ergebnisse nach Preis oder Entfernung."
+        },
+        "location": {
+          "name": "Standort",
+          "description": "Wähle den Ausgangspunkt auf der Karte."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone für die Entfernungsberechnung."
+        },
+        "station_ids": {
+          "name": "Tankstellen-IDs",
+          "description": "Osservaprezzi-IDs konfigurierter Tankstellen für den Vergleich."
+        },
+        "limit": {
+          "name": "Maximale Ranglisteneinträge",
+          "description": "Gibt nach der Sortierung höchstens diese Anzahl Zeilen zurück (1 bis 100). Leer lassen für die vollständige Rangliste."
+        },
+        "origin_entity": {
+          "name": "Startpunkt-Entität",
+          "description": "Position einer Zone, einer Person oder eines Device-Trackers verwenden."
+        },
+        "brands": {
+          "name": "Marken",
+          "description": "Nur diese Marken einbeziehen. Groß-/Kleinschreibung und Akzente werden ignoriert."
+        },
+        "exclude_brands": {
+          "name": "Ausgeschlossene Marken",
+          "description": "Diese Marken ausschließen. Groß-/Kleinschreibung und Akzente werden ignoriert."
+        },
+        "station_type": {
+          "name": "Tankstellentyp",
+          "description": "Vollständigen oder teilweisen Typ aus dem Tankstellenregister eingeben."
+        },
+        "fuel_family": {
+          "name": "Kraftstoffgruppe",
+          "description": "Preise der ausgewählten Kraftstoffgruppe einbeziehen."
+        },
+        "required_services": {
+          "name": "Erforderliche Dienste",
+          "description": "Nur Tankstellen einbeziehen, die alle ausgewählten Dienste anbieten."
+        },
+        "exclude_suspect": {
+          "name": "Unplausible Preise ausschließen",
+          "description": "Preise unter 0,30 € oder über 4,00 € pro Liter bzw. Kilogramm ausschließen."
+        },
+        "open_for_minutes": {
+          "name": "Mindestzeit bis zur Schließung",
+          "description": "Nur Tankstellen einbeziehen, die jetzt geöffnet sind und mindestens so viele Minuten geöffnet bleiben."
+        },
+        "consumption_per_100km": {
+          "name": "Kraftstoffverbrauch pro 100 km",
+          "description": "Liter oder Kilogramm pro 100 km passend zum verglichenen Kraftstoff eingeben."
+        },
+        "round_trip": {
+          "name": "Hin- und Rückfahrt",
+          "description": "Doppelte Luftlinie für die Schätzung der Fahrtkosten verwenden."
+        },
+        "use_vehicle_profile": {
+          "name": "Fahrzeug-Standardwerte verwenden",
+          "description": "Hub-Einstellungen für nicht angegebene Menge oder Verbrauch verwenden."
+        }
+      }
+    },
+    "refresh_prices": {
+      "name": "Kraftstoffpreise aktualisieren",
+      "description": "Aktualisiert die Preise der per Ziel oder Tankstellen-ID ausgewählten Tankstellen. Ohne Auswahl werden alle aktiven Tankstellen aktualisiert.",
+      "fields": {
+        "station_ids": {
+          "name": "Tankstellen-IDs",
+          "description": "Optionale Liste eingerichteter Osservaprezzi-Tankstellen-IDs, die aktualisiert werden sollen."
+        },
+        "continue_on_error": {
+          "name": "Teilergebnisse zurückgeben",
+          "description": "Gibt fehlgeschlagene Tankstellen-IDs und Zähler zusammen mit den erfolgreichen Ergebnissen zurück. Standardmäßig wird bei einem Fehler ein Fehler ausgelöst."
+        }
+      }
+    },
+    "search_registry": {
+      "name": "Tankstellenverzeichnis durchsuchen",
+      "description": "Durchsucht die lokale Kopie des offiziellen Tankstellenverzeichnisses und gibt passende Tankstellen zurück.",
+      "fields": {
+        "query": {
+          "name": "Text",
+          "description": "Text im Namen, in der Marke, in der Adresse, im Betreibernamen, in der Gemeinde oder in der Provinz."
+        },
+        "municipality": {
+          "name": "Gemeinde",
+          "description": "Vollständiger oder teilweiser Gemeindename."
+        },
+        "province": {
+          "name": "Provinz",
+          "description": "Name oder Kürzel der Provinz, vollständig oder teilweise."
+        },
+        "station_type": {
+          "name": "Tankstellentyp",
+          "description": "Vollständiger oder teilweiser Tankstellentyp."
+        },
+        "limit": {
+          "name": "Maximale Anzahl an Ergebnissen",
+          "description": "Maximale Anzahl der zurückgegebenen Tankstellen."
+        },
+        "location": {
+          "name": "Standort",
+          "description": "Wähle den Ausgangspunkt auf der Karte."
+        },
+        "radius_km": {
+          "name": "Radius (km)",
+          "description": "Suchradius in Kilometern."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone als Mittelpunkt der Suche."
+        },
+        "exclude_configured": {
+          "name": "Konfigurierte Tankstellen ausschließen",
+          "description": "Nur Tankstellen anzeigen, die noch nicht in Osservaprezzi konfiguriert sind."
+        },
+        "origin_entity": {
+          "name": "Startpunkt-Entität",
+          "description": "Position einer Zone, einer Person oder eines Device-Trackers verwenden."
+        },
+        "brands": {
+          "name": "Marken",
+          "description": "Nur diese Marken einbeziehen. Groß-/Kleinschreibung und Akzente werden ignoriert."
+        },
+        "exclude_brands": {
+          "name": "Ausgeschlossene Marken",
+          "description": "Diese Marken ausschließen. Groß-/Kleinschreibung und Akzente werden ignoriert."
+        },
+        "origin": {
+          "name": "Korridor-Startpunkt",
+          "description": "Startpunkt auf der Karte wählen. Alternativ kann eine Startpunkt-Entität oder Zone verwendet werden."
+        },
+        "destination": {
+          "name": "Ziel",
+          "description": "Endpunkt des Suchkorridors auf der Karte wählen."
+        },
+        "corridor_width_km": {
+          "name": "Abstand zur Route (km)",
+          "description": "Maximaler Abstand zu beiden Seiten der direkten Linie zwischen Start und Ziel."
+        }
+      }
+    },
+    "clear_station_cache": {
+      "name": "Tankstellen-Preiscache leeren",
+      "description": "Administratoraktion. Löscht den gespeicherten Snapshot und setzt den Preisverlauf der ausgewählten geladenen Tankstellen zurück.",
+      "fields": {
+        "station_ids": {
+          "name": "Tankstellen-IDs",
+          "description": "Eine oder mehrere Osservaprezzi-IDs geladener Tankstellen."
+        }
+      }
+    },
+    "preview_station": {
+      "name": "Tankstellenvorschau",
+      "description": "Ruft aktuelle MIMIT-Tankstellendetails ab und ergänzt den Registereintrag, falls verfügbar.",
+      "fields": {
+        "station_id": {
+          "name": "Tankstellen-ID",
+          "description": "Osservaprezzi-ID der Tankstelle für die Vorschau."
+        }
+      }
+    },
+    "get_price_history": {
+      "name": "Preisverlauf abrufen",
+      "description": "Gibt gespeicherte Tagespreise für die ausgewählten Tankstellen und Kraftstoffe zurück.",
+      "fields": {
+        "station_ids": {
+          "name": "Tankstellen-IDs",
+          "description": "Optionale IDs der abzufragenden konfigurierten Tankstellen."
+        },
+        "fuel_type": {
+          "name": "Kraftstoffart",
+          "description": "Optionaler Filter nach Kraftstoffname oder -schlüssel (Groß-/Kleinschreibung ignoriert)."
+        },
+        "service_mode": {
+          "name": "Bedienungsart",
+          "description": "Nach Selbstbedienungs- oder Bedienungspreisen filtern."
+        }
+      }
+    }
+  },
+  "title": "Osservaprezzi Carburanti",
+  "selector": {
+    "refresh_schedule": {
+      "options": {
+        "daily": "Täglich um 08:30 Uhr",
+        "twice_daily": "Täglich um 07:30 und 19:30 Uhr",
+        "every_six_hours": "Alle 6 Stunden",
+        "weekdays": "Montag bis Freitag um 08:00 Uhr",
+        "custom": "Benutzerdefiniert",
+        "mimit_smart": "MIMIT-Zeitplan um 08:45, 13:45 und 19:45 Uhr"
+      }
+    },
+    "price_stale_hours": {
+      "options": {
+        "6": "6 Stunden",
+        "12": "12 Stunden",
+        "24": "24 Stunden",
+        "48": "48 Stunden",
+        "72": "72 Stunden",
+        "120": "5 Tage (120 Stunden)",
+        "168": "168 Stunden",
+        "336": "14 Tage (336 Stunden)"
+      }
+    },
+    "compare_sort_by": {
+      "options": {
+        "price": "Preis",
+        "distance": "Entfernung",
+        "net_cost": "Gesamtkosten inkl. Umweg",
+        "vs_avg_30d": "Abweichung vom 30-Tage-Durchschnitt",
+        "freshness": "Zuletzt aktualisiert"
+      }
+    },
+    "service_mode": {
+      "options": {
+        "any": "Alle",
+        "self": "Selbstbedienung",
+        "served": "Bedienung"
+      }
+    },
+    "station_service": {
+      "options": {
+        "food_beverage": "Gastronomie",
+        "workshop": "Werkstatt",
+        "parking": "Wohnmobil-/Lkw-Parkplatz",
+        "dump_station": "Entsorgungsstation für Wohnmobile",
+        "playground": "Kinderbereich",
+        "atm": "Geldautomat",
+        "disabled_access": "Barrierefreie Einrichtungen",
+        "wifi": "WLAN",
+        "tire_service": "Reifenservice",
+        "car_wash": "Waschanlage",
+        "ev_charging": "E-Ladesäule"
+      }
+    },
+    "fuel_family": {
+      "options": {
+        "petrol": "Benzin",
+        "diesel": "Diesel",
+        "lpg": "LPG",
+        "methane": "Erdgas (CNG/LNG)"
+      }
+    },
+    "required_station_services": {
+      "options": {
+        "food_beverage": "Essen und Trinken",
+        "workshop": "Werkstatt",
+        "parking": "Parkplatz",
+        "dump_station": "Entsorgung für Wohnmobile",
+        "playground": "Spielplatz",
+        "atm": "Geldautomat",
+        "disabled_access": "Barrierefreie Einrichtungen",
+        "wifi": "WLAN",
+        "tire_service": "Reifenservice",
+        "car_wash": "Waschanlage",
+        "ev_charging": "E-Ladesäule"
+      }
+    }
+  },
+  "exceptions": {
+    "distance_sort_requires_origin": {
+      "message": "Zum Sortieren nach Entfernung ist ein Standort oder eine Zone erforderlich."
+    },
+    "refresh_failed": {
+      "message": "Die Tankstellenpreise konnten nicht aktualisiert werden. Versuche es später erneut."
+    },
+    "no_matching_entries": {
+      "message": "Keine aktive Osservaprezzi-Tankstelle entspricht der Auswahl."
+    },
+    "cache_update_failed": {
+      "message": "Das Tankstellenverzeichnis konnte nicht aktualisiert werden. Versuche es später erneut."
+    },
+    "cache_reset_failed": {
+      "message": "Der Cache des Tankstellenverzeichnisses konnte nicht zurückgesetzt werden. Versuche es später erneut."
+    },
+    "station_refresh_failed": {
+      "message": "Für {count} Tankstellen konnten keine aktuellen Preise abgerufen werden. Versuche es später erneut."
+    },
+    "registry_unavailable": {
+      "message": "Das Tankstellenverzeichnis ist nicht verfügbar. Versuche es später erneut."
+    },
+    "zone_not_found": {
+      "message": "Zone nicht gefunden."
+    },
+    "missing_coordinates": {
+      "message": "Breiten- und Längengrad sind erforderlich."
+    },
+    "invalid_station_cache_ids": {
+      "message": "Eine oder mehrere Tankstellen-IDs gehören zu keiner geladenen Tankstelle."
+    },
+    "station_cache_reset_failed": {
+      "message": "Der Preiscache für Tankstelle {station_id} konnte nicht geleert werden."
+    },
+    "origin_entity_not_found": {
+      "message": "Die ausgewählte Startpunkt-Entität wurde nicht gefunden."
+    },
+    "missing_station_id": {
+      "message": "Gib die Tankstellen-ID ein."
+    },
+    "preview_station_not_found": {
+      "message": "MIMIT konnte keine Tankstelle mit dieser ID finden."
+    },
+    "preview_station_unavailable": {
+      "message": "Tankstellendaten konnten nicht abgerufen werden. Bitte später erneut versuchen."
+    },
+    "preview_rate_limited": {
+      "message": "Der Dienst hat zu viele Anfragen erhalten. Bitte kurz warten und erneut versuchen."
+    },
+    "incomplete_corridor": {
+      "message": "Eine Korridorsuche erfordert einen Startpunkt, ein Ziel und einen Abstand zur Route."
+    }
+  },
+  "config_subentries": {
+    "station": {
+      "entry_type": "Tankstelle",
+      "initiate_flow": {
+        "user": "Tankstelle hinzufügen",
+        "reconfigure": "Tankstelle konfigurieren"
+      },
+      "step": {
+        "user": {
+          "title": "Tankstelle hinzufügen",
+          "description": "Wähle, wie du eine Tankstelle hinzufügen möchtest.",
+          "menu_options": {
+            "home": "Tankstellen in der Nähe des Zuhauses suchen",
+            "coordinates": "Tankstellen in der Nähe von Koordinaten suchen",
+            "area": "Im Tankstellenverzeichnis suchen",
+            "station_id": "Tankstellen-ID eingeben",
+            "zone": "Tankstellen in der Nähe einer Zone suchen"
+          }
+        },
+        "home": {
+          "title": "Tankstellen in der Nähe des Zuhauses suchen",
+          "description": "Der Standort deines Zuhauses in Home Assistant wird vorübergehend zur Entfernungsberechnung auf diesem Gerät verwendet. Er wird weder gespeichert noch an das MIMIT oder andere Anbieter übermittelt.",
+          "data": {
+            "radius_km": "Suchradius (km)",
+            "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+            "station_type": "Tankstellentyp enthält",
+            "result_limit": "Maximale Anzahl an Ergebnissen",
+            "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+          },
+          "data_description": {
+            "radius_km": "Suche im Umkreis von 0,1 bis 200 km um dein Zuhause in Home Assistant.",
+            "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+            "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+            "result_limit": "Zeige 1 bis 100 Treffer an, beginnend mit den nächstgelegenen Tankstellen.",
+            "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+          },
+          "sections": {
+            "advanced_filters": {
+              "name": "Erweiterte Suchfilter",
+              "data": {
+                "text_filter": "Suchbegriff",
+                "station_type": "Tankstellentyp",
+                "result_limit": "Maximale Ergebnisse",
+                "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+              },
+              "data_description": {
+                "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+                "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+                "result_limit": "Zeigt zwischen 1 und 100 Treffer, beginnend mit den nächstgelegenen Tankstellen.",
+                "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+              }
+            }
+          }
+        },
+        "coordinates": {
+          "title": "Tankstellen in der Nähe von Koordinaten suchen",
+          "description": "Wähle den Standort und den Suchradius auf der Karte. Beide werden nur für diese lokale Suche verwendet und weder gespeichert noch an das MIMIT oder andere Anbieter übermittelt.",
+          "data": {
+            "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+            "station_type": "Tankstellentyp enthält",
+            "result_limit": "Maximale Anzahl an Ergebnissen",
+            "location": "Standort",
+            "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+          },
+          "data_description": {
+            "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+            "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+            "result_limit": "Zeige 1 bis 100 Treffer an, beginnend mit den nächstgelegenen Tankstellen.",
+            "location": "Setze die Markierung in die Mitte des Suchgebiets und passe den Radius an.",
+            "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+          },
+          "sections": {
+            "advanced_filters": {
+              "name": "Erweiterte Suchfilter",
+              "data": {
+                "text_filter": "Suchbegriff",
+                "station_type": "Tankstellentyp",
+                "result_limit": "Maximale Ergebnisse",
+                "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+              },
+              "data_description": {
+                "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+                "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+                "result_limit": "Zeigt zwischen 1 und 100 Treffer, beginnend mit den nächstgelegenen Tankstellen.",
+                "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+              }
+            }
+          }
+        },
+        "area": {
+          "title": "Im Tankstellenverzeichnis suchen",
+          "description": "Durchsuche die lokale Kopie des offiziellen Tankstellenverzeichnisses nach Gemeinde und optionalen Filtern.",
+          "data": {
+            "municipality": "Gemeinde",
+            "province": "Provinz",
+            "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+            "station_type": "Tankstellentyp enthält",
+            "result_limit": "Maximale Anzahl an Ergebnissen",
+            "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+          },
+          "data_description": {
+            "municipality": "Gib den Gemeindenamen aus dem Tankstellenverzeichnis ganz oder teilweise ein.",
+            "province": "Gib das Provinzkürzel ein, etwa RM für Rom, oder lasse das Feld leer, um alle Provinzen zu durchsuchen.",
+            "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+            "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+            "result_limit": "Zeige 1 bis 100 Treffer nach Tankstellennamen sortiert an.",
+            "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+          },
+          "sections": {
+            "advanced_filters": {
+              "name": "Erweiterte Suchfilter",
+              "data": {
+                "text_filter": "Suchbegriff",
+                "station_type": "Tankstellentyp",
+                "result_limit": "Maximale Ergebnisse",
+                "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+              },
+              "data_description": {
+                "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+                "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+                "result_limit": "Zeigt zwischen 1 und 100 Treffer, sortiert nach Tankstellenname.",
+                "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+              }
+            }
+          }
+        },
+        "station_id": {
+          "title": "Tankstellen-ID eingeben",
+          "description": "Gib die Tankstellen-ID ein, um die Kraftstoffpreise zu verfolgen.\n\nSo findest du die Tankstellen-ID:\n1. Öffne carburanti.mise.gov.it/ospzSearch/zona\n2. Suche die Tankstelle und öffne ihre Detailseite\n3. Kopiere die ID aus der URL (zum Beispiel 1111 in …/dettaglio/1111)",
+          "data": {
+            "station_id": "Tankstellen-ID"
+          },
+          "data_description": {
+            "station_id": "Gib die Nummer ein, die in der Osservaprezzi-URL der Tankstelle nach /dettaglio/ steht."
+          }
+        },
+        "select_station": {
+          "title": "Tankstelle auswählen",
+          "description": "Zeigt {shown_count} von {total_matches} passenden Tankstellen. Unter den ersten Ergebnissen bereits eingerichtet: {configured_count}. Register aktualisiert am {registry_updated}. Verfeinere die Suche, um weitere Tankstellen zu sehen.",
+          "data": {
+            "station_id": "Tankstelle",
+            "refine_search": "Suche verfeinern"
+          },
+          "data_description": {
+            "station_id": "Nutze die Adresse und die Tankstellen-ID, um Tankstellen mit ähnlichen Namen zu unterscheiden.",
+            "refine_search": "Option aktivieren und absenden, um zu den Suchfiltern zurückzukehren."
+          }
+        },
+        "zone": {
+          "title": "Tankstellen in der Nähe einer Zone suchen",
+          "data": {
+            "zone": "Zone",
+            "radius_km": "Suchradius (km)",
+            "text_filter": "Name, Marke, Adresse oder Betreiber enthält",
+            "station_type": "Tankstellentyp enthält",
+            "result_limit": "Maximale Anzahl an Ergebnissen",
+            "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+          },
+          "data_description": {
+            "zone": "Wähle eine vorhandene Home-Assistant-Zone als Mittelpunkt der Suche.",
+            "radius_km": "Suche im Umkreis von 0,1 bis 200 km um den Mittelpunkt der Zone.",
+            "text_filter": "Gib einen Teil des Namens ein, etwa eine Marke oder Straße, oder lasse das Feld leer.",
+            "station_type": "Wähle einen Typ aus dem Tankstellenverzeichnis oder gib ihn ein, etwa „Autostradale“ für Autobahntankstellen. Lasse das Feld für alle Typen leer.",
+            "result_limit": "Zeige 1 bis 100 Treffer an, beginnend mit den nächstgelegenen Tankstellen.",
+            "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+          },
+          "description": "Home Assistant verwendet die aktuellen Koordinaten der Entität für die lokale Registersuche. Die Koordinaten werden weder gespeichert noch an MIMIT oder andere Dienste gesendet.",
+          "sections": {
+            "advanced_filters": {
+              "name": "Erweiterte Suchfilter",
+              "data": {
+                "text_filter": "Suchbegriff",
+                "station_type": "Tankstellentyp",
+                "result_limit": "Maximale Ergebnisse",
+                "refresh_registry": "Tankstellenregister vor der Suche aktualisieren"
+              },
+              "data_description": {
+                "text_filter": "Nach Name, Marke, Adresse oder Betreiber suchen.",
+                "station_type": "Tankstellentyp auswählen oder eingeben, z. B. Autostradale für Autobahntankstellen.",
+                "result_limit": "Zeigt zwischen 1 und 100 Treffer, beginnend mit den nächstgelegenen Tankstellen.",
+                "refresh_registry": "Aktuelle Kopie von MIMIT herunterladen. Nützlich, wenn eine neue Tankstelle fehlt."
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Tankstelle konfigurieren",
+          "menu_options": {
+            "station_settings": "Tankstelleneinstellungen",
+            "change_station": "Tankstelle wechseln"
+          }
+        },
+        "change_station": {
+          "title": "Tankstelle wechseln",
+          "menu_options": {
+            "home": "Tankstellen in der Nähe des Zuhauses suchen",
+            "coordinates": "Tankstellen in der Nähe von Koordinaten suchen",
+            "area": "Im Tankstellenverzeichnis suchen",
+            "station_id": "Tankstellen-ID eingeben",
+            "zone": "Tankstellen in der Nähe einer Zone suchen"
+          }
+        },
+        "station_settings": {
+          "title": "Tankstelle konfigurieren",
+          "data": {
+            "refresh_schedule": "Aktualisierungszeitplan",
+            "price_stale_hours": "Preise als veraltet markieren nach",
+            "tracked_fuels": "Verfolgte Kraftstoffe",
+            "tracked_service_modes": "Bedienungsarten",
+            "custom_name": "Benutzerdefinierter Tankstellenname",
+            "custom_holidays": "Zusätzliche Feiertage"
+          },
+          "data_description": {
+            "refresh_schedule": "Wähle, wann die Preise dieser Tankstelle aktualisiert werden sollen, oder verwende unter „Benutzerdefiniert“ einen Cron-Ausdruck.",
+            "price_stale_hours": "Wähle, wie lange ein Preis nach der letzten Aktualisierung gültig bleibt.",
+            "tracked_fuels": "Lasse das Feld leer, um alle von der Tankstelle gemeldeten Kraftstoffe zu verfolgen.",
+            "tracked_service_modes": "Lasse das Feld leer, um Preise für Selbstbedienung und Bedienung zu verfolgen.",
+            "custom_name": "Diesen Namen für die Tankstelle und ihr Gerät verwenden. Leer lassen für den öffentlichen Namen.",
+            "custom_holidays": "Wiederkehrende Daten im Format MM-TT eingeben, z. B. 06-24. An diesen Tagen gilt der Feiertagsplan, sofern von der Tankstelle gemeldet."
+          },
+          "description": "Nächste Aktualisierung nach aktuellem Zeitplan: {next_run}."
+        },
+        "custom_cron": {
+          "title": "Benutzerdefinierter Zeitplan",
+          "description": "Die nächsten drei geplanten Aktualisierungen in Ortszeit\n\n{next_runs}",
+          "data": {
+            "cron_expression": "Cron-Ausdruck",
+            "preview_cron": "Vorschau vor dem Speichern"
+          },
+          "data_description": {
+            "cron_expression": "Verwende fünf Cron-Felder. Mit 30 7 * * * werden die Preise zum Beispiel täglich um 07:30 Uhr in der lokalen Zeit von Home Assistant aktualisiert.",
+            "preview_cron": "Option aktivieren und absenden, um die nächsten Ausführungen anzuzeigen. Zum Speichern erneut absenden."
+          }
+        },
+        "confirm_stations": {
+          "title": "Tankstellenauswahl bestätigen",
+          "description": "Von MIMIT gemeldete Kraftstoffe mit Preisen\n\n{station_fuels}\n\nEin Bindestrich bedeutet, dass keine Kraftstoffe gemeldet wurden.",
+          "data": {
+            "refine_search": "Auswahl ändern"
+          },
+          "data_description": {
+            "refine_search": "Option aktivieren und absenden, um zur Tankstellenliste zurückzukehren."
+          }
+        },
+        "station_settings_overrides": {
+          "title": "Tankstelle konfigurieren",
+          "data": {
+            "refresh_schedule": "Aktualisierungszeitplan",
+            "price_stale_hours": "Preise als veraltet markieren nach",
+            "tracked_fuels": "Überwachte Kraftstoffe",
+            "tracked_service_modes": "Bedienungsarten",
+            "custom_name": "Benutzerdefinierter Tankstellenname",
+            "reset_to_hub_defaults": "Hub-Standardwerte wiederherstellen"
+          },
+          "data_description": {
+            "refresh_schedule": "Wähle den Aktualisierungszeitplan für diese Tankstelle oder Benutzerdefiniert für einen Cron-Ausdruck.",
+            "price_stale_hours": "Wähle, nach welcher Zeit ohne Aktualisierung ein Preis als veraltet gilt.",
+            "tracked_fuels": "Leer lassen, um alle von der Tankstelle gemeldeten Kraftstoffe zu überwachen.",
+            "tracked_service_modes": "Leer lassen, um sowohl Selbstbedienungs- als auch Bedienungspreise zu überwachen.",
+            "custom_name": "Diesen Namen für die Tankstelle und ihr Gerät verwenden. Leer lassen für den öffentlichen Namen.",
+            "reset_to_hub_defaults": "Entfernt die Abweichungen dieser Tankstelle bei Zeitplan, Preisaktualität, Kraftstoffen und Bedienungsarten. Der Tankstellenname bleibt erhalten."
+          },
+          "description": "Diese Tankstelle überschreibt mindestens einen Hub-Standardwert. Nächste geplante Aktualisierung: {next_run}."
+        }
+      },
+      "error": {
+        "unknown": "Ein unerwarteter Fehler ist aufgetreten.",
+        "cannot_connect": "Die Verbindung zum Dienst konnte nicht hergestellt werden.",
+        "invalid_station": "Ungültige Tankstellen-ID oder Tankstelle nicht gefunden.",
+        "home_location_unavailable": "In Home Assistant ist kein gültiger Standort für dein Zuhause hinterlegt. Lege ihn unter System > Allgemein fest oder verwende eine Tankstellen-ID.",
+        "invalid_location": "Gib gültige Werte für Breiten- und Längengrad ein.",
+        "invalid_radius": "Wähle einen Suchradius zwischen 0,1 und 200 km.",
+        "registry_unavailable": "Das offizielle Tankstellenverzeichnis ist derzeit nicht verfügbar. Versuche es erneut oder verwende eine Tankstellen-ID.",
+        "no_stations_found": "Keine Tankstelle entspricht der Suche. Erweitere das Suchgebiet, lockere die Filter oder verwende eine Tankstellen-ID.",
+        "already_configured": "Diese Tankstelle ist bereits eingerichtet.",
+        "all_stations_configured": "Alle gefundenen Tankstellen sind bereits eingerichtet. Erweitere die Suche oder ändere die Filter, um weitere Tankstellen hinzuzufügen.",
+        "rate_limited": "Der Dienst hat zu viele Anfragen erhalten. Warte kurz und versuche es erneut.",
+        "station_validation_failed": "{failed_station} (ID {failed_station_id}) konnte nicht überprüft werden. Prüfe die Auswahl und versuche es erneut.",
+        "invalid_cron_expression": "Der Cron-Ausdruck ist ungültig. Beispiel: 30 7 * * * (täglich um 07:30 Uhr).",
+        "invalid_stale_hours": "Wähle einen der verfügbaren Zeiträume für die Preisgültigkeit.",
+        "invalid_schedule": "Wähle einen der verfügbaren Zeitpläne.",
+        "at_least_one_filter": "Gib mindestens einen Suchfilter ein.",
+        "cron_too_frequent": "Zwischen zwei aufeinanderfolgenden Aktualisierungen müssen mindestens 15 Minuten liegen.",
+        "invalid_custom_holidays": "Gültige Daten im Format MM-TT eingeben, z. B. 06-24."
+      },
+      "abort": {
+        "already_configured": "Diese Konfiguration ist bereits eingerichtet.",
+        "invalid_station": "Ungültige Tankstellen-ID oder Tankstelle nicht gefunden.",
+        "reconfigure_successful": "Die Konfiguration der Tankstelle wurde aktualisiert."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Hub-Einstellungen",
+        "description": "Die Standardeinstellungen gelten, wenn für eine Tankstelle kein eigener Wert festgelegt ist. Nächste Aktualisierung nach aktuellem Zeitplan: {next_run}.",
+        "data": {
+          "refresh_schedule": "Aktualisierungszeitplan",
+          "price_stale_hours": "Preise als veraltet markieren nach",
+          "tracked_fuels": "Verfolgte Kraftstoffe",
+          "tracked_service_modes": "Verfolgte Bedienungsarten",
+          "default_refuel_quantity": "Standard-Tankmenge",
+          "default_consumption_per_100km": "Standard-Verbrauch pro 100 km",
+          "price_history_days": "Preisverlauf (Tage)",
+          "custom_holidays": "Zusätzliche Feiertage"
+        },
+        "data_description": {
+          "refresh_schedule": "Wähle den Standardzeitplan oder verwende unter „Benutzerdefiniert“ einen Cron-Ausdruck.",
+          "price_stale_hours": "Wähle, wie lange ein Preis nach der letzten Aktualisierung gültig bleibt.",
+          "tracked_fuels": "Lasse das Feld leer, um alle Kraftstoffe zu verfolgen.",
+          "tracked_service_modes": "Lasse das Feld leer, um beide Bedienungsarten zu verfolgen.",
+          "default_refuel_quantity": "Optionale Menge in Litern oder Kilogramm für Vergleiche mit Fahrzeugprofil.",
+          "default_consumption_per_100km": "Optionaler Verbrauch in Litern oder Kilogramm pro 100 km für Vergleiche mit Fahrzeugprofil.",
+          "price_history_days": "Speichert einen Tagespreis pro Kraftstoff und Bedienungsart für den gewählten Zeitraum.",
+          "custom_holidays": "Wiederkehrende Daten im Format MM-TT eingeben, z. B. 06-24. An diesen Tagen gilt der Feiertagsplan, sofern von der Tankstelle gemeldet."
+        },
+        "sections": {
+          "market_summary": {
+            "name": "Marktübersicht",
+            "data": {
+              "market_summary_enabled": "Marktübersicht aktivieren",
+              "market_summary_fuels": "Kraftstoffe der Marktübersicht",
+              "market_summary_service_mode": "Bedienungsart der Marktübersicht",
+              "market_summary_exclude_stale": "Veraltete Preise aus der Marktübersicht ausschließen",
+              "market_summary_only_open": "Nur geöffnete Tankstellen in der Marktübersicht",
+              "market_summary_station_type": "Tankstellentyp der Marktübersicht",
+              "market_summary_areas": "Bereiche der Marktübersicht",
+              "market_summary_labels": "Labels der Marktübersicht"
+            },
+            "data_description": {
+              "market_summary_enabled": "Zeigt den niedrigsten und den durchschnittlichen Preis je Kraftstoff über die konfigurierten Tankstellen.",
+              "market_summary_fuels": "Leer lassen, um Standardkraftstoffe der konfigurierten Tankstellen automatisch hinzuzufügen.",
+              "market_summary_service_mode": "Selbstbedienungspreise, Bedienungspreise oder beide einbeziehen.",
+              "market_summary_exclude_stale": "Verwendet den Schwellenwert jeder Tankstelle, um veraltete Preise auszuschließen.",
+              "market_summary_only_open": "Aktualisiert die Übersicht automatisch, wenn Tankstellen öffnen oder schließen.",
+              "market_summary_station_type": "Register-Tankstellentyp eingeben oder leer lassen, um alle Typen einzubeziehen.",
+              "market_summary_areas": "Bezieht Tankstellengeräte in den gewählten Bereichen ein. Leer lassen für alle Bereiche.",
+              "market_summary_labels": "Bezieht Tankstellengeräte mit mindestens einem gewählten Label ein. Wenn auch Bereiche gesetzt sind, müssen beide Filter zutreffen."
+            }
+          }
+        }
+      },
+      "custom_cron": {
+        "title": "Benutzerdefinierter Zeitplan",
+        "description": "Die nächsten drei geplanten Aktualisierungen in Ortszeit\n\n{next_runs}",
+        "data": {
+          "cron_expression": "Cron-Ausdruck",
+          "preview_cron": "Vorschau vor dem Speichern"
+        },
+        "data_description": {
+          "cron_expression": "Verwende fünf Cron-Felder. Mit 30 7 * * * werden die Preise zum Beispiel täglich um 07:30 Uhr in der lokalen Zeit von Home Assistant aktualisiert.",
+          "preview_cron": "Option aktivieren und absenden, um die nächsten Ausführungen anzuzeigen. Zum Speichern erneut absenden."
+        }
+      }
+    },
+    "error": {
+      "invalid_cron_expression": "Der Cron-Ausdruck ist ungültig. Beispiel: 30 7 * * * (täglich um 07:30 Uhr).",
+      "invalid_stale_hours": "Wähle einen der verfügbaren Zeiträume für die Preisgültigkeit.",
+      "invalid_schedule": "Wähle einen der verfügbaren Zeitpläne.",
+      "cron_too_frequent": "Zwischen zwei aufeinanderfolgenden Aktualisierungen müssen mindestens 15 Minuten liegen.",
+      "invalid_custom_holidays": "Gültige Daten im Format MM-TT eingeben, z. B. 06-24."
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "price_changed": "Kraftstoffpreis ändert sich",
+      "price_decreased": "Kraftstoffpreis sinkt",
+      "price_increased": "Kraftstoffpreis steigt",
+      "station_opened": "Tankstelle öffnet",
+      "station_closed": "Tankstelle schließt",
+      "reached_30d_low": "Kraftstoffpreis fällt auf 30-Tage-Tief"
+    },
+    "condition_type": {
+      "is_open": "Tankstelle ist geöffnet",
+      "is_closed": "Tankstelle ist geschlossen",
+      "is_price_stale": "Ein Kraftstoffpreis der Tankstelle ist veraltet",
+      "has_fresh_prices": "Alle Kraftstoffpreise der Tankstelle sind aktuell",
+      "has_service": "Tankstelle bietet einen Dienst an"
+    },
+    "action_type": {
+      "refresh_prices": "Tankstellenpreise aktualisieren"
+    }
+  }
+}

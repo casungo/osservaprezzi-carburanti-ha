@@ -12,7 +12,9 @@ from custom_components.osservaprezzi_carburanti.binary_sensor import (
 )
 
 ROOT = Path(__file__).resolve().parents[2] / "custom_components" / "osservaprezzi_carburanti"
-FILES = (ROOT / "strings.json", ROOT / "translations/en.json", ROOT / "translations/it.json")
+SOURCE = ROOT / "strings.json"
+TRANSLATIONS = ROOT / "translations"
+FILES = (SOURCE, *sorted(TRANSLATIONS.glob("*.json")))
 
 
 def leaves(value: object, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], object]:
@@ -30,7 +32,8 @@ def translations() -> list[dict]:
 
 
 def test_translation_leaves_and_placeholders() -> None:
-    assert FILES[0].read_bytes() == FILES[1].read_bytes()
+    assert {"de.json", "en.json", "fr.json", "it.json"} <= {path.name for path in FILES[1:]}
+    assert SOURCE.read_bytes() == (TRANSLATIONS / "en.json").read_bytes()
     documents = [leaves(document) for document in translations()]
     expected = documents[0]
     for path, document in zip(FILES, documents, strict=True):
@@ -49,6 +52,9 @@ def test_station_repair_placeholders() -> None:
     for document in translations():
         issue = document["issues"]["station_not_found"]
         steps = issue["fix_flow"]["step"]
+        assert steps["zone"]["description"].strip()
+        for step in steps.values():
+            assert step.get("data", {}).keys() == step.get("data_description", {}).keys()
         for message in (
             issue["title"],
             steps["remove_station"]["description"],

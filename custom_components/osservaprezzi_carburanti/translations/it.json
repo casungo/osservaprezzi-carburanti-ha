@@ -88,7 +88,7 @@
         }
       },
       "area": {
-        "title": "Cerca nel registro delle stazioni",
+        "title": "Cerca nell'anagrafica impianti",
         "description": "Cerca nella copia locale del registro ufficiale. Indica almeno un comune, una provincia, un termine di ricerca o un tipo di impianto.",
         "data": {
           "municipality": "Comune",
@@ -99,7 +99,7 @@
           "refresh_registry": "Aggiorna il registro delle stazioni prima di cercare"
         },
         "data_description": {
-          "municipality": "Inserisci il nome del comune, anche parziale, come riportato nel registro delle stazioni.",
+          "municipality": "Inserisci il nome del comune, anche parziale, come riportato nell'anagrafica impianti.",
           "province": "Scegli o inserisci la sigla della provincia, per esempio RM per Roma.",
           "text_filter": "Cerca per nome, marchio, indirizzo o gestore.",
           "station_type": "Scegli o inserisci un tipo di impianto, per esempio Autostradale.",
@@ -188,17 +188,20 @@
         "description": "Carburanti con prezzi comunicati al MIMIT\n\n{station_fuels}\n\nIl trattino indica che per la stazione non risultano carburanti.",
         "data": {
           "refine_search": "Cambia selezione"
+        },
+        "data_description": {
+          "refine_search": "Seleziona questa opzione e invia per tornare all'elenco delle stazioni."
         }
       }
     },
     "error": {
-      "unknown": "Si è verificato un errore imprevisto",
-      "cannot_connect": "Impossibile connettersi al servizio",
-      "invalid_station": "ID stazione non valido o stazione non trovata",
+      "unknown": "Si è verificato un errore imprevisto.",
+      "cannot_connect": "Impossibile connettersi al servizio.",
+      "invalid_station": "ID stazione non valido o stazione non trovata.",
       "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
       "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
       "invalid_radius": "Scegli un raggio di ricerca tra 0,1 e 200 km.",
-      "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
+      "registry_unavailable": "L'anagrafica impianti ufficiale non è disponibile. Riprova oppure usa l'ID stazione.",
       "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
       "already_configured": "Questa stazione è già configurata.",
       "all_stations_configured": "Le prime stazioni trovate sono già configurate. Cambia i filtri o aumenta il numero massimo di risultati.",
@@ -207,7 +210,7 @@
       "at_least_one_filter": "Compila almeno un filtro di ricerca."
     },
     "abort": {
-      "already_configured": "Questa configurazione è già stata impostata"
+      "already_configured": "Questa configurazione è già stata impostata."
     }
   },
   "issues": {
@@ -253,7 +256,8 @@
               "result_limit": "Mostra fino a 100 risultati.",
               "text_filter": "Cerca per nome, marchio, indirizzo o gestore.",
               "station_type": "Scegli o inserisci un tipo di impianto, per esempio Autostradale.",
-              "refresh_registry": "Scarica una copia aggiornata dal MIMIT. Può servire se manca una stazione appena aperta."
+              "refresh_registry": "Scarica una copia aggiornata dal MIMIT. Può servire se manca una stazione appena aperta.",
+              "radius_km": "Cerca entro un raggio da 0,1 a 200 km dalla posizione di casa in Home Assistant."
             },
             "sections": {
               "advanced_filters": {
@@ -287,7 +291,8 @@
               "result_limit": "Mostra fino a 100 risultati.",
               "text_filter": "Cerca per nome, marchio, indirizzo o gestore.",
               "station_type": "Scegli o inserisci un tipo di impianto, per esempio Autostradale.",
-              "refresh_registry": "Scarica una copia aggiornata dal MIMIT. Può servire se manca una stazione appena aperta."
+              "refresh_registry": "Scarica una copia aggiornata dal MIMIT. Può servire se manca una stazione appena aperta.",
+              "location": "Posiziona il segnaposto al centro della ricerca e regola il raggio."
             },
             "sections": {
               "advanced_filters": {
@@ -345,7 +350,7 @@
             }
           },
           "area": {
-            "title": "Cerca nel registro delle stazioni",
+            "title": "Cerca nell'anagrafica impianti",
             "description": "Cerca nella copia locale del registro ufficiale. Indica almeno un comune, una provincia, un termine di ricerca o un tipo di impianto.",
             "data": {
               "municipality": "Comune",
@@ -360,7 +365,8 @@
               "result_limit": "Mostra fino a 100 risultati.",
               "text_filter": "Cerca per nome, marchio, indirizzo o gestore.",
               "station_type": "Scegli o inserisci un tipo di impianto, per esempio Autostradale.",
-              "refresh_registry": "Scarica una copia aggiornata dal MIMIT. Può servire se manca una stazione appena aperta."
+              "refresh_registry": "Scarica una copia aggiornata dal MIMIT. Può servire se manca una stazione appena aperta.",
+              "municipality": "Inserisci il nome del comune, anche parziale, come riportato nell'anagrafica impianti."
             },
             "sections": {
               "advanced_filters": {
@@ -398,7 +404,8 @@
               "refine_search": "Modifica la ricerca"
             },
             "data_description": {
-              "refine_search": "Seleziona questa opzione e conferma per tornare ai filtri."
+              "refine_search": "Seleziona questa opzione e conferma per tornare ai filtri.",
+              "station_id": "Usa l'indirizzo e l'ID per distinguere le stazioni con nomi simili."
             }
           },
           "confirm_stations": {
@@ -406,6 +413,9 @@
             "description": "Carburanti con prezzi comunicati al MIMIT\n\n{station_fuels}\n\nIl trattino indica che per la stazione non risultano carburanti.",
             "data": {
               "refine_search": "Cambia selezione"
+            },
+            "data_description": {
+              "refine_search": "Seleziona questa opzione e invia per tornare all'elenco delle stazioni."
             }
           }
         },
@@ -414,11 +424,11 @@
           "already_configured": "Stazione già configurata.",
           "rate_limited": "Troppe richieste. Riprova più tardi.",
           "cannot_connect": "Connessione non riuscita.",
-          "unknown": "Si è verificato un errore imprevisto",
+          "unknown": "Si è verificato un errore imprevisto.",
           "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
           "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
           "invalid_radius": "Scegli un raggio di ricerca tra 0,1 e 200 km.",
-          "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
+          "registry_unavailable": "L'anagrafica impianti ufficiale non è disponibile. Riprova oppure usa l'ID stazione.",
           "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
           "all_stations_configured": "Le prime stazioni trovate sono già configurate. Cambia i filtri o aumenta il numero massimo di risultati.",
           "at_least_one_filter": "Compila almeno un filtro di ricerca."
@@ -429,8 +439,8 @@
       }
     },
     "csv_registry_stale": {
-      "title": "Registro stazioni non aggiornato",
-      "description": "Impossibile aggiornare il registro delle stazioni da oltre sette giorni."
+      "title": "Anagrafica impianti non aggiornata",
+      "description": "Impossibile aggiornare l'anagrafica impianti da oltre sette giorni."
     }
   },
   "entity": {
@@ -1310,12 +1320,12 @@
   },
   "services": {
     "force_csv_update": {
-      "name": "Forza aggiornamento CSV",
+      "name": "Forza aggiornamento anagrafica impianti",
       "description": "Scarica subito una copia aggiornata dell’anagrafica delle stazioni."
     },
     "clear_cache": {
-      "name": "Cancella cache CSV",
-      "description": "Cancella i dati CSV memorizzati nella cache e scarica una copia aggiornata."
+      "name": "Cancella cache anagrafica impianti",
+      "description": "Cancella la copia locale dell'anagrafica impianti e la scarica di nuovo."
     },
     "compare_stations": {
       "name": "Confronta i prezzi delle stazioni",
@@ -1616,16 +1626,16 @@
       "message": "Nessuna stazione attiva corrisponde alla selezione."
     },
     "cache_update_failed": {
-      "message": "Impossibile aggiornare il registro delle stazioni. Riprova più tardi."
+      "message": "Impossibile aggiornare l'anagrafica impianti. Riprova più tardi."
     },
     "cache_reset_failed": {
-      "message": "Impossibile ricreare la cache delle stazioni. Riprova più tardi."
+      "message": "Impossibile ricreare la cache dell'anagrafica impianti. Riprova più tardi."
     },
     "station_refresh_failed": {
       "message": "Per {count} stazioni non è stato possibile ottenere prezzi aggiornati. Riprova più tardi."
     },
     "registry_unavailable": {
-      "message": "Il registro delle stazioni non è disponibile. Riprova più tardi."
+      "message": "L'anagrafica impianti non è disponibile. Riprova più tardi."
     },
     "zone_not_found": {
       "message": "Zona non trovata."
@@ -1748,7 +1758,7 @@
           }
         },
         "area": {
-          "title": "Cerca nel registro delle stazioni",
+          "title": "Cerca nell'anagrafica impianti",
           "description": "Cerca nella copia locale del registro ufficiale. Indica almeno un comune, una provincia, un termine di ricerca o un tipo di impianto.",
           "data": {
             "municipality": "Comune",
@@ -1759,7 +1769,7 @@
             "refresh_registry": "Aggiorna il registro delle stazioni prima di cercare"
           },
           "data_description": {
-            "municipality": "Inserisci il nome del comune, anche parziale, come riportato nel registro delle stazioni.",
+            "municipality": "Inserisci il nome del comune, anche parziale, come riportato nell'anagrafica impianti.",
             "province": "Scegli o inserisci la sigla della provincia, per esempio RM per Roma.",
             "text_filter": "Cerca per nome, marchio, indirizzo o gestore.",
             "station_type": "Scegli o inserisci un tipo di impianto, per esempio Autostradale.",
@@ -1897,6 +1907,9 @@
           "description": "Carburanti con prezzi comunicati al MIMIT\n\n{station_fuels}\n\nIl trattino indica che per la stazione non risultano carburanti.",
           "data": {
             "refine_search": "Cambia selezione"
+          },
+          "data_description": {
+            "refine_search": "Seleziona questa opzione e invia per tornare all'elenco delle stazioni."
           }
         },
         "station_settings_overrides": {
@@ -1921,13 +1934,13 @@
         }
       },
       "error": {
-        "unknown": "Si è verificato un errore imprevisto",
-        "cannot_connect": "Impossibile connettersi al servizio",
-        "invalid_station": "ID stazione non valido o stazione non trovata",
+        "unknown": "Si è verificato un errore imprevisto.",
+        "cannot_connect": "Impossibile connettersi al servizio.",
+        "invalid_station": "ID stazione non valido o stazione non trovata.",
         "home_location_unavailable": "Home Assistant non ha una posizione di casa valida. Impostala in Sistema > Generale oppure usa l'ID stazione.",
         "invalid_location": "Inserisci coordinate di latitudine e longitudine valide.",
         "invalid_radius": "Scegli un raggio di ricerca tra 0,1 e 200 km.",
-        "registry_unavailable": "Il registro ufficiale delle stazioni non è disponibile. Riprova oppure usa l'ID stazione.",
+        "registry_unavailable": "L'anagrafica impianti ufficiale non è disponibile. Riprova oppure usa l'ID stazione.",
         "no_stations_found": "Nessuna stazione corrisponde alla ricerca. Amplia l'area o i filtri oppure usa l'ID stazione.",
         "already_configured": "Questa stazione è già configurata.",
         "all_stations_configured": "Le prime stazioni trovate sono già configurate. Cambia i filtri o aumenta il numero massimo di risultati.",
@@ -1941,7 +1954,7 @@
         "invalid_custom_holidays": "Inserisci date valide nel formato MM-GG, per esempio 06-24."
       },
       "abort": {
-        "already_configured": "Questa configurazione è già stata impostata",
+        "already_configured": "Questa configurazione è già stata impostata.",
         "invalid_station": "ID stazione non valido o stazione non trovata.",
         "reconfigure_successful": "Configurazione della stazione aggiornata."
       }
@@ -1957,10 +1970,6 @@
           "price_stale_hours": "Soglia di obsolescenza dei prezzi",
           "tracked_fuels": "Carburanti monitorati",
           "tracked_service_modes": "Modalità di servizio monitorate",
-          "market_summary_enabled": "Attiva il riepilogo di mercato",
-          "market_summary_fuels": "Carburanti nel riepilogo di mercato",
-          "market_summary_service_mode": "Modalità di servizio nel riepilogo di mercato",
-          "market_summary_exclude_stale": "Escludi i prezzi obsoleti dal riepilogo di mercato",
           "default_refuel_quantity": "Quantità di rifornimento abituale",
           "default_consumption_per_100km": "Consumo abituale per 100 km",
           "price_history_days": "Giorni di storico dei prezzi",
@@ -1971,10 +1980,6 @@
           "price_stale_hours": "Scegli quante ore devono passare dall’ultimo aggiornamento di un prezzo prima che sia considerato obsoleto.",
           "tracked_fuels": "Lascia vuoto per monitorare tutti i carburanti.",
           "tracked_service_modes": "Lascia vuoto per monitorare entrambe le modalità di servizio.",
-          "market_summary_enabled": "Mostra il prezzo più basso e il prezzo medio per carburante tra le stazioni configurate.",
-          "market_summary_fuels": "Lascia vuoto per aggiungere automaticamente i carburanti standard presenti nelle stazioni configurate.",
-          "market_summary_service_mode": "Includi i prezzi Self, Servito o di entrambe le modalità.",
-          "market_summary_exclude_stale": "Applica la soglia di ciascuna stazione per escludere i prezzi obsoleti dal riepilogo.",
           "default_refuel_quantity": "Quantità in litri o in chili da usare nei confronti con il profilo veicolo.",
           "default_consumption_per_100km": "Consumo in litri o in chili ogni 100 km da usare nei confronti con il profilo veicolo.",
           "price_history_days": "Per il periodo scelto, conserva un prezzo al giorno per ogni carburante e modalità di erogazione.",

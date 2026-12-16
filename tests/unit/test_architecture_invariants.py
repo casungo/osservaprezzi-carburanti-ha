@@ -366,8 +366,10 @@ def test_markdown_local_links_resolve() -> None:
     """Ensure local Markdown links and images resolve, including heading fragments."""
     markdown_files = [
         REPO_ROOT / "README.md",
-        REPO_ROOT / "README.it.md",
+        REPO_ROOT / "README.en.md",
         REPO_ROOT / "CHANGELOG.md",
+        REPO_ROOT / "CONTRIBUTING.md",
+        REPO_ROOT / "SECURITY.md",
         *sorted((REPO_ROOT / "docs").rglob("*.md")),
     ]
     # Match the destination after the label so a linked image exposes both targets.

@@ -963,7 +963,6 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
                 fuel_info.get("price"),
                 fuel_info.get("price_history"),
                 int(options.get(CONF_PRICE_HISTORY_DAYS, DEFAULT_PRICE_HISTORY_DAYS)),
-                today=today,
             )
             self._history_fuel = fuel_info
             self._history_date = today

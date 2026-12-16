@@ -694,7 +694,8 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
         comparison[subentry_id] = station
 
         options = getattr(getattr(coordinator, "config_entry", None), "options", {})
-        holidays = station_holidays(options, getattr(coordinator, "subentry", None).data if getattr(coordinator, "subentry", None) is not None else {})
+        subentry = getattr(coordinator, "subentry", None)
+        holidays = station_holidays(options, subentry.data if subentry is not None else {})
         currently_open = (
             is_station_open(payload["opening_hours"], now, holidays)
             if has_valid_opening_hours(payload)

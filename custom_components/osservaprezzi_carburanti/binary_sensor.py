@@ -223,7 +223,7 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         opening_hours = (
             self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
         )
-        return is_station_open(opening_hours, now or dt_util.now())
+        return is_station_open(opening_hours, now or dt_util.now(), self._custom_holidays())
 
     @callback
     def _next_transition_time(self, now: datetime | None = None) -> datetime | None:
@@ -271,7 +271,8 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         """Return today's schedule and service availability."""
         now = dt_util.now()
         rows = self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
-        schedule = find_schedule_for_day(rows, now.isoweekday(), now.date())
+        custom_holidays = self._custom_holidays()
+        schedule = find_schedule_for_day(rows, now.isoweekday(), now.date(), custom_holidays)
         status, hours = _schedule_description(schedule, now)
         weekly_schedule = {}
         for day_id, day in enumerate(
@@ -295,7 +296,9 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
             "served_available": None,
             "today_schedule": hours,
             "today_schedule_status": status,
-            "is_holiday_today": is_italian_holiday(now.date()),
+            "is_holiday_today": (
+                now.date().isoformat()[5:] in custom_holidays or is_italian_holiday(now.date())
+            ),
             "weekly_schedule": weekly_schedule,
             # MIMIT can report staffed closure with self-service still offered 24/7.
             "self_service_h24": schedule is not None and _self_service_h24(schedule),

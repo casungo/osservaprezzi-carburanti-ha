@@ -360,7 +360,14 @@ def _mock_ha_modules():
     sys.modules["homeassistant.core"].Event = object
     sys.modules["homeassistant.core"].callback = lambda f: f
     sys.modules["homeassistant.helpers.selector"].SelectOptionDict = dict
-    for name in ("LocationSelector", "EntitySelector", "BooleanSelector"):
+    for name in (
+        "LocationSelector",
+        "EntitySelector",
+        "BooleanSelector",
+        "AreaSelector",
+        "LabelSelector",
+        "TextSelector",
+    ):
         setattr(sys.modules["homeassistant.helpers.selector"], name, MagicMock)
     for name in ("LocationSelectorConfig", "EntitySelectorConfig"):
         setattr(sys.modules["homeassistant.helpers.selector"], name, dict)

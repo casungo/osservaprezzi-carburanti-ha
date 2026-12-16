@@ -46,6 +46,12 @@ CONF_STATION_ID = "station_id"
 CONF_CRON_EXPRESSION = "cron_expression"
 CONF_PRICE_STALE_HOURS = "price_stale_hours"
 DEFAULT_CRON_EXPRESSION = "30 8 * * *"  # Daily at 08:30
+CONF_DEFAULT_REFUEL_QUANTITY = "default_refuel_quantity"
+CONF_DEFAULT_CONSUMPTION = "default_consumption_per_100km"
+CONF_PRICE_HISTORY_DAYS = "price_history_days"
+DEFAULT_PRICE_HISTORY_DAYS = 30
+PRICE_HISTORY_DAY_OPTIONS = (30, 60, 90)
+CONF_CUSTOM_HOLIDAYS = "custom_holidays"
 DEFAULT_PRICE_STALE_HOURS = 168
 PRICE_STALE_HOUR_OPTIONS = (6, 12, 24, 48, 72, 120, 168, 336)
 CONF_CUSTOM_NAME = "custom_name"
@@ -88,6 +94,22 @@ SERVICE_CLEAR_STATION_CACHE = "clear_station_cache"
 SERVICE_COMPARE_STATIONS = "compare_stations"
 SERVICE_REFRESH_PRICES = "refresh_prices"
 SERVICE_SEARCH_REGISTRY = "search_registry"
+SERVICE_PREVIEW_STATION = "preview_station"
+SERVICE_GET_PRICE_HISTORY = "get_price_history"
+
+STATION_SERVICES = {
+    "food_beverage": "1",
+    "workshop": "2",
+    "parking": "3",
+    "dump_station": "4",
+    "playground": "5",
+    "atm": "6",
+    "disabled_access": "7",
+    "wifi": "8",
+    "tire_service": "9",
+    "car_wash": "10",
+    "ev_charging": "11",
+}
 
 CONF_TRACKED_FUELS = "tracked_fuels"
 CONF_TRACKED_SERVICE_MODES = "tracked_service_modes"
@@ -96,6 +118,11 @@ CONF_MARKET_SUMMARY_ENABLED = "market_summary_enabled"
 CONF_MARKET_SUMMARY_FUELS = "market_summary_fuels"
 CONF_MARKET_SUMMARY_SERVICE_MODE = "market_summary_service_mode"
 CONF_MARKET_SUMMARY_EXCLUDE_STALE = "market_summary_exclude_stale"
+CONF_MARKET_SUMMARY_STATION_TYPE = "market_summary_station_type"
+CONF_MARKET_SUMMARY_ONLY_OPEN = "market_summary_only_open"
+DEFAULT_MARKET_SUMMARY_ONLY_OPEN = False
+CONF_MARKET_SUMMARY_AREAS = "market_summary_areas"
+CONF_MARKET_SUMMARY_LABELS = "market_summary_labels"
 DEFAULT_MARKET_SUMMARY_ENABLED = True
 DEFAULT_MARKET_SUMMARY_SERVICE_MODE = ServiceMode.ANY
 DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE = False

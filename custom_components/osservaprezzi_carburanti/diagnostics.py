@@ -168,6 +168,12 @@ def _station_diagnostics(
             "last_update_success": coordinator.last_update_success,
             "last_refresh_from_cache": coordinator.last_refresh_from_cache,
             "station_not_found": coordinator.station_not_found,
+            "missing_from_registry": (
+                bool(data)
+                and not coordinator.station_not_found
+                and coordinator.csv_manager.is_data_available(coordinator.station_id)
+                and coordinator.csv_manager.get_station_by_id(coordinator.station_id) is None
+            ),
             "data_last_update": data.get("last_update"),
             "stale_fuel_count": stale_count,
             "next_scheduled_refresh": next_refresh,

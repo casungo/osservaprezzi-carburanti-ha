@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_CUSTOM_NAME, CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, ScheduleChangeType
 from .coordinator import CarburantiDataUpdateCoordinator
 from .data_helpers import station_detail_url, station_display_name
-from .schedule import compute_next_change
+from .schedule import compute_next_change, station_holidays
 
 _SUPPORTS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__annotations__", {})
 
@@ -175,6 +175,10 @@ class ScheduleAwareEntity(OsservaprezziBaseEntity):
         self._schedule_transition(dt_util.as_local(now))
         self.async_write_ha_state()
 
+    def _custom_holidays(self) -> frozenset[str]:
+        options = getattr(getattr(self.coordinator, "config_entry", None), "options", {})
+        return station_holidays(options, getattr(getattr(self, "_subentry", None), "data", {}))
+
     def _compute_next_change(
         self, now: datetime | None = None
     ) -> tuple[ScheduleChangeType, datetime | None]:
@@ -182,4 +186,4 @@ class ScheduleAwareEntity(OsservaprezziBaseEntity):
         opening_hours = (
             self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
         )
-        return compute_next_change(opening_hours, now or dt_util.now())
+        return compute_next_change(opening_hours, now or dt_util.now(), self._custom_holidays())

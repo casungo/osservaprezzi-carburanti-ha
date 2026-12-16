@@ -451,6 +451,7 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
             "station_id": "123",
             "brand": "Brand",
             "address": "Street",
+            "station_type": None,
             "fuels": {
                 "benzina_self": {
                     "price": 1.8,
@@ -463,6 +464,8 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
                     "price_direction": "up",
                     "price_is_stale": False,
                     "is_30d_low": None,
+                    "price_is_suspect": False,
+                    "vs_avg_30d_pct": None,
                 }
             },
         }
@@ -2125,3 +2128,121 @@ def test_remove_config_entry_device(identifier, allowed):
         asyncio.run(init_module.async_remove_config_entry_device(MagicMock(), entry, device))
         is allowed
     )
+
+
+def test_compare_stations_detour_cost_summary_and_suspects(monkeypatch) -> None:
+    monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    hass, registered_services = _build_hass_with_services()
+    monkeypatch.setattr(
+        price_module.dt_util,
+        "now",
+        lambda: datetime(2026, 6, 1, 8, tzinfo=UTC),
+    )
+    monkeypatch.setattr(price_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    first = FakeCoordinator()
+    first.data = {
+        "station_info": {
+            "id": "123",
+            "nomeImpianto": "Station Display",
+            "brand": "Brand",
+            "address": "Street",
+            "latitude": 42.0,
+            "longitude": 12.5,
+        },
+        "fuels": {
+            "benzina_self": {
+                "price": 1.8,
+                "is_self": True,
+                "last_update": "2026-06-01T08:00:00+02:00",
+            },
+            "benzina_servito": {
+                "price": 5.0,
+                "is_self": False,
+                "last_update": "2026-06-01T08:00:00+02:00",
+            },
+        },
+    }
+    hass.service_coordinators = {"entry_1": first}
+    hass.states = SimpleNamespace(
+        get=lambda entity_id: (
+            SimpleNamespace(attributes={"latitude": 41.9, "longitude": 12.5})
+            if entity_id == "zone.home"
+            else None
+        )
+    )
+    init_module._async_register_services(hass)
+
+    result = asyncio.run(
+        registered_services[services_module.SERVICE_COMPARE_STATIONS](
+            SimpleNamespace(
+                data={
+                    "origin_entity": "zone.home",
+                    "quantity": 12.5,
+                    "consumption_per_100km": 5,
+                    "round_trip": True,
+                    "exclude_suspect": True,
+                }
+            )
+        )
+    )
+
+    row = result["ranking"][0]
+    assert row["fuel_key"] == "benzina_self"
+    assert row["distance_km"] == 11.12
+    assert row["detour_cost_eur"] == 2.0
+    assert row["net_total_eur"] == 24.5
+    assert row["net_savings_eur"] == -2.0
+    assert row["savings_eur"] == 0.0
+    summary = result["summary"]
+    assert summary["eligible_count"] == 1
+    assert summary["excluded_suspect_count"] == 1
+    assert summary["excluded_closed_count"] == 0
+    assert summary["excluded_stale_count"] == 0
+    assert summary["cheapest"] is row
+    assert summary["most_expensive"] is row
+    assert summary["average_price"] == 1.8
+    assert summary["spread_eur"] == 0.0
+
+
+def test_compare_stations_sorts_by_freshness(monkeypatch) -> None:
+    monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    hass, registered_services = _build_hass_with_services()
+    monkeypatch.setattr(
+        price_module.dt_util,
+        "now",
+        lambda: datetime(2026, 6, 1, 8, tzinfo=UTC),
+    )
+    monkeypatch.setattr(price_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    older = FakeCoordinator()
+    older.data = {
+        "station_info": {"id": "1", "nomeImpianto": "Older"},
+        "fuels": {
+            "benzina_self": {
+                "price": 1.7,
+                "is_self": True,
+                "last_update": "2026-06-01T07:00:00+02:00",
+            }
+        },
+    }
+    newer = FakeCoordinator()
+    newer.data = {
+        "station_info": {"id": "2", "nomeImpianto": "Newer"},
+        "fuels": {
+            "benzina_self": {
+                "price": 1.8,
+                "is_self": True,
+                "last_update": "2026-06-01T09:00:00+02:00",
+            }
+        },
+    }
+    hass.service_coordinators = {"entry_1": older, "entry_2": newer}
+    init_module._async_register_services(hass)
+
+    result = asyncio.run(
+        registered_services[services_module.SERVICE_COMPARE_STATIONS](
+            SimpleNamespace(data={"sort_by": "freshness"})
+        )
+    )
+    assert [row["station_id"] for row in result["ranking"]] == ["2", "1"]

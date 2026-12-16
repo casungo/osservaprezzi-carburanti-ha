@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from statistics import mean, median
 from typing import Any, cast
 
@@ -16,6 +16,7 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.typing import StateType
@@ -36,17 +37,25 @@ from .const import (
     ATTR_STATION_BRAND,
     ATTR_STATION_NAME,
     ATTR_VALIDITY_DATE,
+    CONF_MARKET_SUMMARY_AREAS,
     CONF_MARKET_SUMMARY_ENABLED,
     CONF_MARKET_SUMMARY_EXCLUDE_STALE,
     CONF_MARKET_SUMMARY_FUELS,
+    CONF_MARKET_SUMMARY_LABELS,
+    CONF_MARKET_SUMMARY_ONLY_OPEN,
     CONF_MARKET_SUMMARY_SERVICE_MODE,
+    CONF_MARKET_SUMMARY_STATION_TYPE,
+    CONF_PRICE_HISTORY_DAYS,
     CONF_PRICE_STALE_HOURS,
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
     DEFAULT_MARKET_SUMMARY_ENABLED,
     DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
+    DEFAULT_MARKET_SUMMARY_ONLY_OPEN,
     DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
+    DEFAULT_PRICE_HISTORY_DAYS,
     DEFAULT_PRICE_STALE_HOURS,
+    DOMAIN,
     EVENT_CHEAPEST_CHANGED,
     HUB_UNIQUE_ID,
     MARKET_SUMMARY_FUELS,
@@ -65,7 +74,7 @@ from .data_helpers import (
     station_detail_url,
     station_display_name,
 )
-from .discovery import haversine_distance_km
+from .discovery import haversine_distance_km, station_type_matches
 from .entity import (
     OsservaprezziBaseEntity,
     ScheduleAwareEntity,
@@ -75,13 +84,19 @@ from .entity import (
 from .models import ProcessedFuel
 from .price_metadata import (
     finite_price,
+    parse_price_update,
     price_change_percentage,
     price_history_metadata,
     price_stale_at,
 )
 from .price_metadata import price_metadata as _price_metadata
 from .runtime import OsservaprezziConfigEntry, StationRuntimeData
-from .schedule import compute_next_change, has_valid_opening_hours, is_station_open
+from .schedule import (
+    compute_next_change,
+    has_valid_opening_hours,
+    is_station_open,
+    station_holidays,
+)
 
 PARALLEL_UPDATES = 0
 
@@ -166,6 +181,15 @@ class MarketPrice:
     subentry_id: str | None
     opening_hours: list[dict[str, Any]]
 
+    def sort_key(self) -> tuple[float, float, str]:
+        """Prefer the newest observation, then a stable station ID."""
+        updated = parse_price_update(self.updated)
+        return (
+            self.price,
+            -updated.timestamp() if updated is not None else float("inf"),
+            str(self.station.get("id") or ""),
+        )
+
 
 @dataclass(frozen=True)
 class MarketFuelSummary:
@@ -203,6 +227,12 @@ class MarketSummaryState:
         self.exclude_stale = entry.options.get(
             CONF_MARKET_SUMMARY_EXCLUDE_STALE, DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE
         )
+        self.only_open = entry.options.get(
+            CONF_MARKET_SUMMARY_ONLY_OPEN, DEFAULT_MARKET_SUMMARY_ONLY_OPEN
+        )
+        self.station_type = entry.options.get(CONF_MARKET_SUMMARY_STATION_TYPE, "")
+        self.areas = frozenset(entry.options.get(CONF_MARKET_SUMMARY_AREAS, ()))
+        self.labels = frozenset(entry.options.get(CONF_MARKET_SUMMARY_LABELS, ()))
         self.summaries: dict[str, MarketFuelSummary] = {}
         self.stale_excluded_counts: dict[str, int] = {}
         self.entities: dict[str, tuple[MarketSummarySensor, MarketSummarySensor]] = {}
@@ -254,6 +284,7 @@ class MarketSummaryState:
         allowed_fuels: Mapping[str, str],
         discovered: dict[str, str],
         next_expiry: datetime | None,
+        now: datetime | None,
     ) -> tuple[dict[str, MarketPrice], datetime | None]:
         """Collect the cheapest eligible price per fuel and track the next expiry."""
         data = coordinator.data or {}
@@ -266,6 +297,26 @@ class MarketSummaryState:
             **getattr(getattr(coordinator, "config_entry", None), "options", {}),
             **getattr(getattr(coordinator, "subentry", None), "data", {}),
         }
+        if not station_type_matches(station.get("station_type"), self.station_type):
+            return {}, next_expiry
+        if self.areas or self.labels:
+            device = dr.async_get(self.hass).async_get_device(
+                identifiers={(DOMAIN, coordinator.station_id)}
+            )
+            if device is None or (
+                (self.areas and device.area_id not in self.areas)
+                or (self.labels and self.labels.isdisjoint(device.labels))
+            ):
+                return {}, next_expiry
+        if now is not None:
+            holidays = station_holidays(coordinator.config_entry.options, coordinator.subentry.data)
+            change, transition = compute_next_change(data.get("opening_hours", []), now, holidays)
+            if transition is None and change == ScheduleChangeType.ALWAYS_OPEN:
+                transition = datetime.combine(now.date() + timedelta(days=1), time.min, now.tzinfo)
+            if transition is not None and (next_expiry is None or transition < next_expiry):
+                next_expiry = transition
+            if change not in (ScheduleChangeType.CLOSES_AT, ScheduleChangeType.ALWAYS_OPEN):
+                return {}, next_expiry
         stale_hours = _station_stale_hours(station_options)
         station_prices: dict[str, MarketPrice] = {}
         for key, info in fuels.items():
@@ -294,15 +345,16 @@ class MarketSummaryState:
                 if expiry is not None and (next_expiry is None or expiry < next_expiry):
                     next_expiry = expiry
             current = station_prices.get(fuel)
-            if current is None or price < current.price:
-                station_prices[fuel] = MarketPrice(
-                    price,
-                    station,
-                    mode,
-                    updated,
-                    getattr(getattr(coordinator, "subentry", None), "subentry_id", None),
-                    data.get("opening_hours", []),
-                )
+            candidate = MarketPrice(
+                price,
+                station,
+                mode,
+                updated,
+                getattr(getattr(coordinator, "subentry", None), "subentry_id", None),
+                data.get("opening_hours", []),
+            )
+            if current is None or candidate.sort_key() < current.sort_key():
+                station_prices[fuel] = candidate
         return station_prices, next_expiry
 
     @callback
@@ -329,9 +381,10 @@ class MarketSummaryState:
         allowed_fuels = self.selected_fuels or MARKET_SUMMARY_FUELS
         discovered = dict(self.selected_fuels)
         prices: dict[str, list[MarketPrice]] = {}
+        now = dt_util.now() if self.only_open else None
         for coordinator in self.coordinators:
             station_prices, next_expiry = self._collect_station_prices(
-                coordinator, allowed_fuels, discovered, next_expiry
+                coordinator, allowed_fuels, discovered, next_expiry, now
             )
             for fuel, candidate in station_prices.items():
                 prices.setdefault(fuel, []).append(candidate)
@@ -340,7 +393,7 @@ class MarketSummaryState:
         self.summaries = {}
         now = dt_util.now()
         for fuel, candidates in prices.items():
-            ordered = sorted(candidates, key=lambda item: item.price)
+            ordered = sorted(candidates, key=MarketPrice.sort_key)
             amounts = [candidate.price for candidate in ordered]
             self.summaries[fuel] = MarketFuelSummary(
                 cheapest=ordered[0],
@@ -905,8 +958,12 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         )
         today = dt_util.now().date()
         if fuel_info is not self._history_fuel or self._history_date != today:
+            options = getattr(getattr(self.coordinator, "config_entry", None), "options", {})
             self._history_metadata = price_history_metadata(
-                fuel_info.get("price"), fuel_info.get("price_history")
+                fuel_info.get("price"),
+                fuel_info.get("price_history"),
+                int(options.get(CONF_PRICE_HISTORY_DAYS, DEFAULT_PRICE_HISTORY_DAYS)),
+                today=today,
             )
             self._history_fuel = fuel_info
             self._history_date = today

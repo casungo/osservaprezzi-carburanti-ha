@@ -454,6 +454,7 @@ async def test_station_settings_inherit_hub_options(hass, monkeypatch) -> None:
             "price_stale_hours": "48",
             "tracked_fuels": ["Benzina", "Gasolio"],
             "tracked_service_modes": ["self", "served"],
+            "custom_holidays": [],
         }
         assert form["description_placeholders"] == {"next_run": "2026-10-19 07:00 CEST"}
         await save_stale_hours(form, "72")

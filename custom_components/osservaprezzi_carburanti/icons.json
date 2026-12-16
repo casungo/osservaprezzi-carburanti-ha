@@ -326,6 +326,12 @@
     },
     "search_registry": {
       "service": "mdi:magnify"
+    },
+    "preview_station": {
+      "service": "mdi:eye"
+    },
+    "get_price_history": {
+      "service": "mdi:history"
     }
   }
 }

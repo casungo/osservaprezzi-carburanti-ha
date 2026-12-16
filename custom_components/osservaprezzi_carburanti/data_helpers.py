@@ -9,12 +9,27 @@ from urllib.parse import quote
 
 from .const import ServiceMode
 
-_WEIGHT_BASED_FUEL = re.compile(r"\b(?:biometano|metano|l-gnc|gnl|lng|cng)", re.IGNORECASE)
+_WEIGHT_BASED_FUEL = re.compile(
+    r"\b(?:biometano|metano|l-gnc|gnc|gnl|lng|cng|idrogeno|hydrogen|h2)", re.IGNORECASE
+)
 
 
 def market_fuel_slug(fuel_name: str) -> str:
     """Return the normalized Market Summary fuel identifier."""
     return re.sub(r"[^a-z0-9]+", "_", fuel_name.strip().lower()).strip("_")
+
+
+_FUEL_FAMILY_PATTERNS = {
+    "petrol": re.compile(r"\b(?:benzina|petrol|gasoline|super|e5|e10)\b", re.I),
+    "diesel": re.compile(r"\b(?:gasolio|diesel|hvo|hvolution|b7|b10)\b", re.I),
+    "lpg": re.compile(r"\b(?:gpl|lpg)\b", re.I),
+    "methane": re.compile(r"\b(?:metano|biometano|gnc|gnl|lng|cng|methane)\b", re.I),
+}
+
+
+def matches_fuel_family(fuel_name: str, family: str) -> bool:
+    """Match the MIMIT fuel name to the requested fuel family."""
+    return bool(_FUEL_FAMILY_PATTERNS[family].search(fuel_name.replace("_", " ")))
 
 
 def fuel_unit(fuel_name: str) -> str:

@@ -27,9 +27,11 @@ from homeassistant.data_entry_flow import FlowContext, FlowHandler, FlowResult
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry
 from homeassistant.helpers.selector import (
+    AreaSelector,
     BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
+    LabelSelector,
     LocationSelector,
     LocationSelectorConfig,
     NumberSelector,
@@ -38,6 +40,7 @@ from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
+    TextSelector,
 )
 from homeassistant.util import dt as dt_util
 
@@ -48,11 +51,19 @@ from .api import (
 )
 from .const import (
     CONF_CRON_EXPRESSION,
+    CONF_CUSTOM_HOLIDAYS,
     CONF_CUSTOM_NAME,
+    CONF_DEFAULT_CONSUMPTION,
+    CONF_DEFAULT_REFUEL_QUANTITY,
+    CONF_MARKET_SUMMARY_AREAS,
     CONF_MARKET_SUMMARY_ENABLED,
     CONF_MARKET_SUMMARY_EXCLUDE_STALE,
     CONF_MARKET_SUMMARY_FUELS,
+    CONF_MARKET_SUMMARY_LABELS,
+    CONF_MARKET_SUMMARY_ONLY_OPEN,
     CONF_MARKET_SUMMARY_SERVICE_MODE,
+    CONF_MARKET_SUMMARY_STATION_TYPE,
+    CONF_PRICE_HISTORY_DAYS,
     CONF_PRICE_STALE_HOURS,
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
@@ -60,11 +71,14 @@ from .const import (
     DEFAULT_CRON_EXPRESSION,
     DEFAULT_MARKET_SUMMARY_ENABLED,
     DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
+    DEFAULT_MARKET_SUMMARY_ONLY_OPEN,
     DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
+    DEFAULT_PRICE_HISTORY_DAYS,
     DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     HUB_UNIQUE_ID,
     MARKET_SUMMARY_FUELS,
+    PRICE_HISTORY_DAY_OPTIONS,
     PRICE_STALE_HOUR_OPTIONS,
     SUBENTRY_TYPE_STATION,
     ServiceMode,
@@ -84,6 +98,7 @@ from .runtime import (
     StationRuntimeData,
     cache_validated_station,
 )
+from .schedule import valid_custom_holidays
 
 # HA 2026.10 switched its config flow schemas to Probatio.
 if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 10):
@@ -118,6 +133,7 @@ REFRESH_SCHEDULES = {
     "twice_daily": "30 7,19 * * *",
     "every_six_hours": "0 */6 * * *",
     "weekdays": "0 8 * * 1-5",
+    "mimit_smart": "45 8,13,19 * * *",
 }
 DISCOVERY_STEPS = ["home", "coordinates", "zone", "area", "station_id"]
 STATION_DEFAULTS = {
@@ -357,6 +373,23 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         if user_input is not None:
             try:
                 station_id = str(user_input.get(CONF_STATION_ID) or "")
+                if self._is_multiple_selection() and step_id == "station_id":
+                    raw_tokens = station_id.replace(",", " ").split()
+                    station_ids = list(
+                        dict.fromkeys(
+                            _normalize_station_id(token) or token for token in raw_tokens
+                        )
+                    )
+                    if len(station_ids) > 1:
+                        if self._configured_station_ids().intersection(station_ids):
+                            return self.async_abort(reason="already_configured")
+                        stations = {
+                            value: await _validate_station(self.hass, value)
+                            for value in station_ids
+                        }
+                        return await self._async_create_selected_stations(station_ids, stations)
+                    if station_ids:
+                        station_id = station_ids[0]
                 return await self._async_create_station_entry(station_id)
             except InvalidStation:
                 errors[CONF_STATION_ID] = "invalid_station"
@@ -987,6 +1020,8 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                 errors[CONF_PRICE_STALE_HOURS] = "invalid_stale_hours"
             if schedule != "custom" and schedule not in REFRESH_SCHEDULES:
                 errors[CONF_REFRESH_SCHEDULE] = "invalid_schedule"
+            if not valid_custom_holidays(form_input.get(CONF_CUSTOM_HOLIDAYS, ())):
+                errors[CONF_CUSTOM_HOLIDAYS] = "invalid_custom_holidays"
             if not errors:
                 self._hub_options = {
                     **current,
@@ -1001,6 +1036,13 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                         for mode in form_input.get(CONF_TRACKED_SERVICE_MODES) or []
                     ],
                 }
+                if CONF_PRICE_HISTORY_DAYS in form_input:
+                    self._hub_options[CONF_PRICE_HISTORY_DAYS] = int(
+                        form_input[CONF_PRICE_HISTORY_DAYS]
+                    )
+                for key in (CONF_DEFAULT_REFUEL_QUANTITY, CONF_DEFAULT_CONSUMPTION):
+                    if key not in form_input:
+                        self._hub_options.pop(key, None)
                 for key in (CONF_TRACKED_FUELS, CONF_MARKET_SUMMARY_FUELS):
                     if key in self._hub_options:
                         self._hub_options[key] = _normalize_fuel_list(
@@ -1084,14 +1126,44 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                         field(
                             CONF_MARKET_SUMMARY_EXCLUDE_STALE, DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE
                         ): BooleanSelector(),
+                        field(
+                            CONF_MARKET_SUMMARY_ONLY_OPEN, DEFAULT_MARKET_SUMMARY_ONLY_OPEN
+                        ): BooleanSelector(),
+                        vol.Optional(
+                            CONF_MARKET_SUMMARY_STATION_TYPE,
+                            default=current.get(CONF_MARKET_SUMMARY_STATION_TYPE, ""),
+                        ): TextSelector(),
+                        vol.Optional(
+                            CONF_MARKET_SUMMARY_AREAS,
+                            default=current.get(CONF_MARKET_SUMMARY_AREAS, []),
+                        ): AreaSelector({"multiple": True}),
+                        vol.Optional(
+                            CONF_MARKET_SUMMARY_LABELS,
+                            default=current.get(CONF_MARKET_SUMMARY_LABELS, []),
+                        ): LabelSelector({"multiple": True}),
                     },
                 ),
+                vol.Optional(
+                    CONF_CUSTOM_HOLIDAYS, default=current.get(CONF_CUSTOM_HOLIDAYS, [])
+                ): TextSelector({"multiple": True}),
+                vol.Required(
+                    CONF_PRICE_HISTORY_DAYS,
+                    default=str(current.get(CONF_PRICE_HISTORY_DAYS, DEFAULT_PRICE_HISTORY_DAYS)),
+                ): SelectSelector(
+                    SelectSelectorConfig(options=[str(days) for days in PRICE_HISTORY_DAY_OPTIONS])
+                ),
+                **{
+                    vol.Optional(key): NumberSelector(
+                        NumberSelectorConfig(min=0, step="any", mode=NumberSelectorMode.BOX)
+                    )
+                    for key in (CONF_DEFAULT_REFUEL_QUANTITY, CONF_DEFAULT_CONSUMPTION)
+                },
             }
         )
         return self.async_show_form(
             step_id="init",
             errors=errors,
-            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or dict(current)),
             description_placeholders={"next_run": _next_run(current_cron)},
         )
 
@@ -1244,8 +1316,11 @@ class StationSubentryFlow(
                 errors[CONF_PRICE_STALE_HOURS] = "invalid_stale_hours"
             if schedule != "custom" and schedule not in REFRESH_SCHEDULES:
                 errors[CONF_REFRESH_SCHEDULE] = "invalid_schedule"
+            if not valid_custom_holidays(user_input.get(CONF_CUSTOM_HOLIDAYS, ())):
+                errors[CONF_CUSTOM_HOLIDAYS] = "invalid_custom_holidays"
             if not errors:
                 self._station_settings = {
+                    CONF_CUSTOM_HOLIDAYS: user_input.get(CONF_CUSTOM_HOLIDAYS, []),
                     CONF_PRICE_STALE_HOURS: stale_hours,
                     CONF_TRACKED_FUELS: _normalize_fuel_list(
                         user_input.get(CONF_TRACKED_FUELS) or []
@@ -1290,6 +1365,10 @@ class StationSubentryFlow(
                         options=self._fuel_options(tracked_fuels), multiple=True, custom_value=True
                     )
                 ),
+                vol.Optional(
+                    CONF_CUSTOM_HOLIDAYS,
+                    default=self._get_reconfigure_subentry().data.get(CONF_CUSTOM_HOLIDAYS, []),
+                ): TextSelector({"multiple": True}),
                 vol.Optional(
                     CONF_TRACKED_SERVICE_MODES,
                     default=[
@@ -1344,7 +1423,14 @@ class StationSubentryFlow(
     def _save_station_settings(self, settings: dict[str, Any]) -> SubentryFlowResult:
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
-        data = {key: value for key, value in subentry.data.items() if key not in STATION_DEFAULTS}
+        custom_holidays = settings.pop(CONF_CUSTOM_HOLIDAYS, None)
+        data = {
+            key: value
+            for key, value in subentry.data.items()
+            if key not in STATION_DEFAULTS and key != CONF_CUSTOM_HOLIDAYS
+        }
+        if custom_holidays:
+            data[CONF_CUSTOM_HOLIDAYS] = custom_holidays
         for key, value in settings.items():
             hub_value = entry.options.get(key, STATION_DEFAULTS[key])
             if key == CONF_TRACKED_FUELS:

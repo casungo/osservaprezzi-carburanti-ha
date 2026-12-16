@@ -16,7 +16,7 @@ from .coordinator import CarburantiDataUpdateCoordinator
 from .entity import _get_available_service_ids, station_id_for_device
 from .price_metadata import finite_price, price_stale_at
 from .runtime import OsservaprezziConfigEntry
-from .schedule import has_valid_opening_hours, is_station_open
+from .schedule import has_valid_opening_hours, is_station_open, station_holidays
 
 if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 10):
     import probatio as vol
@@ -112,7 +112,14 @@ def async_condition_from_config(hass: HomeAssistant, config: ConfigType) -> Cond
                     return _has_prices(station.coordinator, condition_type)
                 return (
                     has_valid_opening_hours(data)
-                    and is_station_open(data["opening_hours"], dt_util.now())
+                    and is_station_open(
+                        data["opening_hours"],
+                        dt_util.now(),
+                        station_holidays(
+                            station.coordinator.config_entry.options,
+                            station.coordinator.subentry.data,
+                        ),
+                    )
                     == _OPENING_CONDITIONS[condition_type]
                 )
         return False

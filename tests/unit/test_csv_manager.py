@@ -918,7 +918,7 @@ def test_update_logs_exception_type_for_empty_timeout_error(tmp_path, caplog):
         assert asyncio.run(csv_manager.async_update_csv_data(force_update=True)) is False
 
     timeout = csv_manager.session.calls[0][1]["timeout"]
-    assert timeout.total == 60
+    assert timeout.total == csv_module.CSV_DOWNLOAD_TIMEOUT_SECONDS
     assert timeout.connect == csv_module.CSV_CONNECT_TIMEOUT_SECONDS
     assert "Error updating CSV data: TimeoutError" in caplog.text
 

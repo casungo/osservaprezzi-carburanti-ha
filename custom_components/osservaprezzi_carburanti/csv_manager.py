@@ -42,6 +42,8 @@ CACHE_VERSION = "3.0"
 _LEGACY_CACHE_VERSION = "2.0"
 CSV_INIT_RETRY_COOLDOWN_SECONDS = 300
 CSV_CONNECT_TIMEOUT_SECONDS = 15
+# The 3.5 MB MIMIT export regularly needs 45-90 s on slow lines; 60 s aborted valid downloads.
+CSV_DOWNLOAD_TIMEOUT_SECONDS = 120
 CSV_IDLE_EVICTION_SECONDS = 300
 CSV_MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
 CSV_DOWNLOAD_CHUNK_BYTES = 64 * 1024
@@ -342,7 +344,7 @@ class CSVStationManager:
                 CSV_URL,
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(
-                    total=60,
+                    total=CSV_DOWNLOAD_TIMEOUT_SECONDS,
                     connect=CSV_CONNECT_TIMEOUT_SECONDS,
                 ),
             ) as response:

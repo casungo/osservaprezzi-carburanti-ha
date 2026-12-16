@@ -317,13 +317,15 @@ def _listeners(hass: HomeAssistant) -> int:
     return sum(len(c._listeners) for c in _coordinators(hass))
 
 
-def _parse_probe_csv(manager: Any, csv_content: str) -> tuple[bool, ...]:
+def _parse_probe_csv(manager: Any, csv_content: str) -> tuple[bool, dict[str, Any]]:
     """Parse a CSV snapshot with either the stream-based or the string-based parser."""
+    result: tuple[Any, ...]
     try:
-        return manager._parse_csv_content_to_cache(io.StringIO(csv_content))
+        result = manager._parse_csv_content_to_cache(io.StringIO(csv_content))
     except TypeError:
         # Releases before 3.0 take the CSV text directly and return 3 values.
-        return manager._parse_csv_content_to_cache(csv_content)
+        result = manager._parse_csv_content_to_cache(csv_content)
+    return bool(result[0]), result[2]
 
 
 async def _measure(
@@ -430,9 +432,9 @@ async def _measure(
         phase["value"] = "parse"
         for _ in range(repeats):
             started = time.perf_counter()
-            success, _, parsed = (
-                await hass.async_add_executor_job(_parse_probe_csv, manager, csv_content)
-            )[:3]
+            success, parsed = await hass.async_add_executor_job(
+                _parse_probe_csv, manager, csv_content
+            )
             if not success or len(parsed) != registry_count:
                 raise AssertionError("CSV parse was inconsistent")
             parse_times.append((time.perf_counter() - started) * 1000)

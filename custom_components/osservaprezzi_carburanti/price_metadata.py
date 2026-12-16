@@ -99,6 +99,8 @@ def price_metadata(
 def price_history_metadata(
     price: float | None,
     history: object,
+    *,
+    today: date | None = None,
 ) -> dict[str, Any]:
     """Return finite statistics for recorded prices."""
     prices: list[float] = []
@@ -124,9 +126,9 @@ def price_history_metadata(
     maximum = max(prices) if prices else None
     average = round(sum(value / len(prices) for value in prices), 3) if prices else None
     history_days = len(dated_prices)
-    today = dt_util.now().date()
-    cutoff = today - timedelta(days=6)
-    recent = [value for day, value in dated_prices.items() if cutoff <= day <= today]
+    current_day = today if today is not None else dt_util.now().date()
+    cutoff = current_day - timedelta(days=6)
+    recent = [value for day, value in dated_prices.items() if cutoff <= day <= current_day]
     average_7d = round(sum(value / len(recent) for value in recent), 3) if recent else None
     current = finite_price(price)
     return {

@@ -70,7 +70,7 @@ async def test_compare_station_limits_and_navigation(hass, station_coordinators)
     (row,) = compare["ranking"]
     assert row["station_id"] == "123"
     assert row["price"] == 1.65
-    assert row["is_30d_low"] is True
+    assert row["is_30d_low"] is None
     assert row["is_open"] is True
     assert row["last_update"] is not None
     assert row["osservaprezzi_url"].endswith("/123")

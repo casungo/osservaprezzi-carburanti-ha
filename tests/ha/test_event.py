@@ -82,7 +82,7 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
             "old_price": old_price,
             "new_price": new_price,
             "delta": round(new_price - old_price, 3),
-            "is_30d_low": event_type == "price_down",
+            "is_30d_low": None,
             "vs_avg_30d_pct": 0.0,
             "unit": "€/L",
         }

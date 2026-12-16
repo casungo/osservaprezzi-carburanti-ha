@@ -496,7 +496,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                     or fuel_display_name(fuel_name).lower() in tracked_fuels
                 )
             ):
-                metadata = price_history_metadata(finite_new_price, history)
+                metadata = price_history_metadata(finite_new_price, history, today=now.date())
                 bus.async_fire(
                     EVENT_PRICE_CHANGED,
                     {

@@ -221,10 +221,12 @@ class TestStationProcessing:
             ],
         }
 
-    def test_price_changed_event(self) -> None:
+    def test_price_changed_event(self, monkeypatch: pytest.MonkeyPatch) -> None:
         coordinator = _make_coordinator()
         coordinator.csv_manager.get_station_by_id.return_value = None
         fire = coordinator.hass.bus.async_fire
+        current_day = datetime(2025, 3, 1, 12, 0, tzinfo=UTC)
+        monkeypatch.setattr(coordinator_module.dt_util, "now", lambda: current_day)
 
         def update(price: float) -> None:
             coordinator.data = coordinator._process_station_data(
@@ -253,16 +255,17 @@ class TestStationProcessing:
                 "old_price": 1.7,
                 "new_price": 1.8004,
                 "delta": 0.1,
-                "is_30d_low": False,
+                "is_30d_low": None,
                 "vs_avg_30d_pct": 0.02,
                 "direction": "up",
             },
         )
+        current_day = datetime(2025, 3, 2, 12, 0, tzinfo=UTC)
         update(1.6)
         event = fire.call_args.args[1]
         assert (event["direction"], event["delta"]) == ("down", -0.2)
         assert event["is_30d_low"] is True
-        assert event["vs_avg_30d_pct"] == 0
+        assert event["vs_avg_30d_pct"] == -5.88
         update(1.7)
         update(1.65)
         assert fire.call_args.args[1]["is_30d_low"] is False

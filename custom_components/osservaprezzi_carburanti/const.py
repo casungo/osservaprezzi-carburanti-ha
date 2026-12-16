@@ -36,6 +36,8 @@ CSV_REGISTRY_STALE_ISSUE = "csv_registry_stale"
 SUBENTRY_TYPE_STATION = "station"
 CONF_MIGRATED_TO_HUB = "_migrated_to_hub"
 EVENT_PRICE_CHANGED = "osservaprezzi_carburanti_price_changed"
+EVENT_STATION_OPENING_CHANGED = "osservaprezzi_carburanti_station_opening_changed"
+EVENT_CHEAPEST_CHANGED = "osservaprezzi_carburanti_cheapest_changed"
 
 # Station config
 CONF_STATION_ID = "station_id"
@@ -82,6 +84,7 @@ ATTR_PRICE_IS_STALE = "price_is_stale"
 
 SERVICE_FORCE_CSV_UPDATE = "force_csv_update"
 SERVICE_CLEAR_CACHE = "clear_cache"
+SERVICE_CLEAR_STATION_CACHE = "clear_station_cache"
 SERVICE_COMPARE_STATIONS = "compare_stations"
 SERVICE_REFRESH_PRICES = "refresh_prices"
 SERVICE_SEARCH_REGISTRY = "search_registry"

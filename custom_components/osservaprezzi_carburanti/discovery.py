@@ -24,6 +24,8 @@ class StationCandidate:
     province: str | None
     station_type: str | None
     distance_km: float | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 def haversine_distance_km(
@@ -88,9 +90,10 @@ def _station_matches_filters(
         if text_filter not in searchable:
             return False
 
-    return not (
-        station_type and station_type not in normalize_search_text(station.get("station_type"))
-    )
+    actual_type = normalize_search_text(station.get("station_type")).strip()
+    if station_type in {"stradale", "autostradale"}:
+        return station_type == actual_type
+    return not station_type or station_type in actual_type
 
 
 def _candidate_from_station(
@@ -117,6 +120,8 @@ def _candidate_from_station(
         province=_optional_text(station.get("province")),
         station_type=_optional_text(station.get("station_type")),
         distance_km=distance_km,
+        latitude=as_coordinate(station.get("latitude"), -90, 90),
+        longitude=as_coordinate(station.get("longitude"), -180, 180),
     )
 
 

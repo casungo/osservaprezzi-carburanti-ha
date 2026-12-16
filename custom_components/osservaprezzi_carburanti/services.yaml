@@ -1,17 +1,39 @@
 force_csv_update:
 clear_cache:
+clear_station_cache:
+  fields:
+    station_ids:
+      required: true
+      example: ["54233"]
+      selector:
+        text:
+          multiple: true
 compare_stations:
   target:
     entity:
       integration: osservaprezzi_carburanti
   fields:
-    fuel_type:
-      required: false
+    station_ids:
+      example: ["54233", "54234"]
       selector:
         text:
+          multiple: true
+    fuel_type:
+      example: Benzina
+      selector:
+        select:
+          custom_value: true
+          options:
+            - Benzina
+            - Gasolio
+            - GPL
+            - Metano
+            - HVO
+            - GNL
+            - Blue Diesel
     service_mode:
-      required: false
       default: any
+      example: self
       selector:
         select:
           translation_key: service_mode
@@ -20,18 +42,18 @@ compare_stations:
             - self
             - served
     exclude_stale:
-      required: false
       default: false
+      example: true
       selector:
         boolean:
     only_open:
-      required: false
       default: false
+      example: true
       selector:
         boolean:
     quantity:
-      required: false
       default: 0
+      example: 30
       selector:
         number:
           min: 0
@@ -39,21 +61,30 @@ compare_stations:
           step: any
           mode: box
     sort_by:
-      required: false
       default: price
+      example: price
       selector:
         select:
           translation_key: compare_sort_by
           options:
             - price
             - distance
+    limit:
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
     location:
-      required: false
+      example:
+        latitude: 41.9028
+        longitude: 12.4964
       selector:
         location:
           radius: false
     zone:
-      required: false
+      example: zone.home
       selector:
         entity:
           filter:
@@ -64,47 +95,60 @@ refresh_prices:
       integration: osservaprezzi_carburanti
   fields:
     station_ids:
-      required: false
-      example:
-        - "54233"
-        - "54234"
+      example: ["54233", "54234"]
       selector:
         text:
           multiple: true
+    continue_on_error:
+      default: false
+      example: true
+      selector:
+        boolean:
 search_registry:
   fields:
     query:
-      required: false
+      example: Via Appia
       selector:
         text:
     municipality:
-      required: false
+      example: Roma
       selector:
         text:
     province:
-      required: false
+      example: RM
       selector:
         text:
     station_type:
-      required: false
+      example: Stradale
       selector:
-        text:
+        select:
+          custom_value: true
+          options:
+            - Stradale
+            - Autostradale
+    exclude_configured:
+      default: false
+      example: true
+      selector:
+        boolean:
     limit:
-      required: false
       default: 20
+      example: 10
       selector:
         number:
           min: 1
           max: 50
           mode: box
     location:
-      required: false
+      example:
+        latitude: 41.9028
+        longitude: 12.4964
       selector:
         location:
           radius: false
     radius_km:
-      required: false
       default: 5.0
+      example: 10
       selector:
         number:
           min: 0.1
@@ -113,7 +157,7 @@ search_registry:
           unit_of_measurement: km
           mode: box
     zone:
-      required: false
+      example: zone.home
       selector:
         entity:
           filter:

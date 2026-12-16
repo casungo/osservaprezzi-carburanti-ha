@@ -116,7 +116,7 @@ La [guida alla migrazione a v3](./docs/migration-v3.md) descrive i passaggi dell
 - `station_id` è sempre una stringa (`str`) nelle azioni, negli eventi e negli attributi del Market Summary.
 - Usa `service_mode` (`self` o `served`) al posto di `is_self_service` sui sensori dei prezzi carburante e al posto di `is_self` nell’evento `osservaprezzi_carburanti_price_changed` e nei risultati di `compare_stations`.
 - In `compare_stations`, `sort_by: distance` richiede `location` o `zone`. Se mancano entrambi, l’azione genera l’errore di validazione `distance_sort_requires_origin`.
-- `force_csv_update` e `clear_cache` richiedono privilegi di amministratore Home Assistant quando invocati da un utente (le automazioni eseguite in contesto di sistema continuano a funzionare normalmente).
+- `force_csv_update`, `clear_cache` e `clear_station_cache` richiedono privilegi di amministratore Home Assistant quando invocati da un utente (le automazioni eseguite in contesto di sistema continuano a funzionare normalmente).
 
 ---
 
@@ -145,11 +145,14 @@ Tutte le azioni sono registrate globalmente sotto `osservaprezzi_carburanti`. Le
 
 | Azione | Risposta | Descrizione |
 | --- | --- | --- |
-| `compare_stations` | Obbligatoria (`stations`, `ranking`) | Confronta le stazioni caricate e restituisce una classifica con `subentry_id` e l’unità di prezzo `unit`. Usa `target:` (incluso `exclude` su HA 2026.11+) per limitare il confronto per entità, dispositivo, area, piano o etichetta. Supporta `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `quantity` (litri o chilogrammi a seconda del carburante, per calcolare `estimated_total_eur` e `savings_eur`, confrontando solo prezzi con la stessa unità), `sort_by` (`price`/`distance`) e origine (selettore mappa `location` o `zone`). `sort_by: distance` richiede `location` o `zone`. |
-| `refresh_prices` | Opzionale (`refreshed_station_ids`, `refreshed_count`) | Aggiorna tutte le stazioni attive, oppure solo quelle selezionate con `target:` (incluso `exclude`) o `data.station_ids`. Segnala errore se non riesce a recuperare dati aggiornati. |
-| `search_registry` | Obbligatoria (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Cerca nel registro locale in cache con filtri (`municipality`, `province`, `query`, `station_type`) e ricerca facoltativa per vicinanza (selettore mappa `location` o `zone`, con `radius_km`), fino a `limit` (1–50), indicando le stazioni già configurate. Se ometti `radius_km`, la ricerca usa il valore di `location.radius` (in metri) se presente e valido, altrimenti 5 km. I risultati per vicinanza includono `distance_km`. |
+| `compare_stations` | Obbligatoria (`stations`, `ranking`) | Confronta le stazioni caricate e restituisce una classifica con `subentry_id` e l’unità di prezzo `unit`. Usa `target:` (incluso `exclude` su HA 2026.11+) per limitare il confronto per entità, dispositivo, area, piano o etichetta. Supporta `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `quantity` (litri o chilogrammi a seconda del carburante, per calcolare `estimated_total_eur` e `savings_eur`, confrontando solo prezzi con la stessa unità), `sort_by` (`price`/`distance`) e origine (selettore mappa `location` o `zone`). `sort_by: distance` richiede `location` o `zone`. Puoi usare `station_ids` e limitare la classifica con `limit` (1–100). Le righe includono coordinate, link, apertura, variazione del prezzo, minimo a 30 giorni e data del prezzo. |
+| `refresh_prices` | Opzionale (`refreshed_station_ids`, `refreshed_count`) | Aggiorna tutte le stazioni attive, oppure solo quelle selezionate con `target:` (incluso `exclude`) o `data.station_ids`. Segnala errore se non riesce a recuperare dati aggiornati. Con `continue_on_error: true`, restituisce anche `failed_station_ids` e `failed_count`. |
+| `search_registry` | Obbligatoria (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Cerca nel registro locale in cache con filtri (`municipality`, `province`, `query`, `station_type`) e ricerca facoltativa per vicinanza (selettore mappa `location` o `zone`, con `radius_km`), fino a `limit` (1–50), indicando le stazioni già configurate. Se ometti `radius_km`, la ricerca usa il valore di `location.radius` (in metri) se presente e valido, altrimenti 5 km. I risultati includono coordinate e link. `exclude_configured: true` esclude le stazioni già configurate. `total_matches` conta tutte le corrispondenze e `truncated` indica se il limite ne ha escluse alcune. I risultati per vicinanza includono `distance_km`. |
 | `force_csv_update` | Nessuna | Solo amministratori. Scarica subito il CSV ufficiale dell'anagrafica MIMIT e aggiorna tutte le stazioni caricate. |
 | `clear_cache` | Nessuna | Solo amministratori. Svuota la cache CSV condivisa, scarica una copia nuova e aggiorna tutte le stazioni caricate. |
+| `clear_station_cache` | Nessuna | Solo amministratori. Elimina la copia locale e azzera lo storico prezzi delle stazioni caricate indicate in `station_ids`. |
+
+La [guida per Assist e gli annunci vocali](./docs/assist.md) include un’automazione e due script in italiano.
 
 <details>
 <summary>Esempi YAML per le azioni</summary>
@@ -202,16 +205,21 @@ response_variable: registry_results
 
 Quando il prezzo di un carburante monitorato cambia durante un aggiornamento, l’integrazione emette `osservaprezzi_carburanti_price_changed` con:
 
-`station_id`, `subentry_id`, `station_name`, `fuel`, `fuel_key`, `fuel_name`, `service_mode` (`self` o `served`), `old_price`, `new_price`, `delta`, `unit` (`€/L` o `€/kg`) e `direction` (`up` o `down`).
+`station_id`, `subentry_id`, `station_name`, `fuel`, `fuel_key`, `fuel_name`, `service_mode` (`self` o `served`), `old_price`, `new_price`, `delta`, `unit` (`€/L` o `€/kg`), `direction` (`up` o `down`), `is_30d_low` e `vs_avg_30d_pct`.
 
 L’evento sul bus e l’entità **Variazione prezzo** della stazione rispettano i filtri effettivi `tracked_fuels` e `tracked_service_modes`. L’entità espone gli attributi pubblici della stazione, del carburante (`fuel_key`), della modalità di servizio e dei prezzi. Usala per avviare automazioni con `price_up` o `price_down`.
 
-### Trigger e condizioni del dispositivo
+### Cambio della stazione più economica
+
+Quando cambia la stazione più economica per un carburante nel Riepilogo prezzi, l’evento `osservaprezzi_carburanti_cheapest_changed` espone `fuel`, `unit`, `old_station_id`, `old_station_name`, `old_price`, `new_station_id`, `new_station_name` e `new_price`.
+
+### Automazioni dispositivo
 
 Ogni dispositivo stazione espone anche automazioni native di dispositivo in Home Assistant:
 
-- **Trigger**: **Il prezzo del carburante cambia** (`price_changed`), **Il prezzo del carburante diminuisce** (`price_decreased`) e **Il prezzo del carburante aumenta** (`price_increased`), con il payload dell’evento disponibile in `trigger.event.data`.
-- **Condizioni**: **Il distributore è aperto** (`is_open`) e **Il distributore è chiuso** (`is_closed`), valutate sugli orari locali della stazione (restituiscono falso se la stazione non è caricata o non ha orari validi).
+- **Trigger**: **Il prezzo del carburante cambia** (`price_changed`), **Il prezzo del carburante diminuisce** (`price_decreased`) **Il prezzo del carburante aumenta** (`price_increased`) e **Il prezzo del carburante scende al minimo degli ultimi 30 giorni** (`reached_30d_low`). Puoi filtrare per carburante e modalità di servizio. Sono disponibili anche **La stazione apre** e **La stazione chiude**, basati sul sensore di apertura. Leggi i dati dell’evento in `trigger.event.data`.
+- **Condizioni**: **Il distributore è aperto** (`is_open`) e **Il distributore è chiuso** (`is_closed`), valutate sugli orari locali della stazione (restituiscono falso se la stazione non è caricata o non ha orari validi). Puoi anche verificare se almeno un prezzo è obsoleto, se tutti i prezzi sono aggiornati o se la stazione offre un servizio.
+- **Azione** **Aggiorna i prezzi della stazione** (`refresh_prices`).
 
 ### Blueprint
 

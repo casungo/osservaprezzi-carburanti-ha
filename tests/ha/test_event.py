@@ -9,7 +9,11 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from custom_components.osservaprezzi_carburanti.const import DOMAIN, EVENT_PRICE_CHANGED
+from custom_components.osservaprezzi_carburanti.const import (
+    DOMAIN,
+    EVENT_CHEAPEST_CHANGED,
+    EVENT_PRICE_CHANGED,
+)
 from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationManager
 from tests.ha.test_hub import hub
 from tests.ha.test_init import _station_payload
@@ -78,10 +82,12 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
             "old_price": old_price,
             "new_price": new_price,
             "delta": round(new_price - old_price, 3),
+            "is_30d_low": event_type == "price_down",
+            "vs_avg_30d_pct": 0.0,
             "unit": "€/L",
         }
         assert {key: state.attributes[key] for key in expected_attributes} == expected_attributes
-        assert payload["fuel_key"] == expected_attributes["fuel_key"]
+        assert {key: payload[key] for key in expected_attributes} == expected_attributes
         assert {"subentry_id", "is_self", "direction"}.isdisjoint(state.attributes)
         assert hass.states.get(entities["456"]) == other_state
 
@@ -116,3 +122,48 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.bus.async_listeners().get(EVENT_PRICE_CHANGED, 0) == listener_count
+
+
+async def test_market_summary_emits_when_the_cheapest_station_changes(hass, monkeypatch):
+    prices = {"123": 1.65, "456": 1.75}
+
+    async def station_payload(hass, station_id):
+        payload = _station_payload(station_id)
+        payload["nomeImpianto"] = f"Stazione {station_id}"
+        payload["fuels"][0]["price"] = prices[station_id]
+        payload["fuels"][0]["insertDate"] = dt_util.utcnow().isoformat()
+        return payload
+
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data", station_payload
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    events = []
+    hass.bus.async_listen(EVENT_CHEAPEST_CHANGED, events.append)
+    entry = hub(*prices)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not events
+
+    stations = {station.station_id: station for station in entry.runtime_data.stations.values()}
+    prices["123"] = 1.70
+    await stations["123"].coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert not events
+
+    prices["456"] = 1.60
+    await stations["456"].coordinator.async_refresh()
+    await hass.async_block_till_done()
+    (event,) = events
+    assert event.data == {
+        "fuel": "benzina",
+        "unit": "€/L",
+        "old_station_id": "123",
+        "old_station_name": "Stazione 123",
+        "old_price": 1.70,
+        "new_station_id": "456",
+        "new_station_name": "Stazione 456",
+        "new_price": 1.60,
+    }

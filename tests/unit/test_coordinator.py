@@ -33,6 +33,7 @@ def _make_coordinator() -> CarburantiDataUpdateCoordinator:
     """Create a coordinator instance without invoking Home Assistant base classes."""
     coordinator = object.__new__(CarburantiDataUpdateCoordinator)
     coordinator._manual_refresh_wakeup = asyncio.Event()
+    coordinator._cache_lock = asyncio.Lock()
     coordinator.hass = MagicMock()
     coordinator.config_entry = MagicMock(options={})
     coordinator.subentry = MagicMock(data={CONF_STATION_ID: "123"}, subentry_id="station-123")
@@ -252,12 +253,19 @@ class TestStationProcessing:
                 "old_price": 1.7,
                 "new_price": 1.8004,
                 "delta": 0.1,
+                "is_30d_low": False,
+                "vs_avg_30d_pct": 0.02,
                 "direction": "up",
             },
         )
         update(1.6)
         event = fire.call_args.args[1]
         assert (event["direction"], event["delta"]) == ("down", -0.2)
+        assert event["is_30d_low"] is True
+        assert event["vs_avg_30d_pct"] == 0
+        update(1.7)
+        update(1.65)
+        assert fire.call_args.args[1]["is_30d_low"] is False
 
     def test_price_changed_event_respects_station_tracking(self) -> None:
         coordinator = _make_coordinator()

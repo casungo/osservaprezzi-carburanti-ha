@@ -315,6 +315,9 @@
     "clear_cache": {
       "service": "mdi:delete-sweep"
     },
+    "clear_station_cache": {
+      "service": "mdi:delete-clock"
+    },
     "compare_stations": {
       "service": "mdi:compare"
     },

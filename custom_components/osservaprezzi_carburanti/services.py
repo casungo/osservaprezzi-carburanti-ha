@@ -22,20 +22,24 @@ from homeassistant.helpers.target import (
     TargetSelection,
     async_extract_referenced_entity_ids,
 )
+from homeassistant.helpers.typing import VolSchemaType
 from homeassistant.util import dt as dt_util
 
 from .api import INTERACTIVE_MAX_WAIT_SECONDS, api_backoff_remaining_seconds
 from .const import (
     CONF_PRICE_STALE_HOURS,
+    CONF_STATION_ID,
     CSV_REGISTRY_STALE_ISSUE,
     DEFAULT_PRICE_STALE_HOURS,
     DOMAIN,
     HUB_UNIQUE_ID,
     SERVICE_CLEAR_CACHE,
+    SERVICE_CLEAR_STATION_CACHE,
     SERVICE_COMPARE_STATIONS,
     SERVICE_FORCE_CSV_UPDATE,
     SERVICE_REFRESH_PRICES,
     SERVICE_SEARCH_REGISTRY,
+    SUBENTRY_TYPE_STATION,
     ServiceMode,
 )
 from .coordinator import CarburantiDataUpdateCoordinator
@@ -44,14 +48,15 @@ from .data_helpers import (
     as_coordinate,
     fuel_display_name,
     fuel_unit,
+    osservaprezzi_url,
     parse_coordinate,
     station_display_name,
 )
 from .discovery import find_nearby_stations, find_stations_by_area, haversine_distance_km
 from .models import ProcessedPayload, ProcessedStationInfo
-from .price_metadata import finite_price, price_metadata
+from .price_metadata import finite_price, price_history_metadata, price_metadata
 from .runtime import get_domain_data
-from .schedule import is_station_open
+from .schedule import has_valid_opening_hours, is_station_open
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -89,10 +94,28 @@ def _validate_location(location: Any) -> Any:
     return location
 
 
+_STATION_IDS = vol.All(cv.ensure_list, [cv.string])
+_CLEAR_STATION_CACHE_SCHEMA = vol.Schema(
+    {vol.Required("station_ids"): vol.All(_STATION_IDS, vol.Length(min=1))}
+)
+
+
+def _comparison_limit(value: object) -> int:
+    """Accept whole numbers from YAML and the number selector."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 100:
+        raise vol.Invalid("expected an integer between 1 and 100")
+    limit = int(value)
+    if limit != value:
+        raise vol.Invalid("expected an integer between 1 and 100")
+    return limit
+
+
 _COMPARE_STATIONS_SCHEMA = vol.Schema(
     {
         **_STATION_TARGET_FIELDS,
         vol.Optional("fuel_type", default=""): str,
+        vol.Optional("station_ids"): _STATION_IDS,
+        vol.Optional("limit"): _comparison_limit,
         vol.Optional("service_mode", default=ServiceMode.ANY): vol.In(list(ServiceMode)),
         vol.Optional("exclude_stale", default=False): bool,
         vol.Optional("only_open", default=False): bool,
@@ -104,10 +127,8 @@ _COMPARE_STATIONS_SCHEMA = vol.Schema(
 )
 _REFRESH_PRICES_SCHEMA = vol.Schema(
     {
-        vol.Optional("station_ids"): vol.All(
-            cv.ensure_list,
-            [cv.string],
-        ),
+        vol.Optional("station_ids"): _STATION_IDS,
+        vol.Optional("continue_on_error", default=False): bool,
         **_STATION_TARGET_FIELDS,
     }
 )
@@ -122,6 +143,7 @@ _SEARCH_REGISTRY_SCHEMA = vol.Schema(
         vol.Optional("municipality", default=""): str,
         vol.Optional("province", default=""): str,
         vol.Optional("station_type", default=""): str,
+        vol.Optional("exclude_configured", default=False): bool,
         vol.Optional("limit", default=20): vol.All(
             vol.Coerce(int),
             vol.Range(min=1, max=50),
@@ -150,25 +172,27 @@ async def async_refresh_coordinators(
     hass: HomeAssistant,
     coordinators: list[tuple[str, CarburantiDataUpdateCoordinator]],
     action: str,
-) -> None:
-    """Refresh each coordinator and report the aggregate failures."""
-    failed_count = 0
+    *,
+    continue_on_error: bool = False,
+) -> list[str]:
+    """Refresh each coordinator and return failed station IDs when requested."""
+    failed_station_ids: list[str] = []
     for index, (entry_id, coordinator) in enumerate(coordinators):
         if api_backoff_remaining_seconds(hass) > INTERACTIVE_MAX_WAIT_SECONDS:
-            skipped = len(coordinators) - index
-            failed_count += skipped
+            skipped = [coord.station_id for _, coord in coordinators[index:]]
+            failed_station_ids.extend(skipped)
             _LOGGER.warning(
-                "Skipped %d station refresh(es) during API backoff after %s", skipped, action
+                "Skipped %d station refresh(es) during API backoff after %s", len(skipped), action
             )
             break
         try:
             await coordinator.async_request_manual_refresh()
         except Exception:
-            failed_count += 1
+            failed_station_ids.append(coordinator.station_id)
             _LOGGER.exception("Station refresh failed for entry %s after %s", entry_id, action)
         else:
             if not coordinator.last_update_success or coordinator.last_refresh_from_cache:
-                failed_count += 1
+                failed_station_ids.append(coordinator.station_id)
                 _LOGGER.warning(
                     "Station refresh did not retrieve prices for entry %s after %s",
                     entry_id,
@@ -177,13 +201,14 @@ async def async_refresh_coordinators(
             else:
                 _LOGGER.info("%s completed for entry %s", action, entry_id)
 
-    if failed_count:
+    if failed_station_ids and not continue_on_error:
         raise HomeAssistantError(
-            f"{failed_count} station refresh(es) failed after {action}",
+            f"{len(failed_station_ids)} station refresh(es) failed after {action}",
             translation_domain=DOMAIN,
             translation_key="station_refresh_failed",
-            translation_placeholders={"count": str(failed_count)},
+            translation_placeholders={"count": str(len(failed_station_ids))},
         )
+    return failed_station_ids
 
 
 def _iter_coordinators(hass: HomeAssistant) -> list[tuple[str, CarburantiDataUpdateCoordinator]]:
@@ -336,6 +361,34 @@ async def _handle_clear_cache(hass: HomeAssistant, call: ServiceCall) -> None:
     await async_refresh_coordinators(hass, coordinators, "Cache reset")
 
 
+async def _handle_clear_station_cache(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Clear the cache and price history for the selected loaded stations."""
+    coordinators = _targeted_coordinators(hass, call)
+    requested = {station_id.strip() for station_id in call.data["station_ids"]}
+    if not coordinators or requested != {coordinator.station_id for _, coordinator in coordinators}:
+        raise ServiceValidationError(
+            "One or more station IDs do not match a loaded station",
+            translation_domain=DOMAIN,
+            translation_key="invalid_station_cache_ids",
+        )
+    for _, coordinator in coordinators:
+        try:
+            await coordinator.async_clear_station_cache()
+        except OSError as err:
+            raise HomeAssistantError(
+                "Unable to reset the station price cache",
+                translation_domain=DOMAIN,
+                translation_key="station_cache_reset_failed",
+                translation_placeholders={"station_id": coordinator.station_id},
+            ) from err
+
+
+def _google_maps_url(latitude: float | None, longitude: float | None) -> str | None:
+    if latitude is None or longitude is None:
+        return None
+    return f"https://www.google.com/maps/search/?api=1&query={latitude},{longitude}"
+
+
 def _comparison_fuels(
     coordinator: CarburantiDataUpdateCoordinator, payload: ProcessedPayload
 ) -> dict[str, dict[str, Any]]:
@@ -362,6 +415,9 @@ def _comparison_fuels(
             "service_mode": ServiceMode.SELF if fuel_info.get("is_self") else ServiceMode.SERVED,
             "last_update": fuel_info.get("last_update"),
             **meta,
+            "is_30d_low": price_history_metadata(
+                finite_price(fuel_info.get("price")), fuel_info.get("price_history")
+            )["is_30d_low"],
         }
     return fuels
 
@@ -371,6 +427,7 @@ def _rank_station_fuels(
     station_info: ProcessedStationInfo,
     station: Mapping[str, Any],
     *,
+    is_open: bool | None,
     origin: tuple[float, float] | None,
     fuel_filter: str,
     service_mode: ServiceMode,
@@ -378,14 +435,23 @@ def _rank_station_fuels(
 ) -> Iterator[dict[str, Any]]:
     """Yield the station's prices that qualify for the ranking."""
     distance_km: float | None = None
-    if origin is not None:
-        st_lat = as_coordinate(station_info.get("latitude"), -90, 90)
-        st_lon = as_coordinate(station_info.get("longitude"), -180, 180)
-        if st_lat is not None and st_lon is not None:
-            distance_km = round(
-                haversine_distance_km(origin[0], origin[1], st_lat, st_lon),
-                2,
-            )
+    latitude = as_coordinate(station_info.get("latitude"), -90, 90)
+    longitude = as_coordinate(station_info.get("longitude"), -180, 180)
+    google_maps_url = _google_maps_url(latitude, longitude)
+    if origin is not None and latitude is not None and longitude is not None:
+        distance_km = round(haversine_distance_km(*origin, latitude, longitude), 2)
+    station_id = station["station_id"]
+    location = {
+        "latitude": latitude,
+        "longitude": longitude,
+        "google_maps_url": google_maps_url,
+        "waze_url": (
+            f"https://waze.com/ul?ll={latitude},{longitude}&navigate=yes"
+            if google_maps_url
+            else None
+        ),
+        "osservaprezzi_url": osservaprezzi_url(station_id) if station_id is not None else None,
+    }
 
     for fuel_key, fuel_entry in station["fuels"].items():
         price = finite_price(fuel_entry.get("price"))
@@ -414,7 +480,13 @@ def _rank_station_fuels(
             "service_mode": fuel_entry["service_mode"],
             "price": price,
             "unit": fuel_entry["unit"],
-            "price_is_stale": fuel_entry.get("price_is_stale"),
+            "price_is_stale": fuel_entry["price_is_stale"],
+            "last_update": fuel_entry["last_update"],
+            "price_delta": fuel_entry["price_delta"],
+            "price_direction": fuel_entry["price_direction"],
+            "is_30d_low": fuel_entry["is_30d_low"],
+            "is_open": is_open,
+            **location,
         }
         if distance_km is not None:
             row["distance_km"] = distance_km
@@ -442,6 +514,7 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
 
     comparison: dict[str, Any] = {}
     ranking: list[dict[str, Any]] = []
+    now = dt_util.now()
     for subentry_id, coordinator in _targeted_coordinators(hass, call):
         if not (payload := coordinator.data):
             continue
@@ -459,7 +532,12 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
         }
         comparison[subentry_id] = station
 
-        if only_open and not is_station_open(payload.get("opening_hours", []), dt_util.now()):
+        is_open = (
+            is_station_open(payload["opening_hours"], now)
+            if has_valid_opening_hours(payload)
+            else None
+        )
+        if only_open and is_open is not True:
             continue
 
         ranking.extend(
@@ -467,6 +545,7 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
                 subentry_id,
                 station_info,
                 station,
+                is_open=is_open,
                 origin=origin,
                 fuel_filter=fuel_filter,
                 service_mode=service_mode,
@@ -496,7 +575,9 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
                 (max_price_by_unit[item["unit"]] - item["price"]) * quantity, 2
             )
 
-    return cast(ServiceResponse, {"stations": comparison, "ranking": ranking})
+    return cast(
+        ServiceResponse, {"stations": comparison, "ranking": ranking[: call_data.get("limit")]}
+    )
 
 
 async def _handle_refresh_prices(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
@@ -509,13 +590,26 @@ async def _handle_refresh_prices(hass: HomeAssistant, call: ServiceCall) -> Serv
             translation_key="no_matching_entries",
         )
 
-    await async_refresh_coordinators(hass, coordinators, "Price refresh")
-    refreshed_station_ids = [coordinator.station_id for _, coordinator in coordinators]
+    continue_on_error = call.data.get("continue_on_error", False)
+    failed_ids = await async_refresh_coordinators(
+        hass, coordinators, "Price refresh", continue_on_error=continue_on_error
+    )
+    failed = set(failed_ids)
+    refreshed_station_ids = [
+        coordinator.station_id
+        for _, coordinator in coordinators
+        if coordinator.station_id not in failed
+    ]
     return cast(
         ServiceResponse,
         {
             "refreshed_station_ids": refreshed_station_ids,
             "refreshed_count": len(refreshed_station_ids),
+            **(
+                {"failed_station_ids": failed_ids, "failed_count": len(failed_ids)}
+                if continue_on_error
+                else {}
+            ),
         },
     )
 
@@ -555,7 +649,7 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
             province=province,
             text_filter=str(call.data.get("query", "")),
             station_type=str(call.data.get("station_type", "")),
-            limit=int(call.data.get("limit", 20)),
+            limit=None,
         )
     else:
         stations = (
@@ -570,10 +664,22 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
             province=province,
             text_filter=str(call.data.get("query", "")),
             station_type=str(call.data.get("station_type", "")),
-            limit=int(call.data.get("limit", 20)),
+            limit=None,
         )
     candidates = await hass.async_add_executor_job(search)
-    configured_station_ids = {coordinator.station_id for _, coordinator in _iter_coordinators(hass)}
+    configured_station_ids = {
+        str(subentry.data[CONF_STATION_ID])
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        for subentry in entry.subentries.values()
+        if subentry.subentry_type == SUBENTRY_TYPE_STATION
+    }
+    limit = call.data.get("limit", 20)
+    if call.data.get("exclude_configured", False):
+        candidates = tuple(
+            candidate
+            for candidate in candidates
+            if candidate.station_id not in configured_station_ids
+        )
     return {
         "results": [
             {
@@ -585,15 +691,21 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
                 "province": candidate.province,
                 "station_type": candidate.station_type,
                 "configured": candidate.station_id in configured_station_ids,
+                "latitude": candidate.latitude,
+                "longitude": candidate.longitude,
+                "google_maps_url": _google_maps_url(candidate.latitude, candidate.longitude),
+                "osservaprezzi_url": osservaprezzi_url(candidate.station_id),
                 **(
                     {"distance_km": round(candidate.distance_km, 2)}
                     if candidate.distance_km is not None
                     else {}
                 ),
             }
-            for candidate in candidates
+            for candidate in candidates[:limit]
         ],
-        "result_count": len(candidates),
+        "result_count": min(len(candidates), limit),
+        "total_matches": len(candidates),
+        "truncated": len(candidates) > limit,
         "registry_updated": (
             snapshot.updated_at.isoformat() if snapshot.updated_at is not None else None
         ),
@@ -613,6 +725,16 @@ def async_register_services(hass: HomeAssistant) -> None:
     )
     for name, admin_handler in admin_registrations:
         async_register_admin_service(hass, DOMAIN, name, partial(admin_handler, hass))
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_CLEAR_STATION_CACHE,
+        partial(_handle_clear_station_cache, hass),
+        # voluptuous.Schema fulfills the schema protocol at runtime; HA types
+        # its helpers against its own probatio fork.
+        cast(VolSchemaType, _CLEAR_STATION_CACHE_SCHEMA),
+    )
 
     registrations: tuple[tuple[str, Callable[..., Any], dict[str, Any]], ...] = (
         (
@@ -635,5 +757,6 @@ def async_register_services(hass: HomeAssistant) -> None:
         hass.services.async_register(DOMAIN, name, partial(handler, hass), **options)
     domain_data.services_registered = (
         *(name for name, _ in admin_registrations),
+        SERVICE_CLEAR_STATION_CACHE,
         *(name for name, _, _ in registrations),
     )

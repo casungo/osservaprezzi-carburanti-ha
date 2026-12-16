@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from typing import SupportsFloat, SupportsIndex, cast
+from urllib.parse import quote
 
 from .const import ServiceMode
 
@@ -19,6 +20,11 @@ def market_fuel_slug(fuel_name: str) -> str:
 def fuel_unit(fuel_name: str) -> str:
     """Return the price unit for the given fuel name."""
     return "€/kg" if _WEIGHT_BASED_FUEL.search(fuel_name.replace("_", " ")) else "€/L"
+
+
+def osservaprezzi_url(station_id: str) -> str:
+    """Return the public MIMIT station details URL."""
+    return f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{quote(station_id, safe='')}"
 
 
 def as_coordinate(value: object, minimum: float, maximum: float) -> float | None:

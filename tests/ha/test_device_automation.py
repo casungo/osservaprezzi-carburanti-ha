@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -11,10 +12,14 @@ import voluptuous as vol
 
 from homeassistant.components.device_automation import (
     DeviceAutomationType,
+    _async_get_device_automation_capabilities,
     async_get_device_automations,
 )
+from homeassistant.components.device_automation.action import async_call_action_from_config
+from homeassistant.core import Context
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 from custom_components.osservaprezzi_carburanti import device_condition
 from custom_components.osservaprezzi_carburanti.const import (
@@ -70,10 +75,39 @@ async def test_station_device_automations(hass, monkeypatch):
     conditions_by_type = {
         item["type"]: item for item in conditions[station_device.id] if item["domain"] == DOMAIN
     }
-    assert set(triggers_by_type) == {"price_changed", "price_decreased", "price_increased"}
-    assert set(conditions_by_type) == {"is_open", "is_closed"}
+    price_triggers = {"price_changed", "price_decreased", "price_increased"}
+    opening_triggers = {"station_opened", "station_closed"}
+    assert set(triggers_by_type) == price_triggers | opening_triggers | {"reached_30d_low"}
+    opening_conditions = {"is_open", "is_closed"}
+    assert set(conditions_by_type) == opening_conditions | {
+        "is_price_stale",
+        "has_fresh_prices",
+        "has_service",
+    }
     assert all(item["domain"] != DOMAIN for item in triggers[hub_device.id])
     assert all(item["domain"] != DOMAIN for item in conditions[hub_device.id])
+    actions = await async_get_device_automations(hass, DeviceAutomationType.ACTION, device_ids)
+    (refresh,) = [item for item in actions[station_device.id] if item["domain"] == DOMAIN]
+    assert refresh["type"] == "refresh_prices"
+    assert all(item["domain"] != DOMAIN for item in actions[hub_device.id])
+    context = Context()
+    station = next(iter(entry.runtime_data.stations.values()))
+    refresh_request = AsyncMock()
+    monkeypatch.setattr(station.coordinator, "async_request_manual_refresh", refresh_request)
+    await async_call_action_from_config(hass, refresh, {}, context)
+    refresh_request.assert_awaited_once()
+
+    trigger_fields = await _async_get_device_automation_capabilities(
+        hass, DeviceAutomationType.TRIGGER, triggers_by_type["reached_30d_low"]
+    )
+    assert [field["name"] for field in trigger_fields["extra_fields"]] == ["fuel", "service_mode"]
+    assert trigger_fields["extra_fields"][0]["selector"]["select"]["custom_value"] is True
+    service_fields = await _async_get_device_automation_capabilities(
+        hass, DeviceAutomationType.CONDITION, conditions_by_type["has_service"]
+    )
+    (service_field,) = service_fields["extra_fields"]
+    assert service_field["required"] is True
+    assert "ev_charging" in service_field["selector"]["select"]["options"]
 
     assert await async_setup_component(
         hass,
@@ -94,8 +128,32 @@ async def test_station_device_automations(hass, monkeypatch):
                         "event_data_template": {"price": "{{ trigger.event.data.new_price }}"},
                     },
                 }
-                for trigger_type in triggers_by_type
-                for condition_type in conditions_by_type
+                for trigger_type in sorted(price_triggers)
+                for condition_type in sorted(opening_conditions)
+            ]
+            + [
+                {
+                    "id": trigger_type,
+                    "triggers": [triggers_by_type[trigger_type]],
+                    "actions": [{"event": trigger_type}],
+                }
+                for trigger_type in sorted(opening_triggers)
+            ]
+            + [
+                {
+                    "id": "reached_30d_low",
+                    "triggers": [
+                        {
+                            **triggers_by_type["reached_30d_low"],
+                            "fuel": "benzina",
+                            "service_mode": "self",
+                        }
+                    ],
+                    "conditions": [
+                        {**conditions_by_type["has_service"], "service": "food_beverage"}
+                    ],
+                    "actions": [{"event": "reached_30d_low"}],
+                }
             ]
         },
     )
@@ -121,7 +179,6 @@ async def test_station_device_automations(hass, monkeypatch):
         ("price_changed", "is_open", 1.6),
         ("price_decreased", "is_open", 1.6),
     }
-    station = next(iter(entry.runtime_data.stations.values()))
     data = station.coordinator.data
     assert data is not None
     data["opening_hours"] = [
@@ -135,3 +192,45 @@ async def test_station_device_automations(hass, monkeypatch):
         ("price_changed", "is_closed", 1.8),
         ("price_increased", "is_closed", 1.8),
     }
+
+    automation_events = []
+    for event_type in (*opening_triggers, "reached_30d_low"):
+        hass.bus.async_listen(event_type, automation_events.append)
+
+    for changed in (
+        {"fuel_name": "Gasolio"},
+        {"service_mode": "served"},
+        {"is_30d_low": False},
+        {},
+    ):
+        hass.bus.async_fire(
+            EVENT_PRICE_CHANGED,
+            {
+                "station_id": station_id,
+                "direction": "down",
+                "fuel_name": "Benzina",
+                "new_price": 1.65,
+                "service_mode": "self",
+                "is_30d_low": True,
+                **changed,
+            },
+        )
+        await hass.async_block_till_done()
+    assert [event.event_type for event in automation_events] == ["reached_30d_low"]
+
+    closed = deepcopy(data)
+    other_day = dt_util.now().isoweekday() % 7 + 1
+    for day in closed["opening_hours"]:
+        day["flagChiusura"] = day["giornoSettimanaId"] != other_day
+    station.coordinator.async_set_updated_data(closed)
+    await hass.async_block_till_done()
+    reopened = deepcopy(data)
+    for day in reopened["opening_hours"]:
+        day["flagChiusura"] = False
+    station.coordinator.async_set_updated_data(reopened)
+    await hass.async_block_till_done()
+    assert [event.event_type for event in automation_events] == [
+        "reached_30d_low",
+        "station_closed",
+        "station_opened",
+    ]

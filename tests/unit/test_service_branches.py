@@ -15,6 +15,7 @@ from custom_components.osservaprezzi_carburanti.const import (
     DOMAIN,
     HUB_UNIQUE_ID,
     SERVICE_CLEAR_CACHE,
+    SERVICE_CLEAR_STATION_CACHE,
     SERVICE_COMPARE_STATIONS,
     SERVICE_FORCE_CSV_UPDATE,
     SERVICE_REFRESH_PRICES,
@@ -42,6 +43,7 @@ def _add_hub(hass, **coordinators):
     }
     entry = SimpleNamespace(
         state=services_module.ConfigEntryState.LOADED,
+        subentries={},
         runtime_data=SimpleNamespace(stations=stations),
     )
     hass.config_entries = SimpleNamespace(async_entries=lambda domain: [entry])
@@ -55,6 +57,7 @@ def test_maintenance_services_require_admin() -> None:
 
     assert registry.admin_services == {
         (DOMAIN, SERVICE_CLEAR_CACHE),
+        (DOMAIN, SERVICE_CLEAR_STATION_CACHE),
         (DOMAIN, SERVICE_FORCE_CSV_UPDATE),
     }
     assert registry.handlers.keys() - registry.admin_services == {
@@ -143,6 +146,7 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
     class _FakeCoord:
         def __init__(self, data):
             self.data = data
+            self.station_id = str(data["station_info"]["id"])
             self.subentry = SimpleNamespace(data={"price_stale_hours": 24})
 
     coord_open = _FakeCoord(
@@ -272,6 +276,18 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
             "quantity": 0,
         }
     )
+    row = asyncio.run(
+        handler(SimpleNamespace(data={"fuel_type": "Benzina", "station_ids": [" 1 "], "limit": 1}))
+    )["ranking"]
+    assert len(row) == 1
+    assert row[0]["station_id"] == "1"
+    assert row[0]["is_open"] is True
+    assert (row[0]["latitude"], row[0]["longitude"]) == (41.9, 12.5)
+    assert row[0]["last_update"] == "2026-06-01T10:00:00+00:00"
+    assert row[0]["price_direction"] == "new"
+    assert row[0]["google_maps_url"].endswith("query=41.9,12.5")
+    assert row[0]["waze_url"].endswith("ll=41.9,12.5&navigate=yes")
+
     for latitude, expected in (
         (41.91, [("1", 0.0), ("2", 1.11), ("3", None)]),
         (41.9, [("2", 0.0), ("1", 0.0), ("3", None)]),

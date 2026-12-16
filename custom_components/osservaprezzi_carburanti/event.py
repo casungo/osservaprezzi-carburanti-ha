@@ -71,6 +71,8 @@ class StationPriceChangeEventEntity(OsservaprezziBaseEntity, EventEntity):
             "old_price",
             "new_price",
             "delta",
+            "is_30d_low",
+            "vs_avg_30d_pct",
             "unit",
         )
         event_attributes = {key: event.data[key] for key in public_attributes if key in event.data}

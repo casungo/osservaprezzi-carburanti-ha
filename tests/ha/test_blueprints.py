@@ -965,7 +965,9 @@ async def test_low_fuel_compares_only_open_stations(
             "fuel_type": "Gasolio",
             "service_mode": "any",
             "sort_by": "price",
-            "quantity": 0.0,
+            "exclude_suspect": False,
+            "round_trip": True,
+            "use_vehicle_profile": False,
             **({"zone": "zone.home"} if use_zone else {"location": location}),
         }
     ]

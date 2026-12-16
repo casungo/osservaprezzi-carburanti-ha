@@ -11,8 +11,8 @@
         "description": "Scegli come aggiungere un distributore.",
         "menu_options": {
           "home": "Trova stazioni vicino a casa",
-          "coordinates": "Trova stazioni vicino a coordinate",
-          "area": "Cerca nel registro delle stazioni",
+          "coordinates": "Trova stazioni intorno a un punto sulla mappa",
+          "area": "Cerca nell’anagrafica delle stazioni",
           "station_id": "Inserisci l'ID della stazione",
           "zone": "Trova stazioni vicino a una zona"
         }
@@ -22,8 +22,8 @@
         "description": "La posizione di casa configurata in Home Assistant viene usata temporaneamente per calcolare le distanze su questo dispositivo. Non viene salvata né inviata al MIMIT o ad altri servizi.",
         "data": {
           "radius_km": "Raggio di ricerca (km)",
-          "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-          "station_type": "Tipologia impianto contiene",
+          "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+          "station_type": "Tipo di impianto",
           "result_limit": "Numero massimo di risultati"
         },
         "data_description": {
@@ -34,11 +34,11 @@
         }
       },
       "coordinates": {
-        "title": "Trova stazioni vicino a coordinate",
+        "title": "Trova stazioni intorno a un punto sulla mappa",
         "description": "Seleziona sulla mappa la posizione e il raggio di ricerca. Vengono usati solo per questa ricerca locale e non vengono salvati né inviati al MIMIT o ad altri servizi.",
         "data": {
-          "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-          "station_type": "Tipologia impianto contiene",
+          "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+          "station_type": "Tipo di impianto",
           "result_limit": "Numero massimo di risultati",
           "location": "Posizione"
         },
@@ -50,13 +50,13 @@
         }
       },
       "area": {
-        "title": "Cerca nel registro delle stazioni",
+        "title": "Cerca nell’anagrafica delle stazioni",
         "description": "Cerca nel registro ufficiale memorizzato localmente per comune e filtri opzionali.",
         "data": {
           "municipality": "Comune",
           "province": "Provincia",
-          "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-          "station_type": "Tipologia impianto contiene",
+          "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+          "station_type": "Tipo di impianto",
           "result_limit": "Numero massimo di risultati"
         },
         "data_description": {
@@ -71,7 +71,7 @@
         "title": "Inserisci l'ID della stazione",
         "description": "Inserisci l'ID della stazione da monitorare.\n\nCome trovare l'ID stazione:\n1. Vai su carburanti.mise.gov.it/ospzSearch/zona\n2. Cerca e apri la pagina di dettaglio della stazione\n3. Copia l'ID dall'URL (per esempio 1111 da .../dettaglio/1111)",
         "data": {
-          "station_id": "ID stazione"
+          "station_id": "ID della stazione"
         },
         "data_description": {
           "station_id": "Inserisci il numero dopo /dettaglio/ nell'URL della stazione su Osservaprezzi."
@@ -79,7 +79,7 @@
       },
       "select_station": {
         "title": "Scegli le stazioni",
-        "description": "{result_count} stazioni trovate. Già configurate: {configured_count}, escluse dalla selezione. Seleziona una o più stazioni. Cache aggiornata: {registry_updated}. Sono mostrati al massimo {result_limit} risultati; restringi la ricerca per trovare altre stazioni.",
+        "description": "Stazioni trovate: {result_count}. Le {configured_count} già configurate sono escluse dalla selezione. Scegli una o più stazioni. Ultimo aggiornamento dell’anagrafica: {registry_updated}. La ricerca mostra fino a {result_limit} risultati. Restringi i filtri per trovare una stazione specifica.",
         "data": {
           "station_id": "Stazioni"
         },
@@ -92,8 +92,8 @@
         "data": {
           "zone": "Zona",
           "radius_km": "Raggio di ricerca (km)",
-          "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-          "station_type": "Tipologia impianto contiene",
+          "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+          "station_type": "Tipo di impianto",
           "result_limit": "Numero massimo di risultati"
         },
         "data_description": {
@@ -141,8 +141,8 @@
             "description": "Scegli come trovare la stazione sostitutiva.",
             "menu_options": {
               "home": "Trova stazioni vicino a casa",
-              "coordinates": "Trova stazioni vicino a coordinate",
-              "area": "Cerca nel registro delle stazioni",
+              "coordinates": "Trova stazioni intorno a un punto sulla mappa",
+              "area": "Cerca nell’anagrafica delle stazioni",
               "station_id": "Inserisci l'ID della stazione",
               "zone": "Trova stazioni vicino a una zona"
             }
@@ -156,17 +156,17 @@
             "description": "La posizione di casa configurata in Home Assistant viene usata temporaneamente per calcolare le distanze su questo dispositivo. Non viene salvata né inviata al MIMIT o ad altri servizi.",
             "data": {
               "radius_km": "Raggio di ricerca (km)",
-              "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-              "station_type": "Tipologia impianto contiene",
+              "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+              "station_type": "Tipo di impianto",
               "result_limit": "Numero massimo di risultati"
             }
           },
           "coordinates": {
-            "title": "Trova stazioni vicino a coordinate",
+            "title": "Trova stazioni intorno a un punto sulla mappa",
             "description": "Seleziona sulla mappa la posizione e il raggio di ricerca. Vengono usati solo per questa ricerca locale e non vengono salvati né inviati al MIMIT o ad altri servizi.",
             "data": {
-              "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-              "station_type": "Tipologia impianto contiene",
+              "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+              "station_type": "Tipo di impianto",
               "result_limit": "Numero massimo di risultati",
               "location": "Posizione"
             }
@@ -176,19 +176,19 @@
             "data": {
               "zone": "Zona",
               "radius_km": "Raggio di ricerca (km)",
-              "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-              "station_type": "Tipologia impianto contiene",
+              "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+              "station_type": "Tipo di impianto",
               "result_limit": "Numero massimo di risultati"
             }
           },
           "area": {
-            "title": "Cerca nel registro delle stazioni",
+            "title": "Cerca nell’anagrafica delle stazioni",
             "description": "Cerca nel registro ufficiale memorizzato localmente per comune e filtri opzionali.",
             "data": {
               "municipality": "Comune",
               "province": "Provincia",
-              "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-              "station_type": "Tipologia impianto contiene",
+              "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+              "station_type": "Tipo di impianto",
               "result_limit": "Numero massimo di risultati"
             }
           },
@@ -196,7 +196,7 @@
             "title": "Inserisci l'ID della stazione",
             "description": "Inserisci l'ID della stazione da monitorare.\n\nCome trovare l'ID stazione:\n1. Vai su carburanti.mise.gov.it/ospzSearch/zona\n2. Cerca e apri la pagina di dettaglio della stazione\n3. Copia l'ID dall'URL (per esempio 1111 da .../dettaglio/1111)",
             "data": {
-              "station_id": "ID stazione"
+              "station_id": "ID della stazione"
             }
           },
           "select_station": {
@@ -233,7 +233,7 @@
   "entity": {
     "event": {
       "price_changed": {
-        "name": "Variazione prezzo",
+        "name": "Variazione del prezzo",
         "state_attributes": {
           "event_type": {
             "state": {
@@ -262,7 +262,7 @@
         "name": "{fuel} Self",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -276,6 +276,24 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
@@ -283,7 +301,7 @@
         "name": "{fuel} Servito",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -297,6 +315,24 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
@@ -304,7 +340,7 @@
         "name": "{fuel} Self",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -318,6 +354,24 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
@@ -325,7 +379,7 @@
         "name": "{fuel} Servito",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -339,6 +393,24 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
@@ -346,7 +418,7 @@
         "name": "{fuel} Self",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -360,6 +432,24 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
@@ -367,7 +457,7 @@
         "name": "{fuel} Servito",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -381,6 +471,24 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
@@ -388,7 +496,7 @@
         "name": "{fuel} Self",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -402,6 +510,24 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
@@ -409,7 +535,7 @@
         "name": "{fuel} Servito",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -423,6 +549,24 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
@@ -430,7 +574,7 @@
         "name": "{fuel} Self",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -444,6 +588,24 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
@@ -451,7 +613,7 @@
         "name": "{fuel} Servito",
         "state_attributes": {
           "price_direction": {
-            "name": "Direzione prezzo",
+            "name": "Andamento del prezzo",
             "state": {
               "up": "In aumento",
               "down": "In calo",
@@ -465,21 +627,50 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "history_days": {
+            "name": "Giorni con un prezzo registrato"
+          },
+          "is_30d_low": {
+            "name": "Al minimo degli ultimi 30 giorni"
+          },
+          "is_30d_high": {
+            "name": "Al massimo degli ultimi 30 giorni"
+          },
+          "price_delta_pct": {
+            "name": "Variazione del prezzo (%)"
+          },
+          "avg_7d": {
+            "name": "Media degli ultimi 7 giorni"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Scostamento dalla media degli ultimi 7 giorni (%)"
           }
         }
       },
       "location": {
-        "name": "Posizione"
+        "name": "Posizione",
+        "state_attributes": {
+          "distance_from_home_km": {
+            "name": "Distanza da casa (km)"
+          },
+          "available_services": {
+            "name": "Servizi disponibili"
+          },
+          "osservaprezzi_url": {
+            "name": "Scheda della stazione su Osservaprezzi"
+          }
+        }
       },
       "next_change": {
-        "name": "Prossimo Cambio Orario",
+        "name": "Prossima apertura o chiusura",
         "state_attributes": {
           "change_type": {
-            "name": "Tipo di cambio",
+            "name": "Prossimo evento",
             "state": {
               "opens_at": "Apre alle",
               "closes_at": "Chiude alle",
-              "always_open": "Sempre aperto",
+              "always_open": "Sempre aperta",
               "no_schedule": "Orari non disponibili",
               "no_opening": "Nessuna apertura prevista"
             }
@@ -499,7 +690,7 @@
         "name": "Sito web"
       },
       "market_cheapest": {
-        "name": "Più economico {fuel}",
+        "name": "Prezzo minimo {fuel}",
         "state_attributes": {
           "service_mode": {
             "name": "Modalità di servizio",
@@ -507,11 +698,61 @@
               "self": "Self",
               "served": "Servito"
             }
+          },
+          "subentry_id": {
+            "name": "ID della voce della stazione"
+          },
+          "station_address": {
+            "name": "Indirizzo della stazione"
+          },
+          "latitude": {
+            "name": "Latitudine"
+          },
+          "longitude": {
+            "name": "Longitudine"
+          },
+          "municipality": {
+            "name": "Comune"
+          },
+          "is_open": {
+            "name": "Aperta adesso"
+          },
+          "osservaprezzi_url": {
+            "name": "Scheda della stazione su Osservaprezzi"
+          },
+          "second_cheapest_price": {
+            "name": "Secondo prezzo più basso"
+          },
+          "savings_vs_average": {
+            "name": "Risparmio per unità rispetto alla media"
           }
         }
       },
       "market_average": {
-        "name": "Media {fuel}"
+        "name": "Prezzo medio {fuel}",
+        "state_attributes": {
+          "median_price": {
+            "name": "Prezzo mediano"
+          },
+          "price_spread": {
+            "name": "Differenza tra prezzo massimo e minimo"
+          },
+          "stale_excluded_count": {
+            "name": "Prezzi obsoleti esclusi"
+          }
+        }
+      },
+      "registry_station_count": {
+        "name": "Impianti nell’anagrafica"
+      },
+      "stale_prices_count": {
+        "name": "Prezzi obsoleti"
+      },
+      "last_refresh": {
+        "name": "Ultimo aggiornamento dei prezzi"
+      },
+      "next_refresh": {
+        "name": "Prossimo aggiornamento programmato"
       }
     },
     "binary_sensor": {
@@ -523,36 +764,45 @@
         },
         "state_attributes": {
           "today_schedule_status": {
-            "name": "Stato orario di oggi",
+            "name": "Orario di oggi",
             "state": {
               "closed": "Chiusa",
               "always_open": "Aperta 24/7",
               "scheduled": "Orari programmati",
               "unavailable": "Non disponibile"
             }
+          },
+          "is_holiday_today": {
+            "name": "Oggi è un giorno festivo"
+          },
+          "weekly_schedule": {
+            "name": "Orari settimanali e festivi"
+          },
+          "self_service_h24": {
+            "name": "Self-service 24 ore su 24 nei giorni di chiusura del servito"
           }
         }
       },
       "food_beverage": {
-        "name": "Food & Beverage"
+        "name": "Bar e ristorazione"
       },
       "workshop": {
         "name": "Officina"
       },
       "parking": {
-        "name": "Sosta camper/tir"
+        "name": "Parcheggio per camper e camion"
       },
       "dump_station": {
         "name": "Scarico camper"
       },
       "playground": {
-        "name": "Area bambini"
+        "name": "Area giochi per bambini"
       },
       "atm": {
         "name": "Bancomat"
       },
       "disabled_access": {
-        "name": "Servizi per disabili"
+        "name": "Servizi accessibili"
       },
       "wifi": {
         "name": "Wi-Fi"
@@ -565,6 +815,12 @@
       },
       "ev_charging": {
         "name": "Ricarica elettrica"
+      },
+      "csv_registry_stale": {
+        "name": "Anagrafica impianti obsoleta"
+      },
+      "using_cached_data": {
+        "name": "Dati della stazione dalla cache"
       }
     },
     "button": {
@@ -582,14 +838,14 @@
   "services": {
     "force_csv_update": {
       "name": "Forza aggiornamento CSV",
-      "description": "Forza il download e l'aggiornamento immediato del database CSV delle stazioni per tutte le stazioni configurate."
+      "description": "Scarica subito una copia aggiornata dell’anagrafica delle stazioni."
     },
     "clear_cache": {
       "name": "Cancella cache CSV",
       "description": "Cancella i dati CSV memorizzati nella cache e scarica una copia aggiornata."
     },
     "compare_stations": {
-      "name": "Confronta prezzi stazioni",
+      "name": "Confronta i prezzi delle stazioni",
       "description": "Confronta i prezzi dei carburanti nelle stazioni selezionate. Senza una selezione, confronta tutte le stazioni caricate.",
       "fields": {
         "fuel_type": {
@@ -598,11 +854,11 @@
         },
         "service_mode": {
           "name": "Modalità di servizio",
-          "description": "Filtra i prezzi self o servito."
+          "description": "Mostra solo i prezzi della modalità di servizio scelta."
         },
         "exclude_stale": {
           "name": "Escludi prezzi obsoleti",
-          "description": "Esclude i prezzi più vecchi della soglia di freschezza configurata."
+          "description": "Esclude i prezzi aggiornati da più tempo rispetto alla soglia impostata."
         },
         "only_open": {
           "name": "Solo stazioni aperte",
@@ -637,7 +893,7 @@
       }
     },
     "search_registry": {
-      "name": "Cerca nel registro stazioni",
+      "name": "Cerca nell’anagrafica delle stazioni",
       "description": "Cerca nel registro ufficiale memorizzato localmente e restituisce le stazioni corrispondenti.",
       "fields": {
         "query": {
@@ -657,7 +913,7 @@
           "description": "Tipo di impianto o parte di esso."
         },
         "limit": {
-          "name": "Risultati massimi",
+          "name": "Numero massimo di risultati",
           "description": "Numero massimo di stazioni da restituire."
         },
         "location": {
@@ -752,8 +1008,8 @@
           "description": "Scegli come aggiungere un distributore.",
           "menu_options": {
             "home": "Trova stazioni vicino a casa",
-            "coordinates": "Trova stazioni vicino a coordinate",
-            "area": "Cerca nel registro delle stazioni",
+            "coordinates": "Trova stazioni intorno a un punto sulla mappa",
+            "area": "Cerca nell’anagrafica delle stazioni",
             "station_id": "Inserisci l'ID della stazione",
             "zone": "Trova stazioni vicino a una zona"
           }
@@ -763,8 +1019,8 @@
           "description": "La posizione di casa configurata in Home Assistant viene usata temporaneamente per calcolare le distanze su questo dispositivo. Non viene salvata né inviata al MIMIT o ad altri servizi.",
           "data": {
             "radius_km": "Raggio di ricerca (km)",
-            "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-            "station_type": "Tipologia impianto contiene",
+            "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+            "station_type": "Tipo di impianto",
             "result_limit": "Numero massimo di risultati"
           },
           "data_description": {
@@ -775,11 +1031,11 @@
           }
         },
         "coordinates": {
-          "title": "Trova stazioni vicino a coordinate",
+          "title": "Trova stazioni intorno a un punto sulla mappa",
           "description": "Seleziona sulla mappa la posizione e il raggio di ricerca. Vengono usati solo per questa ricerca locale e non vengono salvati né inviati al MIMIT o ad altri servizi.",
           "data": {
-            "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-            "station_type": "Tipologia impianto contiene",
+            "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+            "station_type": "Tipo di impianto",
             "result_limit": "Numero massimo di risultati",
             "location": "Posizione"
           },
@@ -791,13 +1047,13 @@
           }
         },
         "area": {
-          "title": "Cerca nel registro delle stazioni",
+          "title": "Cerca nell’anagrafica delle stazioni",
           "description": "Cerca nel registro ufficiale memorizzato localmente per comune e filtri opzionali.",
           "data": {
             "municipality": "Comune",
             "province": "Provincia",
-            "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-            "station_type": "Tipologia impianto contiene",
+            "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+            "station_type": "Tipo di impianto",
             "result_limit": "Numero massimo di risultati"
           },
           "data_description": {
@@ -812,7 +1068,7 @@
           "title": "Inserisci l'ID della stazione",
           "description": "Inserisci l'ID della stazione da monitorare.\n\nCome trovare l'ID stazione:\n1. Vai su carburanti.mise.gov.it/ospzSearch/zona\n2. Cerca e apri la pagina di dettaglio della stazione\n3. Copia l'ID dall'URL (per esempio 1111 da .../dettaglio/1111)",
           "data": {
-            "station_id": "ID stazione"
+            "station_id": "ID della stazione"
           },
           "data_description": {
             "station_id": "Inserisci il numero dopo /dettaglio/ nell'URL della stazione su Osservaprezzi."
@@ -833,8 +1089,8 @@
           "data": {
             "zone": "Zona",
             "radius_km": "Raggio di ricerca (km)",
-            "text_filter": "Nome, marchio, indirizzo o gestore contiene",
-            "station_type": "Tipologia impianto contiene",
+            "text_filter": "Testo nel nome, marchio, indirizzo o gestore",
+            "station_type": "Tipo di impianto",
             "result_limit": "Numero massimo di risultati"
           },
           "data_description": {
@@ -856,8 +1112,8 @@
           "title": "Cambia stazione",
           "menu_options": {
             "home": "Trova stazioni vicino a casa",
-            "coordinates": "Trova stazioni vicino a coordinate",
-            "area": "Cerca nel registro delle stazioni",
+            "coordinates": "Trova stazioni intorno a un punto sulla mappa",
+            "area": "Cerca nell’anagrafica delle stazioni",
             "station_id": "Inserisci l'ID della stazione",
             "zone": "Trova stazioni vicino a una zona"
           }
@@ -866,7 +1122,7 @@
           "title": "Configura stazione",
           "data": {
             "refresh_schedule": "Pianificazione degli aggiornamenti",
-            "price_stale_hours": "Considera obsoleti i prezzi dopo",
+            "price_stale_hours": "Soglia di obsolescenza dei prezzi",
             "tracked_fuels": "Carburanti monitorati",
             "tracked_service_modes": "Modalità di servizio"
           },
@@ -885,7 +1141,7 @@
             "cron_expression": "Espressione cron"
           },
           "data_description": {
-            "cron_expression": "Usa cinque campi cron. Per esempio, 30 7 * * * aggiorna i prezzi ogni giorno alle 07:30 nell'ora locale di Home Assistant."
+            "cron_expression": "Usa cinque campi cron. Per esempio, 30 7 * * * aggiorna i prezzi ogni giorno alle 07:30, secondo l’ora locale di Home Assistant."
           }
         }
       },
@@ -920,7 +1176,7 @@
         "description": "Le impostazioni predefinite si applicano alle stazioni che non hanno valori propri. Prossimo aggiornamento previsto con la pianificazione attiva: {next_run}.",
         "data": {
           "refresh_schedule": "Pianificazione degli aggiornamenti",
-          "price_stale_hours": "Considera obsoleti i prezzi dopo",
+          "price_stale_hours": "Soglia di obsolescenza dei prezzi",
           "tracked_fuels": "Carburanti monitorati",
           "tracked_service_modes": "Modalità di servizio monitorate",
           "market_summary_enabled": "Attiva il riepilogo di mercato",
@@ -946,7 +1202,7 @@
           "cron_expression": "Espressione cron"
         },
         "data_description": {
-          "cron_expression": "Usa cinque campi cron. Per esempio, 30 7 * * * aggiorna i prezzi ogni giorno alle 07:30 nell'ora locale di Home Assistant."
+          "cron_expression": "Usa cinque campi cron. Per esempio, 30 7 * * * aggiorna i prezzi ogni giorno alle 07:30, secondo l’ora locale di Home Assistant."
         }
       }
     },

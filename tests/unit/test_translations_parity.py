@@ -127,6 +127,15 @@ def test_icon_translation_keys() -> None:
         missing = entities.keys() - icon_keys
         assert not missing, f"Missing {platform} icons: {sorted(missing)}"
 
+        for key, icon in entities.items():
+            state_attributes = strings["entity"][platform][key].get("state_attributes", {})
+            for attribute, attribute_icon in icon.get("state_attributes", {}).items():
+                assert attribute in state_attributes
+                assert (
+                    attribute_icon.get("state", {}).keys()
+                    <= state_attributes[attribute]["state"].keys()
+                )
+
 
 def test_static_translation_keys() -> None:
     document = translations()[0]

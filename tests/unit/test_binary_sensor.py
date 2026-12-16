@@ -69,7 +69,10 @@ class TestBinarySensorSetup:
                 lambda entities, update_before_add=False, **kwargs: batches.append(list(entities)),
             )
         )
-        assert batches == []
+        assert [{entity._attr_unique_id for entity in batch} for batch in batches] == [
+            {"12345_using_cached_data"},
+            {"hub_csv_registry_stale"},
+        ]
         coordinator.data = _sample_station_data()
         listeners[0]()
         assert {entity._attr_unique_id for entity in batches[-1]} == {
@@ -228,7 +231,14 @@ def test_open_closed_extra_state_attributes(monkeypatch):
             "flagServito": False,
         }
     ]
-    assert sensor.extra_state_attributes == {
+    result = sensor.extra_state_attributes
+    weekly = result.pop("weekly_schedule")
+    assert len(weekly) == 8
+    assert weekly["monday"] == {"status": "scheduled", "hours": "08:00-12:00, 15:00-19:00"}
+    assert weekly["holidays"] == {"status": "unavailable", "hours": None}
+    assert result == {
+        "is_holiday_today": False,
+        "self_service_h24": False,
         "self_service_available": True,
         "served_available": False,
         "today_schedule": "08:00-12:00, 15:00-19:00",
@@ -238,12 +248,35 @@ def test_open_closed_extra_state_attributes(monkeypatch):
     coordinator.data["opening_hours"] = [
         {"giornoSettimanaId": 1, "flagNonComunicato": True, "flagH24": True}
     ]
-    assert sensor.extra_state_attributes == {
+    result = sensor.extra_state_attributes
+    del result["weekly_schedule"]
+    assert result == {
+        "is_holiday_today": False,
+        "self_service_h24": False,
         "self_service_available": None,
         "served_available": None,
         "today_schedule": None,
         "today_schedule_status": "unavailable",
     }
+
+
+def test_self_service_on_a_staffed_holiday_closure(monkeypatch):
+    monkeypatch.setattr(binary_sensor_module.dt_util, "now", lambda: datetime(2026, 6, 2, 12))
+    coordinator = SimpleNamespace(
+        data={"opening_hours": [{"giornoSettimanaId": 8, "flagChiusura": True, "flagSelf": True}]},
+        hass="hass",
+        last_update_success=True,
+    )
+    sensor = StationOpenClosedBinarySensor(
+        coordinator, SimpleNamespace(data={CONF_STATION_ID: "12345"})
+    )
+
+    assert sensor.available
+    assert sensor.is_on is False
+    state = sensor.extra_state_attributes
+    assert state["self_service_h24"] is True
+    assert state["is_holiday_today"] is True
+    assert state["weekly_schedule"]["holidays"] == {"status": "closed", "hours": None}
 
 
 def test_open_closed_refreshes_schedule_at_midnight(monkeypatch):

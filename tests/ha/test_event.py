@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock
 
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from custom_components.osservaprezzi_carburanti.const import DOMAIN, EVENT_PRICE_CHANGED
@@ -23,9 +25,10 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
         payload["fuels"][0]["insertDate"] = dt_util.utcnow().isoformat()
         return payload
 
+    fetch = AsyncMock(side_effect=station_payload)
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
-        AsyncMock(side_effect=station_payload),
+        fetch,
     )
     monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
     monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
@@ -81,6 +84,33 @@ async def test_station_price_change_event_and_unload(hass, monkeypatch) -> None:
         assert payload["fuel_key"] == expected_attributes["fuel_key"]
         assert {"subentry_id", "is_self", "direction"}.isdisjoint(state.attributes)
         assert hass.states.get(entities["456"]) == other_state
+
+    # A coordinator outage toggles availability without replacing the last event.
+    last_event = hass.states.get(entities["123"])
+    fetch.side_effect = UpdateFailed("Station temporarily unavailable")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(entities["123"]).state == STATE_UNAVAILABLE
+    assert not events
+
+    fetch.side_effect = station_payload
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(entities["123"]).state == last_event.state
+    assert not events
+
+    # A price change in the first recovered payload must still be published.
+    fetch.side_effect = UpdateFailed("Station temporarily unavailable")
+    await coordinator.async_refresh()
+    prices["123"] = 1.5
+    fetch.side_effect = station_payload
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    recovered = hass.states.get(entities["123"])
+    assert recovered.state != last_event.state
+    assert recovered.attributes["event_type"] == "price_down"
+    assert recovered.attributes["new_price"] == 1.5
+    assert len(events) == 1
 
     unsubscribe()
     assert await hass.config_entries.async_unload(entry.entry_id)

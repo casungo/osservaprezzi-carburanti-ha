@@ -276,6 +276,24 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
@@ -297,6 +315,24 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
@@ -318,6 +354,24 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
@@ -339,6 +393,24 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
@@ -360,6 +432,24 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
@@ -381,6 +471,24 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
@@ -402,6 +510,24 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
@@ -423,6 +549,24 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
@@ -444,6 +588,24 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
@@ -465,11 +627,40 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "history_days": {
+            "name": "Days with a recorded price"
+          },
+          "is_30d_low": {
+            "name": "At the 30-day low"
+          },
+          "is_30d_high": {
+            "name": "At the 30-day high"
+          },
+          "price_delta_pct": {
+            "name": "Price change (%)"
+          },
+          "avg_7d": {
+            "name": "7-day average"
+          },
+          "vs_avg_7d_pct": {
+            "name": "Change from 7-day average (%)"
           }
         }
       },
       "location": {
-        "name": "Location"
+        "name": "Location",
+        "state_attributes": {
+          "distance_from_home_km": {
+            "name": "Distance from home (km)"
+          },
+          "available_services": {
+            "name": "Available services"
+          },
+          "osservaprezzi_url": {
+            "name": "Osservaprezzi station page"
+          }
+        }
       },
       "next_change": {
         "name": "Next Schedule Change",
@@ -507,11 +698,61 @@
               "self": "Self",
               "served": "Served"
             }
+          },
+          "subentry_id": {
+            "name": "Station subentry ID"
+          },
+          "station_address": {
+            "name": "Station address"
+          },
+          "latitude": {
+            "name": "Latitude"
+          },
+          "longitude": {
+            "name": "Longitude"
+          },
+          "municipality": {
+            "name": "Municipality"
+          },
+          "is_open": {
+            "name": "Open now"
+          },
+          "osservaprezzi_url": {
+            "name": "Osservaprezzi station page"
+          },
+          "second_cheapest_price": {
+            "name": "Second-lowest price"
+          },
+          "savings_vs_average": {
+            "name": "Savings per unit compared to average"
           }
         }
       },
       "market_average": {
-        "name": "Average {fuel}"
+        "name": "Average {fuel}",
+        "state_attributes": {
+          "median_price": {
+            "name": "Median price"
+          },
+          "price_spread": {
+            "name": "Difference between highest and lowest prices"
+          },
+          "stale_excluded_count": {
+            "name": "Stale prices excluded"
+          }
+        }
+      },
+      "registry_station_count": {
+        "name": "Stations in the registry"
+      },
+      "stale_prices_count": {
+        "name": "Stale prices"
+      },
+      "last_refresh": {
+        "name": "Last live price refresh"
+      },
+      "next_refresh": {
+        "name": "Next scheduled refresh"
       }
     },
     "binary_sensor": {
@@ -530,6 +771,15 @@
               "scheduled": "Scheduled hours",
               "unavailable": "Unavailable"
             }
+          },
+          "is_holiday_today": {
+            "name": "Public holiday today"
+          },
+          "weekly_schedule": {
+            "name": "Weekly and public holiday hours"
+          },
+          "self_service_h24": {
+            "name": "24-hour self-service on staffed closure days"
           }
         }
       },
@@ -565,6 +815,12 @@
       },
       "ev_charging": {
         "name": "EV Charging"
+      },
+      "csv_registry_stale": {
+        "name": "Station registry stale"
+      },
+      "using_cached_data": {
+        "name": "Using cached station data"
       }
     },
     "button": {

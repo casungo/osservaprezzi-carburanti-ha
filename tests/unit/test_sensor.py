@@ -21,10 +21,10 @@ from custom_components.osservaprezzi_carburanti.runtime import OsservaprezziRunt
 from custom_components.osservaprezzi_carburanti.schedule import (
     HOLIDAY_SCHEDULE_ID,
     _compute_easter,
-    _is_italian_holiday,
     _parse_time,
     find_schedule_for_day,
     has_valid_opening_hours,
+    is_italian_holiday,
     schedule_intervals_for_date,
 )
 from custom_components.osservaprezzi_carburanti.sensor import (
@@ -260,8 +260,8 @@ def test_compute_easter(year, expected):
         (date(2025, 12, 26), True),
     ],
 )
-def test_is_italian_holiday(day, expected):
-    assert _is_italian_holiday(day) is expected
+def testis_italian_holiday(day, expected):
+    assert is_italian_holiday(day) is expected
 
 
 class TestScheduleIntervals:
@@ -698,7 +698,10 @@ def test_fuel_sensor_becomes_unavailable_without_fuel_or_after_failed_refresh():
 def test_fuel_sensor_caches_history_per_fuel_payload(monkeypatch):
     data = _sample_station_data()
     fuel = data["fuels"]["gasolio_self"]
-    fuel["price_history"] = [{"price": 1.701}, {"price": 1.799}]
+    fuel["price_history"] = [
+        {"date": "2026-06-01", "price": 1.701},
+        {"date": "2026-05-26", "price": 1.799},
+    ]
     coordinator = SimpleNamespace(data=data)
     entry = SimpleNamespace(data={CONF_STATION_ID: "12345", "price_stale_hours": 24})
     sensor = OsservaprezziStationSensor(coordinator, entry, "gasolio_self")
@@ -721,21 +724,27 @@ def test_fuel_sensor_caches_history_per_fuel_payload(monkeypatch):
     assert first["avg_30d"] == 1.75
     assert first["vs_avg_30d_pct"] == -2.8
     assert first["is_30d_low"] is True
+    assert first["history_days"] == 2
+    assert first["avg_7d"] == 1.75
     assert first["price_is_stale"] is False
+    assert first["price_delta_pct"] == round((1.701 / fuel["previous_price"] - 1) * 100, 2)
 
     first["min_30d"] = 0
+    assert sensor.extra_state_attributes["min_30d"] == 1.701
+    assert history_calls == [1.701]
     now += timedelta(days=2)
     second = sensor.extra_state_attributes
     assert second["min_30d"] == 1.701
     assert second["price_is_stale"] is True
-    assert history_calls == [1.701]
+    assert second["avg_7d"] == 1.701
+    assert history_calls == [1.701, 1.701]
 
     coordinator.data = {
         **data,
         "fuels": {"gasolio_self": {**fuel, "price": 1.65, "price_history": [{"price": 1.65}]}},
     }
     assert sensor.extra_state_attributes["min_30d"] == 1.65
-    assert history_calls == [1.701, 1.65]
+    assert history_calls == [1.701, 1.701, 1.65]
 
 
 def test_fuel_sensor_stale_timer_lifecycle(monkeypatch):
@@ -840,9 +849,21 @@ def test_market_summary_prices_across_stations(monkeypatch, station_id, expected
     coordinators = [
         SimpleNamespace(
             data={
-                "station_info": {"id": raw_id, "name": name, "brand": "brand"},
+                "station_info": {
+                    "id": raw_id,
+                    "name": name,
+                    "brand": "brand",
+                    "address": "Via Roma",
+                    "latitude": 41.9,
+                    "longitude": 12.5,
+                    "municipality": "Roma",
+                },
                 "fuels": {"benzina_self": {"price": price, "last_update": "today"}},
-            }
+                "opening_hours": [
+                    {"giornoSettimanaId": day, "flagH24": True} for day in range(1, 8)
+                ],
+            },
+            subentry=SimpleNamespace(data={}, subentry_id=f"subentry_{name}"),
         )
         for raw_id, name, price in (("1", "one", 1.8), (station_id, "two", 1.6))
     ]
@@ -857,12 +878,28 @@ def test_market_summary_prices_across_stations(monkeypatch, station_id, expected
         "service_mode": "self",
         "stations_compared": 2,
         "last_update": "today",
+        "subentry_id": "subentry_two",
+        "station_address": "Via Roma",
+        "latitude": 41.9,
+        "longitude": 12.5,
+        "municipality": "Roma",
+        "is_open": True,
+        "osservaprezzi_url": (
+            f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{expected_id}"
+            if expected_id
+            else None
+        ),
+        "second_cheapest_price": 1.8,
+        "savings_vs_average": 0.1,
     }
     assert average.native_value == 1.7
     assert average.extra_state_attributes == {
         "stations_compared": 2,
         "min_price": 1.6,
         "max_price": 1.8,
+        "median_price": 1.7,
+        "price_spread": 0.2,
+        "stale_excluded_count": 0,
     }
 
 
@@ -994,6 +1031,8 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
     assert cheapest.extra_state_attributes["service_mode"] == "served"
     assert average.native_value == 1.7
     assert average.extra_state_attributes["stations_compared"] == 2
+    assert average.extra_state_attributes["stale_excluded_count"] == 1
+    assert market.entities["gpl"][1].extra_state_attributes["stale_excluded_count"] == 1
     assert set(market.entities) == {"benzina", "gpl"}
     assert all(not entity.available for entity in market.entities["gpl"])
     deadline = now + timedelta(hours=5, minutes=1)
@@ -1004,6 +1043,8 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
     refresh(now)
     assert cheapest.native_value == 1.6
     assert average.native_value == 1.6
+    assert average.extra_state_attributes["stale_excluded_count"] == 2
+    assert cheapest.extra_state_attributes["second_cheapest_price"] is None
     market.cancel_expiry()
     assert cancelled[-1] == schedules[-1][1]
 

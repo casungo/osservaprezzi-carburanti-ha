@@ -101,3 +101,18 @@ MARKET_SUMMARY_FUELS = {
     "gpl": "GPL",
     "metano": "Metano",
 }
+
+
+STATION_SERVICE_KEYS = {
+    "1": "food_beverage",
+    "2": "workshop",
+    "3": "parking",
+    "4": "dump_station",
+    "5": "playground",
+    "6": "atm",
+    "7": "disabled_access",
+    "8": "wifi",
+    "9": "tire_service",
+    "10": "car_wash",
+    "11": "ev_charging",
+}

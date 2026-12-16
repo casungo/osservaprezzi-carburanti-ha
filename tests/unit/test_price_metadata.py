@@ -25,6 +25,11 @@ def test_price_direction_and_missing_history(price, previous, delta, direction):
         price=price, previous_price=previous, last_update=None, stale_hours=24
     )
     assert result["price_delta"] == delta
+    assert metadata_module.price_change_percentage(price, previous) == (
+        round((price / previous - 1) * 100, 2)
+        if isinstance(price, float) and previous is not None
+        else None
+    )
     assert result["price_direction"] == direction
     assert "price_age_minutes" not in result
     assert result["price_is_stale"] is None
@@ -78,9 +83,16 @@ def test_price_freshness_and_invalid_timestamps(monkeypatch, date, stale):
     assert result["price_is_stale"] == stale
 
 
-def test_history_statistics_and_invalid_values():
+def test_history_statistics_and_invalid_values(monkeypatch):
+    monkeypatch.setattr(metadata_module.dt_util, "now", lambda: datetime(2026, 10, 5, tzinfo=UTC))
     result = metadata_module.price_history_metadata(
-        1.5, [{"price": 1.5}, {"price": 2.5}, {"price": None}, None]
+        1.5,
+        [
+            {"date": "2026-10-05", "price": 1.5},
+            {"date": "2026-09-28", "price": 2.5},
+            {"price": None},
+            None,
+        ],
     )
     assert result == {
         "min_30d": 1.5,
@@ -88,6 +100,10 @@ def test_history_statistics_and_invalid_values():
         "avg_30d": 2.0,
         "vs_avg_30d_pct": -25.0,
         "is_30d_low": True,
+        "is_30d_high": False,
+        "history_days": 2,
+        "avg_7d": 1.5,
+        "vs_avg_7d_pct": 0.0,
     }
     for price, historic_price in ((1.0, 0), (1.7e308, 0.001)):
         history = metadata_module.price_history_metadata(price, [{"price": historic_price}])
@@ -100,3 +116,12 @@ def test_price_stale_at_uses_elapsed_time_across_spring_dst(monkeypatch):
     assert metadata_module.price_stale_at("timestamp", 2) == datetime(
         2026, 3, 29, 2, 31, tzinfo=UTC
     )
+
+
+def test_one_history_day_is_neither_a_record_high_nor_low():
+    entry = {"date": "2026-10-18", "price": 1.5}
+    history = metadata_module.price_history_metadata(1.5, [entry, entry])
+
+    assert history["history_days"] == 1
+    assert history["is_30d_low"] is None
+    assert history["is_30d_high"] is None

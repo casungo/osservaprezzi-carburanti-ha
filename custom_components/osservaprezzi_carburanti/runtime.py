@@ -53,6 +53,8 @@ class StationRuntimeData:
     coordinator_listener: Callable[[], None] | None = None
     initial_refresh_task: asyncio.Task[None] | None = None
     next_scheduled_refresh: datetime | None = None
+    next_refresh: datetime | None = None
+    schedule_listener: Callable[[], None] | None = None
 
 
 @dataclass

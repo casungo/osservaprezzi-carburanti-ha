@@ -61,6 +61,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         """Initialize the coordinator."""
         self.station_not_found = False
         self.last_refresh_from_cache = False
+        self.last_live_refresh: datetime | None = None
         self._in_outage_fallback: bool = False
         self._fast_fail_next_refresh = False
         self._shutting_down = False
@@ -97,6 +98,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             return
         if self._is_valid_cached_data(data):
             self.data = cast(ProcessedPayload, data)
+            self.last_refresh_from_cache = True
             _LOGGER.info(
                 "Restored cached station payload for %s",
                 self.station_id,
@@ -182,6 +184,8 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                         self.station_id,
                         err,
                     )
+            if not self.last_refresh_from_cache:
+                self.last_live_refresh = dt_util.utcnow()
             return data
         finally:
             self._manual_refresh_wakeup.clear()
@@ -193,7 +197,6 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         station_id = self.station_id
         last_err: Exception | None = None
         self.station_not_found = False
-        self.last_refresh_from_cache = False
         fast_fail = self._fast_fail_next_refresh
         self._manual_refresh_wakeup.clear()
         retry_delays = () if fast_fail else RETRY_DELAYS

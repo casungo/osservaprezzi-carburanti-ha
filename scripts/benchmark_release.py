@@ -87,7 +87,7 @@ def capture_inputs(destination: Path, station_ids: list[str]) -> dict[str, Any]:
         for name, expected in manifest["sha256"].items():
             if hashlib.sha256((destination / name).read_bytes()).hexdigest() != expected:
                 raise ValueError(f"Snapshot hash mismatch: {name}")
-        return cast(dict[str, Any], manifest)
+        return cast("dict[str, Any]", manifest)
     provenance = []
 
     def fetch(url: str) -> bytes:
@@ -360,7 +360,7 @@ def measure(
     result["recorder_rows_before_boot_all_entities"] = recorder_before
     result["database_bytes"] = (profile / "home-assistant_v2.db").stat().st_size
     add_memory_metrics(result)
-    return cast(dict[str, Any], result)
+    return cast("dict[str, Any]", result)
 
 
 def add_memory_metrics(result: dict[str, Any]) -> None:
@@ -558,7 +558,7 @@ def load_baseline_cache(
     if not all(path.is_file() for path in required):
         return None
     try:
-        meta = cast(dict[str, Any], json.loads(meta_path.read_text(encoding="utf-8")))
+        meta = cast("dict[str, Any]", json.loads(meta_path.read_text(encoding="utf-8")))
         if meta.get("schema_version") != BASELINE_CACHE_SCHEMA_VERSION:
             return None
         created_at = datetime.fromisoformat(meta["created_at"])

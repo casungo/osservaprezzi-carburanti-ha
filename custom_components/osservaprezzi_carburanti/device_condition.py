@@ -1,29 +1,55 @@
-"""Device conditions for station opening hours."""
+"""Device conditions for station opening hours, price freshness and services."""
 
 from __future__ import annotations
 
-import voluptuous as vol
+from typing import TYPE_CHECKING
 
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.condition import ConditionCheckerType
-from homeassistant.helpers.typing import ConfigType, TemplateVarsType
+from homeassistant.helpers import selector
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
-from .entity import station_id_for_device
-from .runtime import OsservaprezziConfigEntry
-from .schedule import has_valid_opening_hours, is_station_open
+from .binary_sensor import SERVICE_BINARY_SENSOR_DESCRIPTIONS
+from .const import CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS, DOMAIN
+from .entity import _get_available_service_ids, station_id_for_device
+from .price_metadata import finite_price, price_stale_at
+from .schedule import has_valid_opening_hours, is_station_open, station_holidays
 
-_CONDITION_TYPES = ("is_open", "is_closed")
+if TYPE_CHECKING:
+    from homeassistant.helpers.condition import ConditionCheckerType
+    from homeassistant.helpers.typing import ConfigType, TemplateVarsType
 
-CONDITION_SCHEMA = cv.DEVICE_CONDITION_BASE_SCHEMA.extend(
-    {vol.Required("type"): vol.In(_CONDITION_TYPES)}
+    from .coordinator import CarburantiDataUpdateCoordinator
+    from .runtime import OsservaprezziConfigEntry
+
+if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 10):
+    import probatio as vol
+else:
+    import voluptuous as vol  # type: ignore[no-redef]
+
+_OPENING_CONDITIONS = {"is_open": True, "is_closed": False}
+_PRICE_CONDITIONS = ("is_price_stale", "has_fresh_prices")
+_SERVICE_IDS = {
+    description.translation_key: description.key
+    for description in SERVICE_BINARY_SENSOR_DESCRIPTIONS
+    if description.translation_key is not None
+}
+_SERVICE_FIELD = {
+    vol.Required("service"): selector.SelectSelector(
+        selector.SelectSelectorConfig(options=list(_SERVICE_IDS), translation_key="station_service")
+    )
+}
+_CONDITION_TYPES = (*_OPENING_CONDITIONS, *_PRICE_CONDITIONS, "has_service")
+
+CONDITION_SCHEMA = vol.Any(
+    cv.DEVICE_CONDITION_BASE_SCHEMA.extend({vol.Required("type"): vol.In(_CONDITION_TYPES[:-1])}),
+    cv.DEVICE_CONDITION_BASE_SCHEMA.extend({vol.Required("type"): "has_service", **_SERVICE_FIELD}),
 )
 
 
 async def async_get_conditions(hass: HomeAssistant, device_id: str) -> list[dict[str, str]]:
-    """List opening hours conditions for a station device."""
+    """List the conditions supported by a station device."""
     if station_id_for_device(hass, device_id) is None:
         return []
     return [
@@ -32,15 +58,42 @@ async def async_get_conditions(hass: HomeAssistant, device_id: str) -> list[dict
     ]
 
 
+async def async_get_condition_capabilities(
+    hass: HomeAssistant, config: ConfigType
+) -> dict[str, vol.Schema]:
+    """Expose the station service selector."""
+    if config["type"] != "has_service":
+        return {}
+    return {"extra_fields": vol.Schema(_SERVICE_FIELD)}
+
+
+def _has_prices(coordinator: CarburantiDataUpdateCoordinator, condition_type: str) -> bool:
+    """Check all valid prices against the station's freshness threshold."""
+    if coordinator.data is None:
+        return False
+    options = {**coordinator.config_entry.options, **coordinator.subentry.data}
+    stale_hours = int(options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
+    now = dt_util.now()
+    deadlines = [
+        price_stale_at(fuel.get("last_update"), stale_hours)
+        for fuel in coordinator.data.get("fuels", {}).values()
+        if (price := finite_price(fuel.get("price"))) is not None and price > 0
+    ]
+    if condition_type == "is_price_stale":
+        return any(deadline is not None and now >= deadline for deadline in deadlines)
+    return bool(deadlines) and all(
+        deadline is not None and now < deadline for deadline in deadlines
+    )
+
+
 @callback
 def async_condition_from_config(hass: HomeAssistant, config: ConfigType) -> ConditionCheckerType:
-    """Build a condition that reads the current station opening hours."""
+    """Build a condition that reads the currently loaded station."""
     device_id = config["device_id"]
-    expect_open = config["type"] == "is_open"
+    condition_type = config["type"]
 
     @callback
-    def check_opening_hours(hass: HomeAssistant, variables: TemplateVarsType = None) -> bool:
-        """Evaluate the condition against the loaded station."""
+    def check_station(hass: HomeAssistant, variables: TemplateVarsType = None) -> bool:
         station_id = station_id_for_device(hass, device_id)
         if station_id is None:
             return False
@@ -54,11 +107,26 @@ def async_condition_from_config(hass: HomeAssistant, config: ConfigType) -> Cond
                 if station.station_id != station_id:
                     continue
                 data = station.coordinator.data
+                if data is None:
+                    return False
+                if condition_type == "has_service":
+                    return _SERVICE_IDS[config["service"]] in _get_available_service_ids(
+                        data.get("services", [])
+                    )
+                if condition_type in _PRICE_CONDITIONS:
+                    return _has_prices(station.coordinator, condition_type)
                 return (
-                    data is not None
-                    and has_valid_opening_hours(data)
-                    and is_station_open(data["opening_hours"], dt_util.now()) == expect_open
+                    has_valid_opening_hours(data)
+                    and is_station_open(
+                        data["opening_hours"],
+                        dt_util.now(),
+                        station_holidays(
+                            station.coordinator.config_entry.options,
+                            station.coordinator.subentry.data,
+                        ),
+                    )
+                    == _OPENING_CONDITIONS[condition_type]
                 )
         return False
 
-    return check_opening_hours
+    return check_station

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
+from platform import python_version
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -37,6 +40,11 @@ class _Coordinator:
         self.last_update_success = True
         self.last_refresh_from_cache = False
         self.station_not_found = False
+        self.station_id = "12345"
+        self.csv_manager = SimpleNamespace(
+            is_data_available=lambda _station_id: True,
+            get_station_by_id=lambda _station_id: {"id": "12345"},
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +58,9 @@ def registry_status(monkeypatch):
 
 def _entry(coordinator) -> SimpleNamespace:
     return SimpleNamespace(
-        runtime_data=SimpleNamespace(stations={"sub": SimpleNamespace(coordinator=coordinator)}),
+        runtime_data=SimpleNamespace(
+            stations={"sub": SimpleNamespace(coordinator=coordinator, next_scheduled_refresh=None)}
+        ),
         subentries={
             "sub": SimpleNamespace(
                 subentry_type=SUBENTRY_TYPE_STATION,
@@ -70,6 +80,10 @@ def test_diagnostics_redacts_station_and_omits_location() -> None:
     entry.subentries["sub"].data["latitude"] = 41.9
     result = asyncio.run(diagnostics.async_get_config_entry_diagnostics(SimpleNamespace(), entry))
 
+    manifest = Path(diagnostics.__file__).with_name("manifest.json")
+    assert result["integration_version"] == json.loads(manifest.read_text())["version"]
+    assert result["ha_version"] == "2026.3.0"
+    assert result["python_version"] == python_version()
     station = result["stations"]["sub"]
     assert result["entry"]["data"][CONF_STATION_ID] == "**REDACTED**"
     assert "address" not in result["entry"]["data"]
@@ -79,6 +93,28 @@ def test_diagnostics_redacts_station_and_omits_location() -> None:
     assert "latitude" not in station["data"]
     for private_value in ("12345", "54321", "Private", "41.9", "12.5", "station_info"):
         assert private_value not in str(result)
+
+
+def test_diagnostics_flags_station_missing_from_registry() -> None:
+    coordinator = _Coordinator()
+    coordinator.csv_manager = SimpleNamespace(
+        is_data_available=lambda _station_id: True,
+        get_station_by_id=lambda _station_id: None,
+    )
+    result = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(SimpleNamespace(), _entry(coordinator))
+    )
+    assert result["stations"]["sub"]["coordinator"]["missing_from_registry"] is True
+
+    absent_csv = _Coordinator()
+    absent_csv.csv_manager = SimpleNamespace(
+        is_data_available=lambda _station_id: False,
+        get_station_by_id=lambda _station_id: None,
+    )
+    result = asyncio.run(
+        diagnostics.async_get_config_entry_diagnostics(SimpleNamespace(), _entry(absent_csv))
+    )
+    assert result["stations"]["sub"]["coordinator"]["missing_from_registry"] is False
 
 
 def test_diagnostics_reports_stale_fuels_and_invalid_schedule(monkeypatch) -> None:
@@ -157,7 +193,9 @@ def test_station_device_diagnostics(loaded, registry_status) -> None:
     if loaded:
         other = _Coordinator()
         other.data = None
-        entry.runtime_data.stations["other"] = SimpleNamespace(coordinator=other)
+        entry.runtime_data.stations["other"] = SimpleNamespace(
+            coordinator=other, next_scheduled_refresh=None
+        )
     device = SimpleNamespace(identifiers={(DOMAIN, "67890")})
 
     result = asyncio.run(diagnostics.async_get_device_diagnostics(hass, entry, device))
@@ -171,7 +209,14 @@ def test_station_device_diagnostics(loaded, registry_status) -> None:
         assert result["station"]["coordinator"]["fuel_count"] == 0
     else:
         assert result["station"]["coordinator"] is None
-    assert set(result) == {"loaded", "station", "registry"}
+    assert set(result) == {
+        "loaded",
+        "station",
+        "registry",
+        "integration_version",
+        "ha_version",
+        "python_version",
+    }
 
 
 def test_unknown_device_diagnostics(registry_status) -> None:
@@ -182,5 +227,11 @@ def test_unknown_device_diagnostics(registry_status) -> None:
         diagnostics.async_get_device_diagnostics(SimpleNamespace(data={}), entry, device)
     )
 
-    assert result == {"loaded": False, "station": None}
+    assert result == {
+        "loaded": False,
+        "station": None,
+        "integration_version": diagnostics._integration_version(),
+        "ha_version": "2026.3.0",
+        "python_version": python_version(),
+    }
     registry_status.assert_not_called()

@@ -1,17 +1,39 @@
 force_csv_update:
 clear_cache:
+clear_station_cache:
+  fields:
+    station_ids:
+      required: true
+      example: ["54233"]
+      selector:
+        text:
+          multiple: true
 compare_stations:
   target:
     entity:
       integration: osservaprezzi_carburanti
   fields:
-    fuel_type:
-      required: false
+    station_ids:
+      example: ["54233", "54234"]
       selector:
         text:
+          multiple: true
+    fuel_type:
+      example: Benzina
+      selector:
+        select:
+          custom_value: true
+          options:
+            - Benzina
+            - Gasolio
+            - GPL
+            - Metano
+            - HVO
+            - GNL
+            - Blue Diesel
     service_mode:
-      required: false
       default: any
+      example: self
       selector:
         select:
           translation_key: service_mode
@@ -20,18 +42,18 @@ compare_stations:
             - self
             - served
     exclude_stale:
-      required: false
       default: false
+      example: true
       selector:
         boolean:
     only_open:
-      required: false
       default: false
+      example: true
       selector:
         boolean:
     quantity:
       required: false
-      default: 0
+      example: 30
       selector:
         number:
           min: 0
@@ -39,72 +61,165 @@ compare_stations:
           step: any
           mode: box
     sort_by:
-      required: false
       default: price
+      example: price
       selector:
         select:
           translation_key: compare_sort_by
           options:
             - price
             - distance
+            - net_cost
+            - vs_avg_30d
+            - freshness
+    limit:
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
     location:
-      required: false
+      example:
+        latitude: 41.9028
+        longitude: 12.4964
       selector:
         location:
           radius: false
     zone:
-      required: false
+      example: zone.home
       selector:
         entity:
           filter:
             domain: zone
+    origin_entity:
+      selector:
+        entity:
+          filter:
+            - domain: zone
+            - domain: person
+            - domain: device_tracker
+    brands:
+      selector:
+        text:
+          multiple: true
+    exclude_brands:
+      selector:
+        text:
+          multiple: true
+    station_type:
+      selector:
+        text:
+    fuel_family:
+      selector:
+        select:
+          translation_key: fuel_family
+          options:
+            - petrol
+            - diesel
+            - lpg
+            - methane
+    required_services:
+      selector:
+        select:
+          translation_key: required_station_services
+          multiple: true
+          options:
+            - food_beverage
+            - workshop
+            - parking
+            - dump_station
+            - playground
+            - atm
+            - disabled_access
+            - wifi
+            - tire_service
+            - car_wash
+            - ev_charging
+    exclude_suspect:
+      selector:
+        boolean:
+    open_for_minutes:
+      selector:
+        number:
+          min: 0
+          max: 10080
+          step: 1
+          mode: box
+    consumption_per_100km:
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: any
+          mode: box
+    round_trip:
+      default: true
+      selector:
+        boolean:
+    use_vehicle_profile:
+      selector:
+        boolean:
 refresh_prices:
   target:
     entity:
       integration: osservaprezzi_carburanti
   fields:
     station_ids:
-      required: false
-      example:
-        - "54233"
-        - "54234"
+      example: ["54233", "54234"]
       selector:
         text:
           multiple: true
+    continue_on_error:
+      default: false
+      example: true
+      selector:
+        boolean:
 search_registry:
   fields:
     query:
-      required: false
+      example: Via Appia
       selector:
         text:
     municipality:
-      required: false
+      example: Roma
       selector:
         text:
     province:
-      required: false
+      example: RM
       selector:
         text:
     station_type:
-      required: false
+      example: Stradale
       selector:
-        text:
+        select:
+          custom_value: true
+          options:
+            - Stradale
+            - Autostradale
+    exclude_configured:
+      default: false
+      example: true
+      selector:
+        boolean:
     limit:
-      required: false
       default: 20
+      example: 10
       selector:
         number:
           min: 1
           max: 50
           mode: box
     location:
-      required: false
+      example:
+        latitude: 41.9028
+        longitude: 12.4964
       selector:
         location:
           radius: false
     radius_km:
-      required: false
       default: 5.0
+      example: 10
       selector:
         number:
           min: 0.1
@@ -113,8 +228,64 @@ search_registry:
           unit_of_measurement: km
           mode: box
     zone:
-      required: false
+      example: zone.home
       selector:
         entity:
           filter:
             domain: zone
+    origin_entity:
+      selector:
+        entity:
+          filter:
+            - domain: zone
+            - domain: person
+            - domain: device_tracker
+    brands:
+      selector:
+        text:
+          multiple: true
+    exclude_brands:
+      selector:
+        text:
+          multiple: true
+    origin:
+      selector:
+        location:
+          radius: false
+    destination:
+      selector:
+        location:
+          radius: false
+    corridor_width_km:
+      selector:
+        number:
+          min: 0.1
+          max: 200
+          step: any
+          mode: box
+preview_station:
+  fields:
+    station_id:
+      required: true
+      selector:
+        text:
+get_price_history:
+  target:
+    entity:
+      integration: osservaprezzi_carburanti
+  fields:
+    station_ids:
+      selector:
+        text:
+          multiple: true
+    fuel_type:
+      selector:
+        text:
+    service_mode:
+      selector:
+        select:
+          translation_key: service_mode
+          options:
+            - any
+            - self
+            - served

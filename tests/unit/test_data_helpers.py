@@ -58,6 +58,8 @@ def test_station_display_name_prioritizes_valid_names(station, expected):
         ("hvo diesel", "HVO Diesel"),
         ("hvolution", "HVOlution"),
         ("benzina_e10", "Benzina E10"),
+        ("Gnc l-gnc ssp b100 xtl h2 e85 gp", "GNC L-GNC SSP B100 XTL H2 E85 GP"),
+        ("hi-q v-power adblue", "Hi-Q V-Power AdBlue"),
     ],
 )
 def test_fuel_names_preserve_acronyms(value, expected):

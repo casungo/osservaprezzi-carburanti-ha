@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
@@ -42,7 +42,11 @@ def test_cannot_attach_trigger_to_legacy_market_summary(hass):
 
 @pytest.mark.parametrize("condition_type", ["is_open", "is_closed"])
 def test_condition_uses_current_loaded_station(hass, monkeypatch, condition_type):
-    coordinator = SimpleNamespace(data=None)
+    coordinator = SimpleNamespace(
+        data=None,
+        config_entry=SimpleNamespace(options={}),
+        subentry=SimpleNamespace(data={}),
+    )
     other_station = StationRuntimeData("other-subentry", "456", SimpleNamespace(data=None))
     station = StationRuntimeData("station-subentry", "123", coordinator)
     runtime = OsservaprezziRuntimeData({other_station.subentry_id: other_station})
@@ -60,9 +64,13 @@ def test_condition_uses_current_loaded_station(hass, monkeypatch, condition_type
     assert check(hass, None) is False
 
     coordinator.data = {"opening_hours": [{"giornoSettimanaId": 1, "flagH24": True}]}
-    monkeypatch.setattr(device_condition.dt_util, "now", lambda: datetime(2026, 11, 30, 12))
+    monkeypatch.setattr(
+        device_condition.dt_util, "now", lambda: datetime(2026, 11, 30, 12, tzinfo=UTC)
+    )
     assert check(hass, None) is (condition_type == "is_open")
-    monkeypatch.setattr(device_condition.dt_util, "now", lambda: datetime(2026, 12, 1, 12))
+    monkeypatch.setattr(
+        device_condition.dt_util, "now", lambda: datetime(2026, 12, 1, 12, tzinfo=UTC)
+    )
     assert check(hass, None) is (condition_type == "is_closed")
 
     hass.config_entries.async_loaded_entries.return_value = []

@@ -1,0 +1,130 @@
+blueprint:
+  name: Assistente al rifornimento
+  description: Quando il carburante scende sotto la soglia, cerca il prezzo migliore tra i distributori configurati, aperti e vicini. La zona ha la precedenza sulla posizione sulla mappa.
+  domain: automation
+  source_url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/blueprints/automation/osservaprezzi_carburanti/low_fuel_refuel_assistant.yaml
+  homeassistant:
+    min_version: 2026.3.0
+  input:
+    notify_action:
+      name: Azione di notifica
+      description: Usa {{ title }} e {{ message }} nella notifica. Usa {{ maps_url }} per la navigazione quando disponibile.
+      selector:
+        action: {}
+    message_template:
+      name: Modello del messaggio
+      description: Puoi usare {{ default_message }}, {{ title }} e {{ maps_url }}.
+      default: '{{ default_message }}'
+      selector:
+        text:
+          multiline: true
+    fuel_level:
+      name: Sensore del livello carburante (%)
+      selector:
+        entity:
+          filter:
+            domain: sensor
+    threshold:
+      name: Soglia di rifornimento
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: '%'
+          mode: box
+    fuel_type:
+      name: Carburante
+      default: Gasolio
+      selector:
+        select:
+          options: [Benzina, Gasolio, GPL, Metano]
+    service_mode:
+      name: Modalità di servizio
+      default: any
+      selector:
+        select:
+          options:
+            - value: any
+              label: Tutte
+            - value: self
+              label: Self-service
+            - value: served
+              label: Servito
+    zone:
+      name: Zona di partenza (facoltativa)
+      default: ''
+      selector:
+        entity:
+          filter:
+            domain: zone
+    location:
+      name: Posizione di partenza (alternativa alla zona)
+      default: {}
+      selector:
+        location:
+          radius: false
+    radius_km:
+      name: Distanza massima in linea d’aria
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          unit_of_measurement: km
+          mode: box
+variables:
+  fuel_type: !input fuel_type
+  service_mode: !input service_mode
+  zone: !input zone
+  location: !input location
+  radius_km: !input radius_km
+triggers:
+  - trigger: numeric_state
+    entity_id: !input fuel_level
+    below: !input threshold
+conditions:
+  - condition: template
+    value_template: >-
+      {{ (zone and is_number(state_attr(zone, 'latitude')) and is_number(state_attr(zone, 'longitude')))
+         or (not zone and is_number(location.get('latitude')) and is_number(location.get('longitude'))) }}
+actions:
+  - action: osservaprezzi_carburanti.compare_stations
+    data: >-
+      {{ dict(fuel_type=fuel_type, service_mode=service_mode, only_open=true,
+              exclude_stale=true, sort_by='price', **({'zone': zone} if zone else {'location': location})) }}
+    response_variable: comparison
+  - variables:
+      station: >-
+        {{ comparison.ranking | selectattr('fuel_name', 'eq', fuel_type)
+            | selectattr('distance_km', 'defined')
+            | selectattr('distance_km', 'le', radius_km | float) | first | default(none) }}
+      title: È ora di fare rifornimento
+      maps_url: >-
+        {% set station_id = station.station_id if station is not none else none %}
+        {% set location = namespace(latitude=none, longitude=none) %}
+        {% if station_id is not none %}
+          {% for entity in integration_entities('osservaprezzi_carburanti') %}
+            {% if is_number(state_attr(entity, 'latitude')) and is_number(state_attr(entity, 'longitude'))
+                  and device_attr(entity, 'serial_number') | string == station_id | string %}
+              {% set location.latitude = state_attr(entity, 'latitude') %}
+              {% set location.longitude = state_attr(entity, 'longitude') %}
+              {% break %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ 'https://www.google.com/maps/dir/?api=1&destination=' ~ location.latitude ~ ',' ~ location.longitude
+           if location.latitude is not none else '' }}
+      default_message: |-
+        {% if station is not none -%}
+        {{ station.station_name }}: {{ station.fuel_name }}, {{ '%.3f' | format(station.price) }} {{ station.unit }} a {{ station.distance_km }} km.
+        {%- else -%}
+        Nessun distributore aperto con un prezzo valido entro {{ radius_km }} km.
+        {%- endif %}
+  - variables:
+      message: !input message_template
+  - choose: []
+    default: !input notify_action
+mode: single

@@ -57,6 +57,16 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
         "L-GNC": ("methane", "mdi:molecule-co2"),
         "Other": ("other", "mdi:currency-eur"),
     }
+    served_icons = {
+        "petrol": "mdi:gas-station-outline",
+        "diesel": "mdi:truck",
+        "lpg": "mdi:propane-tank-outline",
+        "methane": "mdi:molecule",
+        "other": "mdi:cash",
+    }
+    payload["brand"] = "PompeBianche"
+    hass.config.latitude = 41.8759
+    hass.config.longitude = 12.4633
     petrol = payload["fuels"][0]
     payload["fuels"] = [
         {**petrol, "name": fuel, "fuelId": fuel_id, "isSelf": is_self}
@@ -146,7 +156,14 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
             assert entity_id is not None
             key = f"fuel_price_{category}_{mode}"
             assert entity_registry.async_get(entity_id).translation_key == key
-            assert icons[DOMAIN]["sensor"][key]["default"] == icon
+            icon_config = icons[DOMAIN]["sensor"][key]
+            assert icon_config["default"] == (icon if mode == "self" else served_icons[category])
+            assert set(icon_config["state_attributes"]["price_direction"]["state"]) == {
+                "up",
+                "down",
+                "unchanged",
+                "new",
+            }
             attributes = hass.states.get(entity_id).attributes
             assert "icon" not in attributes
             assert attributes["service_mode"] == mode
@@ -180,6 +197,12 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
     )
     open_state = hass.states.get(open_id)
     assert open_state.attributes["today_schedule"] == "24/7"
+    assert len(open_state.attributes["weekly_schedule"]) == 8
+    location_id = entity_registry.async_get_entity_id("sensor", DOMAIN, f"{STATION_ID}_location")
+    location = hass.states.get(location_id)
+    assert location.attributes["distance_from_home_km"] == 0
+    assert "food_beverage" in location.attributes["available_services"]
+    assert location.attributes["osservaprezzi_url"].endswith(f"/dettaglio/{STATION_ID}")
     status = open_state.attributes["today_schedule_status"]
     assert status == "always_open"
     assert (
@@ -200,8 +223,30 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
     assert {"service_id", "service_name", "service_icon"}.isdisjoint(service_state.attributes)
 
     for platform, suffix, visible_attributes, recorded_attributes in (
-        ("sensor", "location", {"latitude", "longitude"}, set()),
-        ("binary_sensor", "open_closed", {"today_schedule", "today_schedule_status"}, set()),
+        (
+            "sensor",
+            "location",
+            {
+                "latitude",
+                "longitude",
+                "distance_from_home_km",
+                "available_services",
+                "osservaprezzi_url",
+            },
+            set(),
+        ),
+        (
+            "binary_sensor",
+            "open_closed",
+            {
+                "today_schedule",
+                "today_schedule_status",
+                "weekly_schedule",
+                "is_holiday_today",
+                "self_service_h24",
+            },
+            set(),
+        ),
         (
             "sensor",
             "Benzina_self",
@@ -215,6 +260,12 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
                 "previous_price",
                 "price_changed_at",
                 "price_delta",
+                "price_delta_pct",
+                "history_days",
+                "is_30d_low",
+                "is_30d_high",
+                "avg_7d",
+                "vs_avg_7d_pct",
                 "price_direction",
                 "service_mode",
             },
@@ -233,6 +284,7 @@ async def test_entities_keep_translation_keys_and_device_configuration_url(
     device = device_registry.async_get_device_by_identifier((DOMAIN, STATION_ID), entry.entry_id)
     assert device is not None
     assert device.serial_number == STATION_ID
+    assert device.manufacturer == "Pompe Bianche"
     assert device.configuration_url == (
         f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{STATION_ID}"
     )

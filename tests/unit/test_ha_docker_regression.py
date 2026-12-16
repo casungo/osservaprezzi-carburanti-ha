@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -125,3 +126,64 @@ def test_lived_profile_requires_multi_day_recorder_history(
     assert summary["boots"] == 4
     assert summary["history_days"] == 14
     assert summary["history_span_days"] == 13.0
+
+
+@pytest.mark.parametrize(
+    ("flags", "tags"),
+    [
+        ([], ("v2.8.0", "v3.0.0")),
+        (["--upgrade-from", "v3.0.0", "--upgrade-from", "v2.8.0"], ("v3.0.0", "v2.8.0")),
+    ],
+)
+def test_upgrade_sources_get_separate_profiles(
+    regression_script: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    flags: list[str],
+    tags: tuple[str, ...],
+) -> None:
+    def build_profile(repo_root, output, *args, integration_root=None):
+        profile = output / "lived-config"
+        profile.mkdir()
+        return profile, {}, {}
+
+    sources = (tmp_path / "source-1", tmp_path / "source-2")
+    extract = Mock(side_effect=sources)
+    build = Mock(side_effect=build_profile)
+    run_profile = Mock()
+    monkeypatch.setattr(sys, "argv", ["ha_docker_regression.py", "--workers", "1", *flags])
+    monkeypatch.setattr(regression_script.tempfile, "mkdtemp", lambda **kwargs: str(tmp_path))
+    monkeypatch.setattr(regression_script, "_run", Mock(return_value=SimpleNamespace(returncode=0)))
+    monkeypatch.setattr(regression_script, "_extract_tagged_integration", extract)
+    monkeypatch.setattr(regression_script, "_build_lived_profile", build)
+    monkeypatch.setattr(regression_script, "_run_profile", run_profile)
+    for function in (
+        "_replace_integration",
+        "_copy_probe",
+        "_copy_integration",
+        "_restore_config_ownership",
+        "_assert_persisted_profile",
+        "_assert_aged_profile",
+        "_checkpoint_recorder_database",
+        "_write_ha_config",
+    ):
+        monkeypatch.setattr(regression_script, function, Mock())
+    versions = {source: tag.removeprefix("v") for source, tag in zip(sources, tags, strict=True)}
+    monkeypatch.setattr(
+        regression_script, "_integration_version", lambda path: versions.get(path, "3.0.0")
+    )
+
+    assert regression_script.main() == 0
+    repo_root = Path(__file__).resolve().parents[2]
+    assert extract.call_args_list == [
+        call(repo_root, source, tag) for source, tag in zip(sources, tags, strict=True)
+    ]
+    assert [entry.kwargs.get("integration_root") for entry in build.call_args_list] == [
+        *sources,
+        None,
+    ]
+    assert [entry.args[:2] for entry in run_profile.call_args_list[:3]] == [
+        (tmp_path / "upgrade-1" / "lived-config", "upgrade"),
+        (tmp_path / "upgrade-2" / "lived-config", "upgrade"),
+        (tmp_path / "fresh", "fresh"),
+    ]

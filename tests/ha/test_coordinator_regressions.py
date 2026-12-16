@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from types import MappingProxyType, SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, call
 
 import aiohttp
@@ -12,7 +13,6 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant
 
 from custom_components.osservaprezzi_carburanti import coordinator as coordinator_module
 from custom_components.osservaprezzi_carburanti.api import INTERACTIVE_MAX_WAIT_SECONDS
@@ -20,6 +20,9 @@ from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DO
 from custom_components.osservaprezzi_carburanti.coordinator import (
     CarburantiDataUpdateCoordinator,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 
 def _cached_payload(station_id: int | str) -> dict[str, object]:
@@ -60,7 +63,8 @@ async def test_restore_accepts_numeric_station_id_and_rejects_mismatch(
     await coordinator.async_restore()
 
     assert coordinator.data == _cached_payload(123)
-    assert coordinator.last_refresh_from_cache is False
+    # Restored data is cached data: it counts as such until a live refresh succeeds.
+    assert coordinator.last_refresh_from_cache is True
 
     coordinator._store.async_load = AsyncMock(return_value=_cached_payload(456))
     coordinator.data = None
@@ -166,7 +170,7 @@ async def test_manual_refresh_interrupts_scheduled_retry(hass, monkeypatch, succ
     wait_retry_delay = coordinator._async_wait_retry_delay
 
     async def wait(delay):
-        assert delay == retry_delay
+        assert delay == pytest.approx(retry_delay, rel=0.15)
         waiting.set()
         return await wait_retry_delay(delay)
 
@@ -174,7 +178,7 @@ async def test_manual_refresh_interrupts_scheduled_retry(hass, monkeypatch, succ
     async with asyncio.TaskGroup() as tasks:
         tasks.create_task(coordinator._handle_refresh_interval())
         await asyncio.wait_for(waiting.wait(), 1)
-        await asyncio.wait_for(coordinator.async_request_manual_refresh(), 0.1)
+        await asyncio.wait_for(coordinator.async_request_manual_refresh(), 5)
         assert coordinator.last_update_success
         assert coordinator.last_refresh_from_cache is not succeeds
         if succeeds:

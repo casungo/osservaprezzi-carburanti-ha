@@ -12,7 +12,9 @@ from custom_components.osservaprezzi_carburanti.binary_sensor import (
 )
 
 ROOT = Path(__file__).resolve().parents[2] / "custom_components" / "osservaprezzi_carburanti"
-FILES = (ROOT / "strings.json", ROOT / "translations/en.json", ROOT / "translations/it.json")
+SOURCE = ROOT / "strings.json"
+TRANSLATIONS = ROOT / "translations"
+FILES = (SOURCE, *sorted(TRANSLATIONS.glob("*.json")))
 
 
 def leaves(value: object, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], object]:
@@ -30,7 +32,8 @@ def translations() -> list[dict]:
 
 
 def test_translation_leaves_and_placeholders() -> None:
-    assert FILES[0].read_bytes() == FILES[1].read_bytes()
+    assert {"de.json", "en.json", "fr.json", "it.json"} <= {path.name for path in FILES[1:]}
+    assert SOURCE.read_bytes() == (TRANSLATIONS / "en.json").read_bytes()
     documents = [leaves(document) for document in translations()]
     expected = documents[0]
     for path, document in zip(FILES, documents, strict=True):
@@ -49,15 +52,23 @@ def test_station_repair_placeholders() -> None:
     for document in translations():
         issue = document["issues"]["station_not_found"]
         steps = issue["fix_flow"]["step"]
+        assert steps["zone"]["description"].strip()
+        for step in steps.values():
+            assert step.get("data", {}).keys() == step.get("data_description", {}).keys()
         for message in (
             issue["title"],
-            steps["init"]["description"],
             steps["remove_station"]["description"],
         ):
             assert {name for _, name, _, _ in Formatter().parse(message) if name is not None} == {
                 "station",
                 "station_id",
             }
+
+        assert {
+            name
+            for _, name, _, _ in Formatter().parse(steps["init"]["description"])
+            if name is not None
+        } == {"station", "station_id", "previous_location"}
 
 
 def test_next_schedule_change_translates_attribute_values() -> None:
@@ -119,10 +130,22 @@ def test_icon_translation_keys() -> None:
     strings = translations()[0]
     icons = json.loads((ROOT / "icons.json").read_text(encoding="utf-8"))
     assert icons["services"].keys() == strings["services"].keys()
-    for platform, entities in icons["entity"].items():
-        assert platform in strings["entity"]
-        orphaned = entities.keys() - strings["entity"][platform].keys()
+    assert icons["entity"].keys() == strings["entity"].keys()
+    for platform, entities in strings["entity"].items():
+        icon_keys = icons["entity"][platform].keys()
+        orphaned = icon_keys - entities.keys()
         assert not orphaned, f"Orphaned {platform} icons: {sorted(orphaned)}"
+        missing = entities.keys() - icon_keys
+        assert not missing, f"Missing {platform} icons: {sorted(missing)}"
+
+        for key, icon in icons["entity"][platform].items():
+            state_attributes = strings["entity"][platform][key].get("state_attributes", {})
+            for attribute, attribute_icon in icon.get("state_attributes", {}).items():
+                assert attribute in state_attributes
+                assert (
+                    attribute_icon.get("state", {}).keys()
+                    <= state_attributes[attribute]["state"].keys()
+                )
 
 
 def test_static_translation_keys() -> None:

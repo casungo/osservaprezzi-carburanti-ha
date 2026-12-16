@@ -6,6 +6,7 @@ import json
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -216,8 +217,8 @@ def _json_loads_object(raw):
     return value
 
 
-def _async_register_admin_service(hass, domain, service, handler):
-    hass.services.async_register(domain, service, handler, admin_only=True)
+def _async_register_admin_service(hass, domain, service, handler, schema=None):
+    hass.services.async_register(domain, service, handler, admin_only=True, schema=schema)
 
 
 def _mock_ha_modules():
@@ -233,6 +234,7 @@ def _mock_ha_modules():
         "homeassistant.components.button",
         "homeassistant.components.event",
         "homeassistant.components.binary_sensor",
+        "homeassistant.components.binary_sensor.const",
         "homeassistant.config_entries",
         "homeassistant.core",
         "homeassistant.helpers",
@@ -283,6 +285,9 @@ def _mock_ha_modules():
         MEASUREMENT="measurement"
     )
     sys.modules[
+        "homeassistant.components.binary_sensor.const"
+    ].BinarySensorDeviceClass = SimpleNamespace(PROBLEM="problem")
+    sys.modules[
         "homeassistant.components.binary_sensor"
     ].BinarySensorEntity = _MockBinarySensorEntity
     sys.modules[
@@ -325,6 +330,7 @@ def _mock_ha_modules():
     sys.modules["homeassistant.const"].EntityCategory = entity_category
     sys.modules["homeassistant.const"].MAJOR_VERSION = 2026
     sys.modules["homeassistant.const"].MINOR_VERSION = 3
+    sys.modules["homeassistant.const"].__version__ = "2026.3.0"
     sys.modules["homeassistant.const"].MATCH_ALL = "*"
     sys.modules["homeassistant.helpers.entity"].EntityCategory = entity_category
     sys.modules["homeassistant.helpers.typing"].StateType = object
@@ -355,7 +361,14 @@ def _mock_ha_modules():
     sys.modules["homeassistant.core"].Event = object
     sys.modules["homeassistant.core"].callback = lambda f: f
     sys.modules["homeassistant.helpers.selector"].SelectOptionDict = dict
-    for name in ("LocationSelector", "EntitySelector", "BooleanSelector"):
+    for name in (
+        "LocationSelector",
+        "EntitySelector",
+        "BooleanSelector",
+        "AreaSelector",
+        "LabelSelector",
+        "TextSelector",
+    ):
         setattr(sys.modules["homeassistant.helpers.selector"], name, MagicMock)
     for name in ("LocationSelectorConfig", "EntitySelectorConfig"):
         setattr(sys.modules["homeassistant.helpers.selector"], name, dict)
@@ -375,9 +388,15 @@ def _mock_ha_modules():
     sys.modules["homeassistant.util.hass_dict"].HassKey = HassKey
     sys.modules["homeassistant.util.hass_dict"].HassDict = dict
     # Explicit attributes let monkeypatch restore shared mocks between tests.
-    for name in ("as_local", "as_utc", "parse_datetime", "get_default_time_zone"):
+    for name in ("parse_datetime", "get_default_time_zone"):
         setattr(sys.modules["homeassistant.util.dt"], name, MagicMock())
+    # Identity conversions keep real datetime arithmetic and strftime working.
+    sys.modules["homeassistant.util.dt"].as_local = lambda value: value
+    sys.modules["homeassistant.util.dt"].as_utc = lambda value: value
     sys.modules["homeassistant.util.dt"].now = MagicMock(
+        return_value=datetime(2026, 10, 18, 12, tzinfo=UTC)
+    )
+    sys.modules["homeassistant.util.dt"].utcnow = MagicMock(
         return_value=datetime(2026, 10, 18, 12, tzinfo=UTC)
     )
     sys.modules["homeassistant.helpers.device_registry"].async_get = MagicMock()

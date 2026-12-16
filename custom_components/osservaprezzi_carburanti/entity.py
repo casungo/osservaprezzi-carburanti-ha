@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -12,10 +9,16 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, ScheduleChangeType
+from .const import CONF_CUSTOM_NAME, CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, ScheduleChangeType
 from .coordinator import CarburantiDataUpdateCoordinator
-from .data_helpers import station_display_name
-from .schedule import compute_next_change
+from .data_helpers import station_detail_url, station_display_name
+from .schedule import compute_next_change, station_holidays
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from datetime import datetime
+
+    from homeassistant.config_entries import ConfigSubentry
 
 _SUPPORTS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__annotations__", {})
 
@@ -86,10 +89,13 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
     def device_info(self) -> DeviceInfo:
         """Return the device info shared by all station entities."""
         station_info = self.station_info
-        station_name = station_display_name(station_info, self._station_id)
-        configuration_url = (
-            f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{self._station_id}"
+        station_name = self._subentry.data.get(CONF_CUSTOM_NAME) or station_display_name(
+            station_info, self._station_id
         )
+        brand = " ".join((station_info.get("brand") or "").split())
+        if brand.casefold() == "pompebianche":
+            brand = "Pompe Bianche"
+        station_type = " ".join((station_info.get("station_type") or "").split())
         if (
             _SUPPORTS_VIA_DEVICE_ID
             and (hub_device_id := self.coordinator.config_entry.runtime_data.hub_device_id)
@@ -100,9 +106,9 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
                 serial_number=self._station_id,
                 entry_type=DeviceEntryType.SERVICE,
                 name=station_name,
-                manufacturer=station_info.get("brand"),
-                model=station_info.get("station_type") or "Fuel Station",
-                configuration_url=configuration_url,
+                manufacturer=brand or None,
+                model=station_type or "Fuel Station",
+                configuration_url=station_detail_url(self._station_id),
                 via_device_id=hub_device_id,
             )
         # Home Assistant versions before 2026.8 use the hub identifier.
@@ -111,11 +117,11 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
             serial_number=self._station_id,
             entry_type=DeviceEntryType.SERVICE,
             name=station_name,
-            manufacturer=station_info.get("brand"),
-            model=station_info.get("station_type") or "Fuel Station",
-            configuration_url=configuration_url,
+            manufacturer=brand or None,
+            model=station_type or "Fuel Station",
+            configuration_url=station_detail_url(self._station_id),
         )
-        cast(dict[str, object], device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
+        cast("dict[str, object]", device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
         return device_info
 
 
@@ -172,6 +178,10 @@ class ScheduleAwareEntity(OsservaprezziBaseEntity):
         self._schedule_transition(dt_util.as_local(now))
         self.async_write_ha_state()
 
+    def _custom_holidays(self) -> frozenset[str]:
+        options = getattr(getattr(self.coordinator, "config_entry", None), "options", {})
+        return station_holidays(options, getattr(getattr(self, "_subentry", None), "data", {}))
+
     def _compute_next_change(
         self, now: datetime | None = None
     ) -> tuple[ScheduleChangeType, datetime | None]:
@@ -179,4 +189,4 @@ class ScheduleAwareEntity(OsservaprezziBaseEntity):
         opening_hours = (
             self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
         )
-        return compute_next_change(opening_hours, now or dt_util.now())
+        return compute_next_change(opening_hours, now or dt_util.now(), self._custom_holidays())

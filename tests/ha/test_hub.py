@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 import voluptuous as vol
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from freezegun import freeze_time
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from homeassistant.components.config import device_registry as device_registry_commands
 from homeassistant.config_entries import ConfigEntryState
@@ -36,6 +37,7 @@ from custom_components.osservaprezzi_carburanti.const import (
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
     CSV_REGISTRY_STALE_ISSUE,
+    CSV_UPDATE_INTERVAL,
     CSV_URL,
     DEFAULT_CRON_EXPRESSION,
     DEFAULT_PRICE_STALE_HOURS,
@@ -683,6 +685,9 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
             hass, entry, station_device
         )
         assert station_diagnostics == {
+            "integration_version": config_diagnostics["integration_version"],
+            "ha_version": config_diagnostics["ha_version"],
+            "python_version": config_diagnostics["python_version"],
             "loaded": True,
             "station": config_diagnostics["stations"][subentry.subentry_id],
             "registry": hub_diagnostics["registry"],
@@ -894,6 +899,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     assert result["type"] is FlowResultType.FORM
     assert result["description_placeholders"]["next_run"] != "—"
     fields = result["data_schema"].schema
+    fields = {**fields, **fields["market_summary"].schema.schema}
     optional_fields = {key.schema for key in fields if isinstance(key, vol.Optional)}
     assert {"tracked_fuels", "tracked_service_modes", "market_summary_fuels"} <= optional_fields
     selectors = {key.schema: selector for key, selector in fields.items()}
@@ -902,6 +908,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         "twice_daily",
         "every_six_hours",
         "weekdays",
+        "mimit_smart",
         "custom",
     ]
     assert set(selectors["tracked_fuels"].config["options"]) == {
@@ -921,9 +928,11 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
             "price_stale_hours": "48",
             "tracked_service_modes": ["served"],
             "tracked_fuels": [" Benzina ", "benzina", "   "],
-            "market_summary_fuels": ["Benzina", "Metano", " HVO ", "hvo!", "GNL", "---", "   "],
-            "market_summary_service_mode": "served",
-            "market_summary_exclude_stale": True,
+            "market_summary": {
+                "market_summary_fuels": ["Benzina", "Metano", " HVO ", "hvo!", "GNL", "---", "   "],
+                "market_summary_service_mode": "served",
+                "market_summary_exclude_stale": True,
+            },
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -972,12 +981,14 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         result["flow_id"],
         {
             "refresh_schedule": "custom",
-            "market_summary_fuels": ["Benzina", "Metano", "GNL"],
-            "market_summary_exclude_stale": False,
+            "market_summary": {
+                "market_summary_fuels": ["Benzina", "Metano", "GNL"],
+                "market_summary_exclude_stale": False,
+            },
         },
     )
     assert result["step_id"] == "custom_cron"
-    assert result["description_placeholders"]["next_run"] != "—"
+    assert result["description_placeholders"]["next_runs"] != "—"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"cron_expression": "invalid"}
     )
@@ -995,7 +1006,7 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
-            "market_summary_enabled": False,
+            "market_summary": {"market_summary_enabled": False},
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -1014,8 +1025,10 @@ async def test_hub_options_apply_on_reload_with_station_overrides(hass, monkeypa
         {
             "tracked_fuels": [],
             "tracked_service_modes": [],
-            "market_summary_enabled": True,
-            "market_summary_fuels": ["Benzina", "GPL"],
+            "market_summary": {
+                "market_summary_enabled": True,
+                "market_summary_fuels": ["Benzina", "GPL"],
+            },
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -1047,10 +1060,29 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
             "Station registry last update",
         ),
         "monitored_stations": ("sensor", EntityCategory.DIAGNOSTIC, "Monitored stations"),
+        "csv_registry_stale": (
+            "binary_sensor",
+            EntityCategory.DIAGNOSTIC,
+            "Station registry stale",
+        ),
         "refresh_all_prices": ("button", EntityCategory.CONFIG, "Refresh all prices"),
         "update_station_registry": ("button", EntityCategory.CONFIG, "Update station registry"),
     }
-    assert len(entities) == len(expected)
+    disabled = {
+        "registry_station_count": "Stations in the registry",
+        "stale_prices_count": "Stale prices",
+        "last_refresh": "Last live price refresh",
+    }
+    assert len(entities) == len(expected) + len(disabled)
+    for key, name in disabled.items():
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{HUB_UNIQUE_ID}_{key}")
+        entity = registry.async_get(entity_id)
+        assert entity.device_id == hub_device.id
+        assert entity.config_subentry_id is None
+        assert entity.entity_category is EntityCategory.DIAGNOSTIC
+        assert entity.original_name == name
+        assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(entity_id) is None
     ids = {}
     for key, (platform, category, name) in expected.items():
         entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{HUB_UNIQUE_ID}_{key}")
@@ -1072,7 +1104,8 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     )
 
     manager = get_shared_csv_manager(hass)
-    assert len(manager._listeners) == 1
+    assert len(manager._listeners) == 2
+    assert hass.states.get(ids["csv_registry_stale"]).state == "on"
     csv_path = Path(__file__).parents[1] / "unit" / "fixtures" / "mimit_anagrafica_sample.csv"
     aioclient_mock.get(CSV_URL, text=csv_path.read_text())
 
@@ -1129,7 +1162,7 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     await hass.async_block_till_done()
     assert manager._listeners == []
     reloaded_manager = get_shared_csv_manager(hass)
-    assert len(reloaded_manager._listeners) == 1
+    assert len(reloaded_manager._listeners) == 2
     assert reloaded_manager.last_update == now
     assert reloaded_manager.registry_station_types() == ("Stradale",)
     assert dt_util.parse_datetime(timestamp_state()) == now
@@ -1141,7 +1174,10 @@ async def test_empty_hub_registers_diagnostics_and_actions(hass, monkeypatch, ai
     assert reloaded_manager._listeners == []
 
 
-async def test_hub_startup_restores_registry_metadata_with_fresh_station_cache(hass, monkeypatch):
+@pytest.mark.parametrize("registry_exists", [True, False])
+async def test_hub_startup_restores_registry_metadata_with_fresh_station_cache(
+    hass, monkeypatch, registry_exists
+):
     entry = hub("123")
     entry.add_to_hass(hass)
     subentry_id = next(iter(entry.subentries))
@@ -1161,12 +1197,16 @@ async def test_hub_startup_restores_registry_metadata_with_fresh_station_cache(h
 
     def write_metadata():
         metadata.parent.mkdir(exist_ok=True)
+        if registry_exists:
+            metadata.with_name(f"{DOMAIN}_cache.json").write_text(
+                json.dumps({"version": CACHE_VERSION, "fields": ["id"], "stations": [["123"]]})
+            )
         metadata.write_text(
             json.dumps(
                 {
                     "version": CACHE_VERSION,
                     "last_update": registry_updated_at.isoformat(),
-                    "station_count": 22000,
+                    "station_count": 1,
                     "station_types": ["Autostradale", "Stradale"],
                 }
             )
@@ -1185,13 +1225,108 @@ async def test_hub_startup_restores_registry_metadata_with_fresh_station_cache(h
     initialize.assert_not_called()
     manager = get_shared_csv_manager(hass)
     assert not manager._stations_cache
-    assert manager.registry_status()["station_count"] == 22000
-    assert manager.registry_station_types() == ("Autostradale", "Stradale")
     timestamp_id = er.async_get(hass).async_get_entity_id(
         "sensor", DOMAIN, f"{HUB_UNIQUE_ID}_csv_registry_last_update"
     )
-    assert dt_util.parse_datetime(hass.states.get(timestamp_id).state) == registry_updated_at
+    timestamp = hass.states.get(timestamp_id).state
+    if registry_exists:
+        assert manager.registry_status()["station_count"] == 1
+        assert manager.registry_station_types() == ("Autostradale", "Stradale")
+        assert dt_util.parse_datetime(timestamp) == registry_updated_at
+    else:
+        assert manager.registry_status()["station_count"] == 0
+        assert manager.registry_station_types() == ()
+        assert timestamp == STATE_UNKNOWN
+        assert not await hass.async_add_executor_job(metadata.exists)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_hub_and_station_diagnostics_follow_refresh_and_expiry(hass, monkeypatch):
+    await hass.config.async_set_time_zone("UTC")
+    started = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    payload = _station_payload("123")
+    payload["fuels"][0]["insertDate"] = (started - timedelta(hours=5, minutes=59)).isoformat()
+    fetch = AsyncMock(return_value=payload)
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data", fetch
+    )
+    monkeypatch.setattr(CSVStationManager, "is_data_available", lambda self, station_id=None: True)
+    monkeypatch.setattr(CSVStationManager, "get_station_by_id", lambda self, station_id: {})
+    entry = hub("123")
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_CRON_EXPRESSION: "5 * * * *", CONF_PRICE_STALE_HOURS: 6}
+    )
+    subentry_id = next(iter(entry.subentries))
+    registry = er.async_get(hass)
+    ids = {}
+    for platform, prefix, key, owner in (
+        ("sensor", HUB_UNIQUE_ID, "last_refresh", None),
+        ("sensor", HUB_UNIQUE_ID, "registry_station_count", None),
+        ("sensor", HUB_UNIQUE_ID, "stale_prices_count", None),
+        ("sensor", "123", "next_refresh", subentry_id),
+        ("binary_sensor", "123", "using_cached_data", subentry_id),
+    ):
+        entity = registry.async_get_or_create(
+            platform,
+            DOMAIN,
+            f"{prefix}_{key}",
+            config_entry=entry,
+            config_subentry_id=owner,
+            suggested_object_id=key,
+        )
+        ids[key] = entity.entity_id
+
+    def state(key):
+        return hass.states.get(ids[key]).state
+
+    with freeze_time(started) as clock:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        station = entry.runtime_data.stations[subentry_id]
+        ids["csv_registry_stale"] = registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{HUB_UNIQUE_ID}_csv_registry_stale"
+        )
+        assert dt_util.parse_datetime(state("last_refresh")) == started
+        assert dt_util.parse_datetime(state("next_refresh")) == started + timedelta(minutes=5)
+        assert state("using_cached_data") == "off"
+        assert state("stale_prices_count") == "0"
+
+        manager = get_shared_csv_manager(hass)
+        manager._cached_station_count = 42
+        manager._async_set_last_update(
+            started - timedelta(hours=CSV_UPDATE_INTERVAL) + timedelta(minutes=2)
+        )
+        assert state("registry_station_count") == "42"
+        assert state("csv_registry_stale") == "off"
+
+        clock.tick(timedelta(minutes=2))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+        assert state("stale_prices_count") == "1"
+        assert state("csv_registry_stale") == "on"
+
+        fetch.side_effect = TimeoutError
+        await station.coordinator.async_request_manual_refresh()
+        await hass.async_block_till_done()
+        assert state("using_cached_data") == "on"
+        assert dt_util.parse_datetime(state("last_refresh")) == started
+
+        fetch.side_effect = None
+        clock.tick(timedelta(minutes=3))
+        payload["fuels"][0]["insertDate"] = dt_util.utcnow().isoformat()
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+        assert state("stale_prices_count") == "0"
+        assert state("using_cached_data") == "off"
+        assert dt_util.parse_datetime(state("last_refresh")) == dt_util.utcnow()
+        assert dt_util.parse_datetime(state("next_refresh")) == started + timedelta(
+            hours=1, minutes=5
+        )
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert station.schedule_listener is None
+        assert manager._listeners == []
 
 
 async def test_device_removal_protects_hub_and_configured_station(

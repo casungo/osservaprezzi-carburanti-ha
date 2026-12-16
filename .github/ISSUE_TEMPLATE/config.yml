@@ -1,1 +1,8 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Documentazione dell’integrazione
+    url: https://github.com/casungo/osservaprezzi-carburanti-ha/blob/master/README.it.md
+    about: Consulta le istruzioni per installare e configurare l’integrazione e risolvere i problemi più comuni.
+  - name: Portale Osservaprezzi del MIMIT
+    url: https://carburanti.mise.gov.it/
+    about: Verifica le informazioni e i prezzi dei distributori alla fonte.

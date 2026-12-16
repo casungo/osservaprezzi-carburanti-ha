@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 from datetime import UTC, datetime
@@ -57,8 +58,11 @@ def test_real_mimit_csv_snapshot_maps_expected_station_fields() -> None:
     hass.config.path.return_value = "/tmp/test_storage"
     csv_manager = CSVStationManager(hass)
 
-    content = (FIXTURES_DIR / "mimit_anagrafica_sample.csv").read_text(encoding="utf-8")
-    success, separator, stations = csv_manager._parse_csv_content_to_cache(content)
+    content = (FIXTURES_DIR / "mimit_anagrafica_sample.csv").read_bytes()
+    success, separator, stations, extraction_date = csv_manager._parse_csv_download(
+        io.BytesIO(content)
+    )
+    assert extraction_date == "2026-06-05"
 
     assert success is True
     assert separator == "|"

@@ -66,3 +66,51 @@ jobs:
             COMMIT="$(git rev-parse HEAD)"
           fi
           python scripts/release_guard.py --channel "$CHANNEL" --version "$VERSION" --tag "$TAG" --commit "$COMMIT" --branch "$BRANCH" --require-changelog "${EXTRA_ARGS[@]}"
+
+  draft-release:
+    needs: release-guard
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: draft-release-${{ github.ref }}
+    steps:
+      - name: Check out the tagged changelog
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create the release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          existing_tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$existing_tags"; then
+            echo "Esiste già una release per $GITHUB_REF_NAME."
+            exit 0
+          fi
+
+          version="${GITHUB_REF_NAME#v}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v heading="## [$version]" '
+            /^## / {
+              if (found) exit
+              if (index($0, heading) == 1 && substr($0, length(heading) + 1) ~ /^([[:blank:]]|$)/) {
+                found = 1
+              }
+              next
+            }
+            found { print; if (NF) body = 1 }
+            END { if (!body) exit 1 }
+          ' CHANGELOG.md > "$notes" || {
+            echo "CHANGELOG.md non contiene note per $GITHUB_REF_NAME." >&2
+            exit 1
+          }
+
+          flags=(--draft --verify-tag --notes-file "$notes")
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create --repo "$GITHUB_REPOSITORY" "${flags[@]}" -- "$GITHUB_REF_NAME"

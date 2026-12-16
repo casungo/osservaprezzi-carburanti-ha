@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta, tzinfo
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .const import ScheduleChangeType
+from .const import CONF_CUSTOM_HOLIDAYS, ScheduleChangeType
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -17,7 +19,27 @@ FIXED_HOLIDAYS = frozenset(
 )
 
 
-def _is_italian_holiday(check_date: date) -> bool:
+def valid_custom_holidays(values: Iterable[str]) -> bool:
+    """Accept real recurring dates in MM-DD format, including February 29."""
+    for value in values:
+        try:
+            if date.fromisoformat(f"2000-{value}").isoformat()[5:] != value:
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+def station_holidays(
+    hub_options: Mapping[str, Any], station_options: Mapping[str, Any]
+) -> frozenset[str]:
+    """Combine the dates declared on the Hub and this station."""
+    return frozenset(hub_options.get(CONF_CUSTOM_HOLIDAYS, ())).union(
+        station_options.get(CONF_CUSTOM_HOLIDAYS, ())
+    )
+
+
+def is_italian_holiday(check_date: date) -> bool:
     """Check if a date is an Italian national public holiday."""
     if (check_date.month, check_date.day) in FIXED_HOLIDAYS:
         return True
@@ -100,12 +122,20 @@ def find_schedule_for_day(
     opening_hours: list[dict[str, Any]],
     weekday: int,
     check_date: date,
+    custom_holidays: frozenset[str] = frozenset(),
 ) -> dict[str, Any] | None:
     """Find the schedule entry for a given weekday, considering holidays."""
-    if _is_italian_holiday(check_date):
+    if check_date.isoformat()[5:] in custom_holidays or is_italian_holiday(check_date):
+        holiday_unreported = False
         for day in opening_hours:
             if day.get("giornoSettimanaId") == HOLIDAY_SCHEDULE_ID:
-                return day
+                if not day.get("flagNonComunicato"):
+                    return day
+                holiday_unreported = True
+        if holiday_unreported:
+            for day in opening_hours:
+                if day.get("giornoSettimanaId") == 7 and not day.get("flagNonComunicato"):
+                    return day
 
     for day in opening_hours:
         if day.get("giornoSettimanaId") == weekday:
@@ -148,7 +178,9 @@ def schedule_intervals_for_date(
 
 
 def compute_next_change(
-    opening_hours: list[dict[str, Any]], now: datetime
+    opening_hours: list[dict[str, Any]],
+    now: datetime,
+    custom_holidays: frozenset[str] = frozenset(),
 ) -> tuple[ScheduleChangeType, datetime | None]:
     """Find the next opening or closing transition."""
     if not opening_hours:
@@ -161,6 +193,7 @@ def compute_next_change(
             opening_hours,
             local_date.weekday() + 1,
             local_date,
+            custom_holidays,
         )
         intervals.extend(schedule_intervals_for_date(schedule, local_date, now.tzinfo))
 
@@ -186,7 +219,11 @@ def compute_next_change(
     return ScheduleChangeType.NO_OPENING, None
 
 
-def is_station_open(opening_hours: list[dict[str, Any]], now: datetime) -> bool:
+def is_station_open(
+    opening_hours: list[dict[str, Any]],
+    now: datetime,
+    custom_holidays: frozenset[str] = frozenset(),
+) -> bool:
     """Return whether the station is open, including intervals from yesterday."""
     if not opening_hours:
         return False
@@ -197,6 +234,7 @@ def is_station_open(opening_hours: list[dict[str, Any]], now: datetime) -> bool:
             opening_hours,
             local_date.weekday() + 1,
             local_date,
+            custom_holidays,
         )
         if any(
             opens_at <= now < closes_at

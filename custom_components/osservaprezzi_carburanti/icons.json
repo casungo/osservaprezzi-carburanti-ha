@@ -15,34 +15,134 @@
     },
     "sensor": {
       "fuel_price_petrol_self": {
-        "default": "mdi:gas-station"
+        "default": "mdi:gas-station",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "fuel_price_petrol_served": {
-        "default": "mdi:gas-station"
+        "default": "mdi:gas-station-outline",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "fuel_price_diesel_self": {
-        "default": "mdi:fuel"
+        "default": "mdi:fuel",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "fuel_price_diesel_served": {
-        "default": "mdi:fuel"
+        "default": "mdi:truck",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "fuel_price_lpg_self": {
-        "default": "mdi:gas-cylinder"
+        "default": "mdi:gas-cylinder",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "fuel_price_lpg_served": {
-        "default": "mdi:gas-cylinder"
+        "default": "mdi:propane-tank-outline",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "fuel_price_methane_self": {
-        "default": "mdi:molecule-co2"
+        "default": "mdi:molecule-co2",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "fuel_price_methane_served": {
-        "default": "mdi:molecule-co2"
+        "default": "mdi:molecule",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "fuel_price_other_self": {
-        "default": "mdi:currency-eur"
+        "default": "mdi:currency-eur",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "fuel_price_other_served": {
-        "default": "mdi:currency-eur"
+        "default": "mdi:cash",
+        "state_attributes": {
+          "price_direction": {
+            "state": {
+              "up": "mdi:trending-up",
+              "down": "mdi:trending-down",
+              "unchanged": "mdi:trending-neutral",
+              "new": "mdi:new-box"
+            }
+          }
+        }
       },
       "csv_registry_last_update": {
         "default": "mdi:calendar-clock"
@@ -66,13 +166,34 @@
         "default": "mdi:map-marker"
       },
       "next_change": {
-        "default": "mdi:clock-time-eight"
+        "default": "mdi:clock-time-eight",
+        "state_attributes": {
+          "change_type": {
+            "state": {
+              "opens_at": "mdi:door-open",
+              "closes_at": "mdi:door-closed",
+              "always_open": "mdi:hours-24"
+            }
+          }
+        }
       },
       "market_cheapest": {
-        "default": "mdi:gas-station-outline"
+        "default": "mdi:trophy-outline"
       },
       "market_average": {
         "default": "mdi:chart-line"
+      },
+      "registry_station_count": {
+        "default": "mdi:database-outline"
+      },
+      "stale_prices_count": {
+        "default": "mdi:cash-clock"
+      },
+      "last_refresh": {
+        "default": "mdi:update"
+      },
+      "next_refresh": {
+        "default": "mdi:calendar-clock"
       }
     },
     "binary_sensor": {
@@ -84,37 +205,95 @@
         }
       },
       "food_beverage": {
-        "default": "mdi:food"
+        "default": "mdi:food",
+        "state": {
+          "on": "mdi:food",
+          "off": "mdi:food-off"
+        }
       },
       "workshop": {
-        "default": "mdi:car-wrench"
+        "default": "mdi:car-wrench",
+        "state": {
+          "on": "mdi:car-wrench",
+          "off": "mdi:wrench-outline"
+        }
       },
       "parking": {
-        "default": "mdi:truck"
+        "default": "mdi:truck",
+        "state": {
+          "on": "mdi:truck",
+          "off": "mdi:truck-outline"
+        }
       },
       "dump_station": {
-        "default": "mdi:water-pump"
+        "default": "mdi:water-pump",
+        "state": {
+          "on": "mdi:water-pump",
+          "off": "mdi:water-off-outline"
+        }
       },
       "playground": {
-        "default": "mdi:human-child"
+        "default": "mdi:human-child",
+        "state": {
+          "on": "mdi:human-child",
+          "off": "mdi:account-child-outline"
+        }
       },
       "atm": {
-        "default": "mdi:cash-multiple"
+        "default": "mdi:cash-multiple",
+        "state": {
+          "on": "mdi:cash-multiple",
+          "off": "mdi:cash-off"
+        }
       },
       "disabled_access": {
-        "default": "mdi:wheelchair-accessibility"
+        "default": "mdi:wheelchair-accessibility",
+        "state": {
+          "on": "mdi:wheelchair-accessibility",
+          "off": "mdi:cancel"
+        }
       },
       "wifi": {
-        "default": "mdi:wifi"
+        "default": "mdi:wifi",
+        "state": {
+          "on": "mdi:wifi",
+          "off": "mdi:wifi-off"
+        }
       },
       "tire_service": {
-        "default": "mdi:tire"
+        "default": "mdi:tire",
+        "state": {
+          "on": "mdi:tire",
+          "off": "mdi:cancel"
+        }
       },
       "car_wash": {
-        "default": "mdi:car-wash"
+        "default": "mdi:car-wash",
+        "state": {
+          "on": "mdi:car-wash",
+          "off": "mdi:water-off"
+        }
       },
       "ev_charging": {
-        "default": "mdi:ev-station"
+        "default": "mdi:ev-station",
+        "state": {
+          "on": "mdi:ev-station",
+          "off": "mdi:ev-station-off"
+        }
+      },
+      "csv_registry_stale": {
+        "default": "mdi:database-alert",
+        "state": {
+          "on": "mdi:database-alert",
+          "off": "mdi:database-check"
+        }
+      },
+      "using_cached_data": {
+        "default": "mdi:cloud-off-outline",
+        "state": {
+          "on": "mdi:cloud-off-outline",
+          "off": "mdi:cloud-check-outline"
+        }
       }
     },
     "button": {
@@ -136,6 +315,9 @@
     "clear_cache": {
       "service": "mdi:delete-sweep"
     },
+    "clear_station_cache": {
+      "service": "mdi:delete-clock"
+    },
     "compare_stations": {
       "service": "mdi:compare"
     },
@@ -144,6 +326,12 @@
     },
     "search_registry": {
       "service": "mdi:magnify"
+    },
+    "preview_station": {
+      "service": "mdi:eye"
+    },
+    "get_price_history": {
+      "service": "mdi:history"
     }
   }
 }

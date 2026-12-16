@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from homeassistant.config_entries import SOURCE_USER
-from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.osservaprezzi_carburanti import api, config_flow
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
 from custom_components.osservaprezzi_carburanti.csv_manager import RegistrySnapshot
 from tests.ha.test_hub import hub, station
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 
 async def test_manual_station_id_path(hass: HomeAssistant, monkeypatch) -> None:
@@ -168,7 +171,7 @@ async def test_nearby_home_path_adds_selected_stations(
         result["flow_id"],
         {
             config_flow.CONF_RADIUS_KM: 3.5,
-            config_flow.CONF_RESULT_LIMIT: 7,
+            config_flow.CONF_ADVANCED_FILTERS: {config_flow.CONF_RESULT_LIMIT: 7},
         },
     )
     assert result["type"] is FlowResultType.FORM
@@ -251,9 +254,10 @@ async def test_reconfigure_changes_station_in_place(
 
 def _suggestions(result) -> dict:
     """Read suggestions as Home Assistant's frontend receives them."""
+    schema = result["data_schema"] if isinstance(result, dict) else result
     return {
         marker.schema: marker.description["suggested_value"]
-        for marker in result["data_schema"].schema
+        for marker in schema.schema
         if marker.description and "suggested_value" in marker.description
     }
 
@@ -280,11 +284,16 @@ async def test_area_retry_preserves_fields_and_excludes_configured(hass, monkeyp
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "area"}
     )
-    values = {"municipality": "Unknown", "province": "", "text_filter": "", "result_limit": 9}
+    values = {
+        "municipality": "Unknown",
+        "advanced_filters": {"text_filter": "", "result_limit": 9},
+    }
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], values)
     assert result["errors"] == {"base": "no_stations_found"}
     assert _suggestions(result)["municipality"] == "Unknown"
-    assert _suggestions(result)["result_limit"] == 9
+    assert (
+        _suggestions(result["data_schema"].schema["advanced_filters"].schema)["result_limit"] == 9
+    )
 
     values["municipality"] = "Roma"
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], values)
@@ -293,10 +302,10 @@ async def test_area_retry_preserves_fields_and_excludes_configured(hass, monkeyp
     validate = AsyncMock(side_effect=config_flow.CannotConnect("offline"))
     monkeypatch.setattr(config_flow, "_validate_station", validate)
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_STATION_ID: "456"}
+        result["flow_id"], {CONF_STATION_ID: ["456"]}
     )
     assert result["errors"] == {"base": "cannot_connect"}
-    assert _suggestions(result)[CONF_STATION_ID] == "456"
+    assert _suggestions(result)[CONF_STATION_ID] == ["456"]
 
     from types import MappingProxyType
 
@@ -306,12 +315,14 @@ async def test_area_retry_preserves_fields_and_excludes_configured(hass, monkeyp
     payload["data"] = MappingProxyType(payload["data"])
     hass.config_entries.async_add_subentry(existing, ConfigSubentry(**payload))
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_STATION_ID: "456"}
+        result["flow_id"], {CONF_STATION_ID: ["456"]}
     )
     assert result["step_id"] == "area"
     assert result["errors"] == {"base": "all_stations_configured"}
     assert _suggestions(result)["municipality"] == "Roma"
-    assert _suggestions(result)["result_limit"] == 9
+    assert (
+        _suggestions(result["data_schema"].schema["advanced_filters"].schema)["result_limit"] == 9
+    )
     validate.assert_awaited_once()
 
 
@@ -350,7 +361,7 @@ async def test_custom_cron_validation(hass, monkeypatch, cron_expression) -> Non
         result = await configure(result["flow_id"], {"next_step_id": "station_settings"})
         assert result["description_placeholders"] == {"next_run": "2026-10-19 08:30 CEST"}
         fields = {
-            marker.schema: (marker.default(), selector.config)
+            marker.schema: (marker.default(), getattr(selector, "config", {}))
             for marker, selector in result["data_schema"].schema.items()
         }
         assert fields["refresh_schedule"][0] == "daily"
@@ -376,7 +387,11 @@ async def test_custom_cron_validation(hass, monkeypatch, cron_expression) -> Non
             },
         )
         assert result["step_id"] == "custom_cron"
-        assert result["description_placeholders"] == {"next_run": "2026-10-19 08:30 CEST"}
+        assert result["description_placeholders"]["next_runs"].split(" · ") == [
+            "2026-10-19 08:30 CEST",
+            "2026-10-20 08:30 CEST",
+            "2026-10-21 08:30 CEST",
+        ]
         result = await configure(result["flow_id"], {"cron_expression": "bad"})
         assert result["errors"] == {"cron_expression": "invalid_cron_expression"}
         assert _suggestions(result)["cron_expression"] == "bad"
@@ -427,18 +442,22 @@ async def test_station_settings_inherit_hub_options(hass, monkeypatch) -> None:
                 fields[key] = fields[key][::-1]
             cron_form = await flows.async_configure(form["flow_id"], fields)
             assert cron_form["step_id"] == "custom_cron"
-            assert defaults(cron_form) == {"cron_expression": "0 7 * * *"}
-            assert cron_form["description_placeholders"] == {"next_run": "2026-10-19 07:00 CEST"}
+            assert defaults(cron_form) == {"cron_expression": "0 7 * * *", "preview_cron": False}
+            assert cron_form["description_placeholders"]["next_runs"].startswith(
+                "2026-10-19 07:00 CEST"
+            )
             result = await flows.async_configure(cron_form["flow_id"], defaults(cron_form))
             assert result["type"] is FlowResultType.ABORT
             await hass.async_block_till_done()
 
         form = await station_settings()
         assert defaults(form) == {
+            "custom_name": "",
             "refresh_schedule": "custom",
             "price_stale_hours": "48",
             "tracked_fuels": ["Benzina", "Gasolio"],
             "tracked_service_modes": ["self", "served"],
+            "custom_holidays": [],
         }
         assert form["description_placeholders"] == {"next_run": "2026-10-19 07:00 CEST"}
         await save_stale_hours(form, "72")
@@ -483,6 +502,9 @@ async def test_docker_probe_accepts_all_configured_search_results(hass, monkeypa
             updated_at=datetime.now(UTC),
             is_stale=False,
         )
+    )
+    manager.async_stations_for_province = AsyncMock(
+        side_effect=lambda snapshot, _: snapshot.stations
     )
     monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
     await probe._exercise_home_path(hass, require_multi=True)

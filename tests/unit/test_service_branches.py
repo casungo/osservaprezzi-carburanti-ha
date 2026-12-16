@@ -15,8 +15,11 @@ from custom_components.osservaprezzi_carburanti.const import (
     DOMAIN,
     HUB_UNIQUE_ID,
     SERVICE_CLEAR_CACHE,
+    SERVICE_CLEAR_STATION_CACHE,
     SERVICE_COMPARE_STATIONS,
     SERVICE_FORCE_CSV_UPDATE,
+    SERVICE_GET_PRICE_HISTORY,
+    SERVICE_PREVIEW_STATION,
     SERVICE_REFRESH_PRICES,
     SERVICE_SEARCH_REGISTRY,
 )
@@ -42,6 +45,7 @@ def _add_hub(hass, **coordinators):
     }
     entry = SimpleNamespace(
         state=services_module.ConfigEntryState.LOADED,
+        subentries={},
         runtime_data=SimpleNamespace(stations=stations),
     )
     hass.config_entries = SimpleNamespace(async_entries=lambda domain: [entry])
@@ -55,10 +59,13 @@ def test_maintenance_services_require_admin() -> None:
 
     assert registry.admin_services == {
         (DOMAIN, SERVICE_CLEAR_CACHE),
+        (DOMAIN, SERVICE_CLEAR_STATION_CACHE),
         (DOMAIN, SERVICE_FORCE_CSV_UPDATE),
     }
     assert registry.handlers.keys() - registry.admin_services == {
         (DOMAIN, SERVICE_COMPARE_STATIONS),
+        (DOMAIN, SERVICE_GET_PRICE_HISTORY),
+        (DOMAIN, SERVICE_PREVIEW_STATION),
         (DOMAIN, SERVICE_REFRESH_PRICES),
         (DOMAIN, SERVICE_SEARCH_REGISTRY),
     }
@@ -143,6 +150,7 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
     class _FakeCoord:
         def __init__(self, data):
             self.data = data
+            self.station_id = str(data["station_info"]["id"])
             self.subentry = SimpleNamespace(data={"price_stale_hours": 24})
 
     coord_open = _FakeCoord(
@@ -272,6 +280,18 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
             "quantity": 0,
         }
     )
+    row = asyncio.run(
+        handler(SimpleNamespace(data={"fuel_type": "Benzina", "station_ids": [" 1 "], "limit": 1}))
+    )["ranking"]
+    assert len(row) == 1
+    assert row[0]["station_id"] == "1"
+    assert row[0]["is_open"] is True
+    assert (row[0]["latitude"], row[0]["longitude"]) == (41.9, 12.5)
+    assert row[0]["last_update"] == "2026-06-01T10:00:00+00:00"
+    assert row[0]["price_direction"] == "new"
+    assert row[0]["google_maps_url"].endswith("query=41.9,12.5")
+    assert row[0]["waze_url"].endswith("ll=41.9,12.5&navigate=yes")
+
     for latitude, expected in (
         (41.91, [("1", 0.0), ("2", 1.11), ("3", None)]),
         (41.9, [("2", 0.0), ("1", 0.0), ("3", None)]),
@@ -384,3 +404,123 @@ def test_station_services_support_device_and_entity_targets(
         assert coordinator.async_request_manual_refresh.await_count == (
             coordinator.station_id in expected
         )
+
+
+def test_get_price_history_filters_fuel_and_mode() -> None:
+    registry = _ServiceRegistry()
+    hass = SimpleNamespace(services=registry)
+    coordinator = SimpleNamespace(
+        station_id="123",
+        data={
+            "station_info": {"id": "123"},
+            "fuels": {
+                "benzina_self": {
+                    "price": 1.8,
+                    "is_self": True,
+                    "price_history": [{"date": "2026-05-31", "price": 1.75}],
+                },
+                "benzina_servito": {"price": 1.9, "is_self": False, "price_history": []},
+                "gasolio_self": {
+                    "price": 1.7,
+                    "is_self": True,
+                    "price_history": [{"date": "2026-05-31", "price": 1.65}],
+                },
+            },
+        },
+    )
+    _add_hub(hass, entry_1=coordinator)
+    services_module.async_register_services(hass)
+    handler = registry.handlers[(DOMAIN, services_module.SERVICE_GET_PRICE_HISTORY)]
+
+    result = asyncio.run(
+        handler(SimpleNamespace(data={"fuel_type": "benzina", "service_mode": "self"}))
+    )
+    assert result["stations"] == {
+        "entry_1": {
+            "station_id": "123",
+            "fuels": {
+                "benzina_self": {
+                    "price_history": [{"date": "2026-05-31", "price": 1.75}],
+                    "service_mode": "self",
+                    "unit": "€/L",
+                },
+            },
+        },
+    }
+
+    everything = asyncio.run(handler(SimpleNamespace(data={})))
+    assert set(everything["stations"]["entry_1"]["fuels"]) == {
+        "benzina_self",
+        "benzina_servito",
+        "gasolio_self",
+    }
+
+
+def test_preview_station_fetches_live_data_with_registry(monkeypatch) -> None:
+    registry = _ServiceRegistry()
+    hass = SimpleNamespace(services=registry)
+    services_module.async_register_services(hass)
+    manager = SimpleNamespace(
+        is_data_available=lambda _station_id: False,
+        async_initialize=AsyncMock(return_value=True),
+        get_station_by_id=lambda _station_id: {"name": "Registry"},
+    )
+    monkeypatch.setattr(services_module, "get_shared_csv_manager", lambda hass: manager)
+    calls = []
+
+    async def fake_fetch(hass, station_id, max_wait=None):
+        calls.append((station_id, max_wait))
+        return {"id": station_id, "name": "Live"}
+
+    monkeypatch.setattr(services_module, "fetch_station_data", fake_fetch)
+    handler = registry.handlers[(DOMAIN, services_module.SERVICE_PREVIEW_STATION)]
+
+    result = asyncio.run(handler(SimpleNamespace(data={"station_id": " 123 "})))
+
+    assert result == {"id": "123", "name": "Live", "registry": {"name": "Registry"}}
+    assert calls == [("123", services_module.INTERACTIVE_MAX_WAIT_SECONDS)]
+    manager.async_initialize.assert_awaited_once_with(station_id="123")
+
+
+def test_preview_station_translates_api_errors(monkeypatch) -> None:
+    import aiohttp
+
+    registry = _ServiceRegistry()
+    hass = SimpleNamespace(services=registry)
+    services_module.async_register_services(hass)
+    monkeypatch.setattr(services_module, "get_shared_csv_manager", lambda hass: SimpleNamespace())
+    handler = registry.handlers[(DOMAIN, services_module.SERVICE_PREVIEW_STATION)]
+
+    def fetch_with(status_error):
+        async def fetch(hass, station_id, max_wait=None):
+            raise status_error
+
+        return fetch
+
+    for status, expectation in (
+        (404, services_module.ServiceValidationError),
+        (429, services_module.HomeAssistantError),
+        (503, services_module.HomeAssistantError),
+    ):
+        fetch = fetch_with(
+            aiohttp.ClientResponseError(Mock(), (), status=status, message="blocked")
+        )
+        monkeypatch.setattr(services_module, "fetch_station_data", fetch)
+        with pytest.raises(expectation) as error:
+            asyncio.run(handler(SimpleNamespace(data={"station_id": "123"})))
+        if status == 404:
+            assert error.value.translation_key == "preview_station_not_found"
+        elif status == 429:
+            assert error.value.translation_key == "preview_rate_limited"
+        else:
+            assert error.value.translation_key == "preview_station_unavailable"
+
+    fetch = fetch_with(aiohttp.ClientError("boom"))
+    monkeypatch.setattr(services_module, "fetch_station_data", fetch)
+    with pytest.raises(services_module.HomeAssistantError) as error:
+        asyncio.run(handler(SimpleNamespace(data={"station_id": "123"})))
+    assert error.value.translation_key == "preview_station_unavailable"
+
+    with pytest.raises(services_module.ServiceValidationError) as error:
+        asyncio.run(handler(SimpleNamespace(data={"station_id": "   "})))
+    assert error.value.translation_key == "missing_station_id"

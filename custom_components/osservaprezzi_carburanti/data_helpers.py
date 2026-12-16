@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from typing import SupportsFloat, SupportsIndex, cast
+from typing import TYPE_CHECKING, SupportsFloat, SupportsIndex, cast
+from urllib.parse import quote
 
-from .const import ServiceMode
+from .const import LEGACY_SERVICE_MODE_SERVED, ServiceMode
 
-_WEIGHT_BASED_FUEL = re.compile(r"\b(?:biometano|metano|l-gnc|gnl|lng|cng)", re.IGNORECASE)
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Set
+
+_WEIGHT_BASED_FUEL = re.compile(
+    r"\b(?:biometano|metano|l-gnc|gnc|gnl|lng|cng|idrogeno|hydrogen|h2)", re.IGNORECASE
+)
 
 
 def market_fuel_slug(fuel_name: str) -> str:
@@ -16,9 +21,27 @@ def market_fuel_slug(fuel_name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", fuel_name.strip().lower()).strip("_")
 
 
+_FUEL_FAMILY_PATTERNS = {
+    "petrol": re.compile(r"\b(?:benzina|petrol|gasoline|super|e5|e10)\b", re.I),
+    "diesel": re.compile(r"\b(?:gasolio|diesel|hvo|hvolution|b7|b10)\b", re.I),
+    "lpg": re.compile(r"\b(?:gpl|lpg)\b", re.I),
+    "methane": re.compile(r"\b(?:metano|biometano|gnc|gnl|lng|cng|methane)\b", re.I),
+}
+
+
+def matches_fuel_family(fuel_name: str, family: str) -> bool:
+    """Match the MIMIT fuel name to the requested fuel family."""
+    return bool(_FUEL_FAMILY_PATTERNS[family].search(fuel_name.replace("_", " ")))
+
+
 def fuel_unit(fuel_name: str) -> str:
     """Return the price unit for the given fuel name."""
     return "€/kg" if _WEIGHT_BASED_FUEL.search(fuel_name.replace("_", " ")) else "€/L"
+
+
+def osservaprezzi_url(station_id: str) -> str:
+    """Return the public MIMIT station details URL."""
+    return f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{quote(station_id, safe='')}"
 
 
 def as_coordinate(value: object, minimum: float, maximum: float) -> float | None:
@@ -37,7 +60,7 @@ def parse_coordinate(value: object, minimum: float, maximum: float) -> float | N
     try:
         # Let float validate the external value and reject unsupported types.
         numeric = value.replace(",", ".") if isinstance(value, str) else value
-        coordinate = float(cast(str | bytes | bytearray | SupportsFloat | SupportsIndex, numeric))
+        coordinate = float(cast("str | bytes | bytearray | SupportsFloat | SupportsIndex", numeric))
     except TypeError, ValueError, OverflowError:
         return None
     return as_coordinate(coordinate, minimum, maximum)
@@ -52,12 +75,38 @@ def station_display_name(station: Mapping[str, object], fallback: str = "") -> s
     return fallback
 
 
+_FUEL_DISPLAY_NAMES = {
+    fuel.lower(): fuel
+    for fuel in (
+        "GPL",
+        "GNL",
+        "LNG",
+        "CNG",
+        "HVO",
+        "E5",
+        "E10",
+        "B7",
+        "B10",
+        "GNC",
+        "L-GNC",
+        "SSP",
+        "B100",
+        "XTL",
+        "H2",
+        "E85",
+        "GP",
+        "Hi-Q",
+        "V-Power",
+        "AdBlue",
+        "HVOlution",
+    )
+}
+
+
 def fuel_display_name(name: str) -> str:
     """Format fuel labels while preserving common acronyms."""
-    acronyms = {"GPL", "GNL", "LNG", "CNG", "HVO", "E5", "E10", "B7", "B10"}
-    special_names = {"hvolution": "HVOlution"}
     return " ".join(
-        special_names.get(word.lower(), word.upper() if word.upper() in acronyms else word.title())
+        _FUEL_DISPLAY_NAMES.get(word.lower(), word.title())
         for word in name.replace("_", " ").split()
     )
 
@@ -65,4 +114,26 @@ def fuel_display_name(name: str) -> str:
 def normalize_service_mode(mode: str) -> str:
     """Match the API and legacy Italian spelling to the options value."""
     mode = mode.lower()
-    return ServiceMode.SERVED if mode == "servito" else mode
+    return ServiceMode.SERVED if mode == LEGACY_SERVICE_MODE_SERVED else mode
+
+
+def parse_fuel_key(fuel_key: str) -> tuple[str, str]:
+    """Split a stored fuel key, using an empty mode for unqualified names."""
+    name, separator, mode = fuel_key.rpartition("_")
+    return (name, normalize_service_mode(mode)) if separator else (fuel_key, "")
+
+
+def is_fuel_tracked(
+    fuel_name: str, service_mode: str, tracked_fuels: Set[str], tracked_modes: Set[str]
+) -> bool:
+    """Match a fuel against normalized filters, where an empty filter tracks all."""
+    return (not tracked_modes or normalize_service_mode(service_mode) in tracked_modes) and (
+        not tracked_fuels
+        or fuel_name.lower() in tracked_fuels
+        or fuel_display_name(fuel_name).lower() in tracked_fuels
+    )
+
+
+def station_detail_url(station_id: str) -> str:
+    """Return the public MIMIT detail page for a station."""
+    return f"https://carburanti.mise.gov.it/ospzSearch/dettaglio/{station_id}"

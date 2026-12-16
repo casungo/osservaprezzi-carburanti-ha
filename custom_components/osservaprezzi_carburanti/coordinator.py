@@ -2,33 +2,45 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
-from typing import Any, cast
+from random import uniform
+from typing import TYPE_CHECKING, Any, cast
 
 import aiohttp
 
-from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import INTERACTIVE_MAX_WAIT_SECONDS, fetch_station_data, parse_retry_after_seconds
+from .api import (
+    INTERACTIVE_MAX_WAIT_SECONDS,
+    STATION_NOT_FOUND_STATUSES,
+    fetch_station_data,
+    parse_retry_after_seconds,
+)
 from .const import (
+    CONF_PRICE_HISTORY_DAYS,
     CONF_STATION_ID,
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
+    DEFAULT_PRICE_HISTORY_DAYS,
     DOMAIN,
     EVENT_PRICE_CHANGED,
     PriceDirection,
     ServiceMode,
 )
-from .csv_manager import CSVStationManager
 from .data_helpers import fuel_display_name, fuel_unit, normalize_service_mode, parse_coordinate
 from .models import ProcessedFuel, ProcessedPayload, ProcessedStationInfo, StationPayload
-from .price_metadata import finite_price
-from .runtime import OsservaprezziConfigEntry
+from .price_metadata import finite_price, price_history_metadata
+from .runtime import OsservaprezziConfigEntry, take_validated_station
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.core import HomeAssistant
+
+    from .csv_manager import CSVStationManager
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,10 +67,12 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         """Initialize the coordinator."""
         self.station_not_found = False
         self.last_refresh_from_cache = False
+        self.last_live_refresh: datetime | None = None
         self._in_outage_fallback: bool = False
         self._fast_fail_next_refresh = False
         self._shutting_down = False
         self._manual_refresh_wakeup = asyncio.Event()
+        self._cache_lock = asyncio.Lock()
         self.subentry = subentry
         self.station_id = str(subentry.data[CONF_STATION_ID])
         self._store: Store[ProcessedPayload] = Store(
@@ -90,7 +104,8 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             )
             return
         if self._is_valid_cached_data(data):
-            self.data = cast(ProcessedPayload, data)
+            self.data = cast("ProcessedPayload", data)
+            self.last_refresh_from_cache = True
             _LOGGER.info(
                 "Restored cached station payload for %s",
                 self.station_id,
@@ -165,29 +180,50 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         refresh_finished = asyncio.get_running_loop().create_future()
         self._refresh_finished = refresh_finished
         try:
-            self.station_not_found = False
-            data = await self._async_fetch_station_data()
-            if data is not self.data and self._has_persisted_payload_changed(self.data, data):
-                try:
-                    await self._store.async_save(data)
-                except Exception as err:
-                    _LOGGER.warning(
-                        "Could not persist station %s data: %s",
-                        self.station_id,
-                        err,
-                    )
-            return data
+            async with self._cache_lock:
+                self.station_not_found = False
+                data = await self._async_fetch_station_data()
+                if data is not self.data and self._has_persisted_payload_changed(self.data, data):
+                    try:
+                        await self._store.async_save(data)
+                    except Exception as err:
+                        _LOGGER.warning(
+                            "Could not persist station %s data: %s",
+                            self.station_id,
+                            err,
+                        )
+                if not self.last_refresh_from_cache:
+                    self.last_live_refresh = dt_util.utcnow()
+                return data
         finally:
             self._manual_refresh_wakeup.clear()
             self._refresh_finished = None
             refresh_finished.set_result(None)
+
+    async def async_clear_station_cache(self) -> None:
+        """Delete this station's persisted snapshot and reset its in-memory price history."""
+        async with self._cache_lock:
+            await self._store.async_remove()
+            if self.data is not None:
+                self.data = {
+                    **self.data,
+                    "fuels": {
+                        key: {
+                            **fuel,
+                            "previous_price": None,
+                            "price_changed_at": None,
+                            "price_history": [],
+                        }
+                        for key, fuel in self.data["fuels"].items()
+                    },
+                }
+                self.async_update_listeners()
 
     async def _async_fetch_station_data(self) -> ProcessedPayload:
         """Fetch station data with retry handling."""
         station_id = self.station_id
         last_err: Exception | None = None
         self.station_not_found = False
-        self.last_refresh_from_cache = False
         fast_fail = self._fast_fail_next_refresh
         self._manual_refresh_wakeup.clear()
         retry_delays = () if fast_fail else RETRY_DELAYS
@@ -196,12 +232,14 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         while True:
             attempts += 1
             try:
-                if fast_fail:
-                    data = await fetch_station_data(
-                        self.hass, station_id, max_wait=INTERACTIVE_MAX_WAIT_SECONDS
-                    )
-                else:
-                    data = await fetch_station_data(self.hass, station_id)
+                data = take_validated_station(self.hass, station_id)
+                if data is None:
+                    if fast_fail:
+                        data = await fetch_station_data(
+                            self.hass, station_id, max_wait=INTERACTIVE_MAX_WAIT_SECONDS
+                        )
+                    else:
+                        data = await fetch_station_data(self.hass, station_id)
                 if not self.csv_manager.is_data_available(self.station_id):
                     _LOGGER.info("Initializing CSV station data")
                     if not await self.csv_manager.async_initialize(station_id=self.station_id):
@@ -209,13 +247,25 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                             "CSV station data initialization failed; continuing without CSV enrichment"
                         )
                 processed_data = self._process_station_data(data)
+                if self.data:
+                    prior = self.data["station_info"]
+                    current = processed_data["station_info"]
+                    for field in ("brand", "operator"):
+                        if prior.get(field) != current.get(field):
+                            _LOGGER.info(
+                                "Station %s: %s changed from %s to %s",
+                                station_id,
+                                field,
+                                prior.get(field),
+                                current.get(field),
+                            )
                 self.last_refresh_from_cache = False
                 if self._in_outage_fallback:
                     _LOGGER.info("Recovered live price updates for station %s", station_id)
                     self._in_outage_fallback = False
                 return processed_data
             except aiohttp.ClientResponseError as err:
-                if err.status == 404:
+                if err.status in STATION_NOT_FOUND_STATUSES:
                     self.station_not_found = True
                     self._in_outage_fallback = False
                     raise UpdateFailed(f"Station with ID {station_id} not found") from err
@@ -228,7 +278,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
 
             delay = self._get_retry_delay(last_err, retry_delays[attempts - 1])
             _LOGGER.debug(
-                "Attempt %d/%d failed for station %s, retrying in %ds: %s",
+                "Attempt %d/%d failed for station %s, retrying in %.1fs: %s",
                 attempts,
                 len(retry_delays) + 1,
                 station_id,
@@ -252,7 +302,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
 
         raise UpdateFailed(f"Error fetching station data after {attempts} attempts: {last_err}")
 
-    async def _async_wait_retry_delay(self, delay: int) -> bool:
+    async def _async_wait_retry_delay(self, delay: float) -> bool:
         """Return whether an interactive refresh interrupted the retry delay."""
         try:
             async with asyncio.timeout(delay):
@@ -264,11 +314,15 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         return woken
 
     @staticmethod
-    def _get_retry_delay(err: Exception | None, default_delay: int) -> int:
+    def _get_retry_delay(err: Exception | None, default_delay: int) -> float:
         """Return the retry delay, preferring Retry-After when available."""
-        if isinstance(err, aiohttp.ClientResponseError) and err.status == 429:
-            return parse_retry_after_seconds(err.headers) or default_delay
-        return default_delay
+        if (
+            isinstance(err, aiohttp.ClientResponseError)
+            and err.status == 429
+            and (retry_after := parse_retry_after_seconds(err.headers)) is not None
+        ):
+            return retry_after
+        return default_delay * uniform(0.85, 1.15)  # noqa: S311 - network retry jitter
 
     @staticmethod
     def _is_transient_error(err: Exception | None) -> bool:
@@ -276,7 +330,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         if isinstance(err, TimeoutError):
             return True
         if isinstance(err, aiohttp.ClientResponseError):
-            return err.status != 404
+            return err.status not in STATION_NOT_FOUND_STATUSES
         return isinstance(err, aiohttp.ClientError)
 
     def _get_station_coordinates(
@@ -293,7 +347,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         resolved_station = (
             self.csv_manager.get_station_by_id(str(station_id))
             if csv_station is _UNSET
-            else cast(Mapping[str, Any] | None, csv_station)
+            else cast("Mapping[str, Any] | None", csv_station)
         )
         if not resolved_station:
             _LOGGER.warning("Station %s not found in CSV data", station_id)
@@ -355,7 +409,10 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         coordinates = self._get_station_coordinates(station_id_str, csv_station=csv_station)
         now = dt_util.now().replace(microsecond=0)
         now_iso = now.isoformat()
-        history_cutoff = (now.date() - timedelta(days=29)).isoformat()
+        history_days = int(
+            self.config_entry.options.get(CONF_PRICE_HISTORY_DAYS, DEFAULT_PRICE_HISTORY_DAYS)
+        )
+        history_cutoff = (now.date() - timedelta(days=history_days - 1)).isoformat()
 
         station_info: ProcessedStationInfo = {
             "id": station_id_str,
@@ -367,16 +424,16 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             "phoneNumber": data.get("phoneNumber"),
             "email": data.get("email"),
             "website": data.get("website"),
-            "latitude": cast(float, coordinates["latitude"]) if coordinates else None,
-            "longitude": cast(float, coordinates["longitude"]) if coordinates else None,
+            "latitude": cast("float", coordinates["latitude"]) if coordinates else None,
+            "longitude": cast("float", coordinates["longitude"]) if coordinates else None,
             "operator": csv_station.get("operator") if csv_station else None,
             "station_type": csv_station.get("station_type") if csv_station else None,
             "municipality": csv_station.get("municipality") if csv_station else None,
             "province": csv_station.get("province") if csv_station else None,
-            "coordinate_source": cast(str, coordinates.get("source")) if coordinates else None,
+            "coordinate_source": cast("str", coordinates.get("source")) if coordinates else None,
         }
         processed_data = cast(
-            ProcessedPayload,
+            "ProcessedPayload",
             {
                 "station_info": station_info,
                 "fuels": {},
@@ -412,43 +469,8 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             else:
                 previous_price = existing_fuel.get("price") if existing_fuel else None
                 price_changed_at = now_iso if previous_price is not None else None
-                finite_previous_price = finite_price(previous_price)
-                bus = getattr(self.hass, "bus", None)
-                if (
-                    finite_previous_price is not None
-                    and finite_previous_price > 0
-                    and finite_new_price is not None
-                    and finite_new_price > 0
-                    and bus is not None
-                    and (not tracked_service_modes or service_mode in tracked_service_modes)
-                    and (
-                        not tracked_fuels
-                        or fuel_name.lower() in tracked_fuels
-                        or fuel_display_name(fuel_name).lower() in tracked_fuels
-                    )
-                ):
-                    bus.async_fire(
-                        EVENT_PRICE_CHANGED,
-                        {
-                            "station_id": str(station_id),
-                            "subentry_id": self.subentry.subentry_id,
-                            "station_name": data.get("name") or data.get("nomeImpianto"),
-                            "fuel": fuel_name,
-                            "fuel_name": fuel_display_name(fuel_name),
-                            "unit": fuel_unit(fuel_name),
-                            "fuel_key": fuel_key,
-                            "service_mode": service_mode,
-                            "old_price": finite_previous_price,
-                            "new_price": finite_new_price,
-                            "delta": round(finite_new_price - finite_previous_price, 3),
-                            "direction": PriceDirection.UP
-                            if finite_new_price > finite_previous_price
-                            else PriceDirection.DOWN,
-                        },
-                    )
-
             old_history = existing_fuel.get("price_history") if existing_fuel else None
-            history_by_date: dict[str, float] = {}
+            history_by_date: dict[str, dict[str, Any]] = {}
             for item in old_history if isinstance(old_history, list) else []:
                 if isinstance(item, dict) and isinstance(item.get("date"), str):
                     try:
@@ -459,12 +481,64 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                         continue
                     recorded_price = finite_price(item.get("price"))
                     if recorded_price is not None and recorded_price > 0:
-                        history_by_date[item["date"]] = recorded_price
+                        history_by_date[item["date"]] = {
+                            "date": item["date"],
+                            "price": recorded_price,
+                        }
+                        recorded_minimum = finite_price(item.get("min_price"))
+                        if recorded_minimum is not None and 0 < recorded_minimum < recorded_price:
+                            history_by_date[item["date"]]["min_price"] = recorded_minimum
             if finite_new_price is not None and finite_new_price > 0:
-                history_by_date[now_iso[:10]] = finite_new_price
-            history = [
-                {"date": date, "price": history_by_date[date]} for date in sorted(history_by_date)
-            ]
+                today = now.date().isoformat()
+                old_sample = history_by_date.get(today, {})
+                sample = {"date": today, "price": finite_new_price}
+                if (
+                    old_minimum := old_sample.get("min_price", old_sample.get("price"))
+                ) is not None and old_minimum < finite_new_price:
+                    sample["min_price"] = old_minimum
+                history_by_date[today] = sample
+            history = [history_by_date[day] for day in sorted(history_by_date)]
+
+            finite_previous_price = (
+                finite_price(existing_fuel.get("price")) if existing_fuel else None
+            )
+            bus = getattr(self.hass, "bus", None)
+            if (
+                finite_previous_price is not None
+                and finite_previous_price > 0
+                and finite_new_price is not None
+                and finite_new_price > 0
+                and finite_previous_price != finite_new_price
+                and bus is not None
+                and (not tracked_service_modes or service_mode in tracked_service_modes)
+                and (
+                    not tracked_fuels
+                    or fuel_name.lower() in tracked_fuels
+                    or fuel_display_name(fuel_name).lower() in tracked_fuels
+                )
+            ):
+                metadata = price_history_metadata(finite_new_price, history, today=now.date())
+                bus.async_fire(
+                    EVENT_PRICE_CHANGED,
+                    {
+                        "station_id": str(station_id),
+                        "subentry_id": self.subentry.subentry_id,
+                        "station_name": data.get("name") or data.get("nomeImpianto"),
+                        "fuel": fuel_name,
+                        "fuel_name": fuel_display_name(fuel_name),
+                        "unit": fuel_unit(fuel_name),
+                        "fuel_key": fuel_key,
+                        "service_mode": service_mode,
+                        "old_price": finite_previous_price,
+                        "new_price": finite_new_price,
+                        "delta": round(finite_new_price - finite_previous_price, 3),
+                        "is_30d_low": metadata["is_30d_low"],
+                        "vs_avg_30d_pct": metadata["vs_avg_30d_pct"],
+                        "direction": PriceDirection.UP
+                        if finite_new_price > finite_previous_price
+                        else PriceDirection.DOWN,
+                    },
+                )
 
             processed_fuel: ProcessedFuel = {
                 "price": new_price,

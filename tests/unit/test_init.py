@@ -187,7 +187,13 @@ def _build_hass_with_services() -> tuple[MagicMock, dict[str, object]]:
             [
                 SimpleNamespace(
                     entry_id="service_fixture",
-                    subentries={},
+                    subentries={
+                        key: SimpleNamespace(
+                            subentry_type="station",
+                            data={init_module.CONF_STATION_ID: coordinator.station_id},
+                        )
+                        for key, coordinator in hass.service_coordinators.items()
+                    },
                     state=services_module.ConfigEntryState.LOADED,
                     runtime_data=SimpleNamespace(stations=stations),
                 )
@@ -445,6 +451,7 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
             "station_id": "123",
             "brand": "Brand",
             "address": "Street",
+            "station_type": None,
             "fuels": {
                 "benzina_self": {
                     "price": 1.8,
@@ -456,6 +463,9 @@ def test_compare_stations_service_returns_station_payload(monkeypatch) -> None:
                     "price_delta": 0.1,
                     "price_direction": "up",
                     "price_is_stale": False,
+                    "is_30d_low": None,
+                    "price_is_suspect": False,
+                    "vs_avg_30d_pct": None,
                 }
             },
         }
@@ -540,6 +550,9 @@ def test_search_registry_service_returns_public_matches(monkeypatch) -> None:
             is_stale=True,
         )
     )
+    manager.async_stations_for_province = AsyncMock(
+        side_effect=lambda snapshot, _: snapshot.stations
+    )
     monkeypatch.setattr(services_module, "get_shared_csv_manager", lambda hass: manager)
     init_module._async_register_services(hass)
 
@@ -568,9 +581,15 @@ def test_search_registry_service_returns_public_matches(monkeypatch) -> None:
                 "province": "RM",
                 "station_type": "Stradale",
                 "configured": True,
+                "latitude": None,
+                "longitude": None,
+                "google_maps_url": None,
+                "osservaprezzi_url": "https://carburanti.mise.gov.it/ospzSearch/dettaglio/123",
             }
         ],
         "result_count": 1,
+        "total_matches": 1,
+        "truncated": False,
         "registry_updated": "2026-07-28T00:00:00+00:00",
         "registry_is_stale": True,
     }
@@ -610,7 +629,9 @@ def test_search_registry_service_handles_missing_timestamp_and_error(
 def test_two_entries_share_one_manager_and_registry_timer(monkeypatch) -> None:
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(csv_module, "CSVStationManager", FakeCSVManager)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module, "async_track_point_in_utc_time", lambda *args: lambda: None)
     registry_listener = MagicMock()
     track_registry = MagicMock(return_value=registry_listener)
@@ -719,7 +740,9 @@ def test_setup_entry_rolls_back_when_platform_forwarding_fails(
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", TrackingCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", TrackingCoordinator)
     monkeypatch.setattr(init_module, "get_shared_csv_manager", get_shared_manager)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
 
     def track_registry(hass, callback, interval):
         listener = MagicMock()
@@ -892,7 +915,9 @@ def test_setup_entry_adds_registry_timer_to_manager_created_by_config_flow(
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(csv_module, "CSVStationManager", FakeCSVManager)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module, "async_track_point_in_utc_time", lambda *args: lambda: None)
     registry_listener = MagicMock()
     track_registry = MagicMock(return_value=registry_listener)
@@ -1168,12 +1193,53 @@ def test_cleanup_legacy_entity_registry_respects_domain(monkeypatch, domain, suf
     assert registry.removed == ([entity_id] if removed else [])
 
 
+def test_multi_station_cron_spreads_refreshes_consistently(monkeypatch):
+    monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    monkeypatch.setattr(init_module.er, "async_get", lambda hass: FakeEntityRegistry({}))
+    monkeypatch.setattr(init_module, "async_track_time_interval", lambda *args: lambda: None)
+    next_run = datetime(2026, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: next_run)
+    monkeypatch.setattr(init_module.dt_util, "as_utc", lambda value: value)
+    tracked = []
+
+    def track(hass, callback, when):
+        tracked.append((callback, when))
+        return lambda: None
+
+    monkeypatch.setattr(init_module, "async_track_point_in_utc_time", track)
+    hass, _ = _build_hass_with_services()
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    entry = _as_hub(
+        SimpleNamespace(
+            entry_id="entry",
+            title="Hub",
+            data={"station_id": "123"},
+            options={},
+            async_on_unload=MagicMock(),
+            add_update_listener=MagicMock(return_value=lambda: None),
+        )
+    )
+    entry.subentries["456"] = SimpleNamespace(
+        subentry_id="456", subentry_type="station", title="Station", data={"station_id": "456"}
+    )
+
+    assert asyncio.run(init_module.async_setup_entry(hass, entry))
+    times = [when for _, when in tracked]
+    assert len(set(times)) == 2
+    assert all(next_run <= when < next_run + timedelta(seconds=30) for when in times)
+    assert [
+        station.next_scheduled_refresh for station in entry.runtime_data.stations.values()
+    ] == times
+    asyncio.run(tracked[0][0](times[0]))
+    assert tracked[-1][1] == times[0]
+
+
 @pytest.mark.parametrize("schedule_error", [None, init_module.CronSimError, StopIteration])
 def test_setup_entry_scheduled_refresh_reschedules(monkeypatch, caplog, schedule_error) -> None:
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     cron = "invalid cron" if schedule_error else "0 6 * * *"
-    next_run = datetime(2026, 1, 1)
+    next_run = datetime(2026, 1, 1, tzinfo=UTC)
 
     def get_next_run_time(expression):
         if schedule_error and expression == cron:
@@ -1211,7 +1277,7 @@ def test_setup_entry_scheduled_refresh_reschedules(monkeypatch, caplog, schedule
 
     assert asyncio.run(init_module.async_setup_entry(hass, _as_hub(entry))) is True
     coordinator = next(iter(entry.runtime_data.stations.values())).coordinator
-    asyncio.run(callbacks[0](datetime(2026, 1, 1)))
+    asyncio.run(callbacks[0](datetime(2026, 1, 1, tzinfo=UTC)))
 
     assert coordinator.refresh_calls == 1
     assert len(callbacks) == 2
@@ -1236,7 +1302,9 @@ def test_scheduled_refresh_does_not_rearm_after_unload(monkeypatch) -> None:
 
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", BlockingCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", BlockingCoordinator)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: FakeEntityRegistry({}))
     callbacks = []
 
@@ -1260,7 +1328,7 @@ def test_scheduled_refresh_does_not_rearm_after_unload(monkeypatch) -> None:
 
     async def run_race() -> None:
         assert await init_module.async_setup_entry(hass, _as_hub(entry)) is True
-        refresh = asyncio.create_task(callbacks[0](datetime(2026, 1, 1)))
+        refresh = asyncio.create_task(callbacks[0](datetime(2026, 1, 1, tzinfo=UTC)))
         await started.wait()
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
         assert await init_module.async_unload_entry(hass, entry)
@@ -1284,7 +1352,9 @@ def test_old_scheduled_refresh_does_not_overwrite_reload_listener(monkeypatch) -
 
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", BlockingCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", BlockingCoordinator)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: FakeEntityRegistry({}))
     callbacks = []
 
@@ -1310,7 +1380,7 @@ def test_old_scheduled_refresh_does_not_overwrite_reload_listener(monkeypatch) -
 
     async def run_race() -> None:
         assert await init_module.async_setup_entry(hass, _as_hub(entry)) is True
-        refresh = asyncio.create_task(callbacks[0](datetime(2026, 1, 1)))
+        refresh = asyncio.create_task(callbacks[0](datetime(2026, 1, 1, tzinfo=UTC)))
         await started.wait()
         hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
         assert await init_module.async_unload_entry(hass, entry)
@@ -1367,7 +1437,9 @@ def test_setup_entry_runs_refresh_in_background(monkeypatch) -> None:
 
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", DelayedCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", DelayedCoordinator)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module, "async_track_point_in_utc_time", lambda *args: lambda: None)
     monkeypatch.setattr(init_module, "async_track_time_interval", lambda *args: lambda: None)
     hass, _ = _build_hass_with_services()
@@ -1396,7 +1468,9 @@ def test_setup_entry_runs_refresh_in_background(monkeypatch) -> None:
 def test_unsuccessful_refresh_leaves_station_not_found_issue_unchanged(monkeypatch) -> None:
     monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
     monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
-    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1))
+    monkeypatch.setattr(
+        init_module, "get_next_run_time", lambda cron: datetime(2026, 1, 1, tzinfo=UTC)
+    )
     monkeypatch.setattr(init_module, "async_track_point_in_utc_time", lambda *args: lambda: None)
     monkeypatch.setattr(init_module, "async_track_time_interval", lambda *args: lambda: None)
     monkeypatch.setattr(init_module.er, "async_get", lambda hass: FakeEntityRegistry({}))
@@ -2068,3 +2142,121 @@ def test_remove_config_entry_device(identifier, allowed):
         asyncio.run(init_module.async_remove_config_entry_device(MagicMock(), entry, device))
         is allowed
     )
+
+
+def test_compare_stations_detour_cost_summary_and_suspects(monkeypatch) -> None:
+    monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    hass, registered_services = _build_hass_with_services()
+    monkeypatch.setattr(
+        price_module.dt_util,
+        "now",
+        lambda: datetime(2026, 6, 1, 8, tzinfo=UTC),
+    )
+    monkeypatch.setattr(price_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    first = FakeCoordinator()
+    first.data = {
+        "station_info": {
+            "id": "123",
+            "nomeImpianto": "Station Display",
+            "brand": "Brand",
+            "address": "Street",
+            "latitude": 42.0,
+            "longitude": 12.5,
+        },
+        "fuels": {
+            "benzina_self": {
+                "price": 1.8,
+                "is_self": True,
+                "last_update": "2026-06-01T08:00:00+02:00",
+            },
+            "benzina_servito": {
+                "price": 5.0,
+                "is_self": False,
+                "last_update": "2026-06-01T08:00:00+02:00",
+            },
+        },
+    }
+    hass.service_coordinators = {"entry_1": first}
+    hass.states = SimpleNamespace(
+        get=lambda entity_id: (
+            SimpleNamespace(attributes={"latitude": 41.9, "longitude": 12.5})
+            if entity_id == "zone.home"
+            else None
+        )
+    )
+    init_module._async_register_services(hass)
+
+    result = asyncio.run(
+        registered_services[services_module.SERVICE_COMPARE_STATIONS](
+            SimpleNamespace(
+                data={
+                    "origin_entity": "zone.home",
+                    "quantity": 12.5,
+                    "consumption_per_100km": 5,
+                    "round_trip": True,
+                    "exclude_suspect": True,
+                }
+            )
+        )
+    )
+
+    row = result["ranking"][0]
+    assert row["fuel_key"] == "benzina_self"
+    assert row["distance_km"] == 11.12
+    assert row["detour_cost_eur"] == 2.0
+    assert row["net_total_eur"] == 24.5
+    assert row["net_savings_eur"] == -2.0
+    assert row["savings_eur"] == 0.0
+    summary = result["summary"]
+    assert summary["eligible_count"] == 1
+    assert summary["excluded_suspect_count"] == 1
+    assert summary["excluded_closed_count"] == 0
+    assert summary["excluded_stale_count"] == 0
+    assert summary["cheapest"] is row
+    assert summary["most_expensive"] is row
+    assert summary["average_price"] == 1.8
+    assert summary["spread_eur"] == 0.0
+
+
+def test_compare_stations_sorts_by_freshness(monkeypatch) -> None:
+    monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    hass, registered_services = _build_hass_with_services()
+    monkeypatch.setattr(
+        price_module.dt_util,
+        "now",
+        lambda: datetime(2026, 6, 1, 8, tzinfo=UTC),
+    )
+    monkeypatch.setattr(price_module.dt_util, "parse_datetime", datetime.fromisoformat)
+    older = FakeCoordinator()
+    older.data = {
+        "station_info": {"id": "1", "nomeImpianto": "Older"},
+        "fuels": {
+            "benzina_self": {
+                "price": 1.7,
+                "is_self": True,
+                "last_update": "2026-06-01T07:00:00+02:00",
+            }
+        },
+    }
+    newer = FakeCoordinator()
+    newer.data = {
+        "station_info": {"id": "2", "nomeImpianto": "Newer"},
+        "fuels": {
+            "benzina_self": {
+                "price": 1.8,
+                "is_self": True,
+                "last_update": "2026-06-01T09:00:00+02:00",
+            }
+        },
+    }
+    hass.service_coordinators = {"entry_1": older, "entry_2": newer}
+    init_module._async_register_services(hass)
+
+    result = asyncio.run(
+        registered_services[services_module.SERVICE_COMPARE_STATIONS](
+            SimpleNamespace(data={"sort_by": "freshness"})
+        )
+    )
+    assert [row["station_id"] for row in result["ranking"]] == ["2", "1"]

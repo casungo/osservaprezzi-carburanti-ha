@@ -8,6 +8,7 @@ on:
   schedule:
     - cron: "17 2 * * *" # daily: live-api-contract
     - cron: "13 3 1,15 * *" # twice monthly (1st & 15th): home-assistant-docker
+    - cron: "41 4 * * 1" # weekly: ha-beta-contract
   workflow_dispatch:
 
 concurrency:
@@ -91,6 +92,32 @@ jobs:
           path: coverage-ha
           retention-days: 1
           if-no-files-found: error
+
+  ha-beta-contract:
+    if: github.event.schedule == '41 4 * * 1'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements-*.txt
+
+      - name: Install latest Home Assistant test dependencies, including prereleases
+        run: |
+          uv venv
+          uv pip install --prerelease allow -r requirements-test.txt pytest-xdist pytest-homeassistant-custom-component
+          uv pip show homeassistant pytest-homeassistant-custom-component
+
+      - name: Run Home Assistant contract tests
+        run: .venv/bin/python -m pytest tests/ha -n auto -o asyncio_mode=auto -q
 
   tests:
     if: github.event_name != 'schedule'
@@ -225,7 +252,7 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       (github.event_name != 'schedule' || github.event.schedule == '13 3 1,15 * *')
     runs-on: [self-hosted, linux, x64, casungo-server]
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

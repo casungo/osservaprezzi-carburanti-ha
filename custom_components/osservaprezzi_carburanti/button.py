@@ -1,19 +1,24 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from homeassistant.components.button import ButtonEntity
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CSV_REGISTRY_STALE_ISSUE, DOMAIN, HUB_UNIQUE_ID
-from .coordinator import CarburantiDataUpdateCoordinator
 from .csv_manager import get_shared_csv_manager
 from .entity import OsservaprezziBaseEntity, hub_device_info
-from .runtime import OsservaprezziConfigEntry
 from .services import async_refresh_coordinators
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+    from .coordinator import CarburantiDataUpdateCoordinator
+    from .runtime import OsservaprezziConfigEntry
 
 PARALLEL_UPDATES = 0
 
@@ -78,6 +83,7 @@ class HubRefreshAllButton(ButtonEntity):
     async def async_press(self) -> None:
         """Refresh every monitored station, reporting the number of failures."""
         await async_refresh_coordinators(
+            self.hass,
             [
                 (subentry_id, station.coordinator)
                 for subentry_id, station in self._entry.runtime_data.stations.items()

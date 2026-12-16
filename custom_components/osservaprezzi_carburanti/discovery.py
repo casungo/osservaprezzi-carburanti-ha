@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from math import asin, cos, degrees, isfinite, pi, radians, sin, sqrt
+from math import asin, cos, degrees, hypot, isfinite, pi, radians, sin, sqrt
+from typing import TYPE_CHECKING
 
 from .data_helpers import as_coordinate
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Iterable, Mapping
 
 EARTH_RADIUS_KM = 6371.0088
 
@@ -24,6 +27,8 @@ class StationCandidate:
     province: str | None
     station_type: str | None
     distance_km: float | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 def haversine_distance_km(
@@ -42,7 +47,7 @@ def haversine_distance_km(
         sin(latitude_delta / 2) ** 2
         + cos(origin_latitude) * cos(destination_latitude) * sin(longitude_delta / 2) ** 2
     )
-    return 2 * EARTH_RADIUS_KM * asin(sqrt(haversine))
+    return 2 * EARTH_RADIUS_KM * asin(sqrt(min(1.0, haversine)))
 
 
 def _station_sort_id(station_id: str) -> tuple[int, int | str]:
@@ -52,12 +57,36 @@ def _station_sort_id(station_id: str) -> tuple[int, int | str]:
     return 1, station_id.casefold()
 
 
-def _normalize_text(value: object) -> str:
+def normalize_search_text(value: object) -> str:
     """Normalize text for accent-insensitive local matching."""
     text = unicodedata.normalize("NFKD", str(value or ""))
     return "".join(
         character for character in text if not unicodedata.combining(character)
     ).casefold()
+
+
+def station_type_matches(value: object, station_type: str) -> bool:
+    """Match a registry station type regardless of capitalization or accents."""
+    wanted = normalize_search_text(station_type).strip()
+    if not wanted:
+        return True
+    actual = normalize_search_text(value).strip()
+    if wanted in {"stradale", "autostradale"}:
+        return actual == wanted
+    return wanted in actual
+
+
+def normalized_brands(brands: Iterable[str]) -> frozenset[str]:
+    """Normalize nonempty brand names for exact matching."""
+    return frozenset(
+        normalized for brand in brands if (normalized := normalize_search_text(brand).strip())
+    )
+
+
+def brand_matches(value: object, brands: Collection[str], excluded: Collection[str]) -> bool:
+    """Apply the brand inclusion and exclusion lists."""
+    brand = normalize_search_text(value).strip()
+    return (not brands or brand in brands) and brand not in excluded
 
 
 def _station_matches_filters(
@@ -67,15 +96,17 @@ def _station_matches_filters(
     province: str,
     text_filter: str | None,
     station_type: str | None,
+    brands: Collection[str],
+    exclude_brands: Collection[str],
 ) -> bool:
     """Return whether a station matches already-normalized query filters."""
-    if municipality and municipality not in _normalize_text(station.get("municipality")):
+    if municipality and municipality not in normalize_search_text(station.get("municipality")):
         return False
-    if province and province not in _normalize_text(station.get("province")):
+    if province and province not in normalize_search_text(station.get("province")):
         return False
     if text_filter:
         searchable = " ".join(
-            _normalize_text(station.get(field))
+            normalize_search_text(station.get(field))
             for field in (
                 "name",
                 "brand",
@@ -88,7 +119,10 @@ def _station_matches_filters(
         if text_filter not in searchable:
             return False
 
-    return not (station_type and station_type not in _normalize_text(station.get("station_type")))
+    return station_type_matches(station.get("station_type"), station_type or "") and (
+        not (brands or exclude_brands)
+        or brand_matches(station.get("brand"), brands, exclude_brands)
+    )
 
 
 def _candidate_from_station(
@@ -115,7 +149,30 @@ def _candidate_from_station(
         province=_optional_text(station.get("province")),
         station_type=_optional_text(station.get("station_type")),
         distance_km=distance_km,
+        latitude=as_coordinate(station.get("latitude"), -90, 90),
+        longitude=as_coordinate(station.get("longitude"), -180, 180),
     )
+
+
+def _segment_distance_km(
+    origin: tuple[float, float],
+    destination: tuple[float, float],
+    point: tuple[float, float],
+) -> float:
+    """Measure distance to the finite segment in a local equirectangular projection."""
+    if origin == destination:
+        return haversine_distance_km(*origin, *point)
+    longitude_scale = cos(radians((origin[0] + destination[0]) / 2))
+
+    def project(coordinates: tuple[float, float]) -> tuple[float, float]:
+        longitude_delta = (coordinates[1] - origin[1] + 180) % 360 - 180
+        return radians(longitude_delta) * longitude_scale, radians(coordinates[0] - origin[0])
+
+    dx, dy = project(destination)
+    px, py = project(point)
+    length_squared = dx * dx + dy * dy
+    fraction = min(1.0, max(0.0, (px * dx + py * dy) / length_squared)) if length_squared else 0
+    return EARTH_RADIUS_KM * hypot(px - fraction * dx, py - fraction * dy)
 
 
 def find_nearby_stations(
@@ -124,11 +181,14 @@ def find_nearby_stations(
     latitude: float,
     longitude: float,
     radius_km: float,
-    limit: int,
+    limit: int | None,
     municipality: str | None = None,
     province: str | None = None,
     text_filter: str | None = None,
     station_type: str | None = None,
+    brands: Iterable[str] = (),
+    exclude_brands: Iterable[str] = (),
+    destination: tuple[float, float] | None = None,
 ) -> tuple[StationCandidate, ...]:
     """Return a deterministic list of stations inside the requested radius."""
     origin_latitude = as_coordinate(latitude, -90, 90)
@@ -140,16 +200,16 @@ def find_nearby_stations(
         or not isinstance(radius_km, (int, float))
         or (isinstance(radius_km, float) and not isfinite(radius_km))
         or radius_km <= 0
-        or isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or limit <= 0
+        or (limit is not None and (type(limit) is not int or limit <= 0))
     ):
         return ()
 
-    municipality_filter = _normalize_text(municipality).strip()
-    province_filter = _normalize_text(province).strip()
-    normalized_text_filter = _normalize_text(text_filter).strip() or None
-    normalized_station_type = _normalize_text(station_type).strip() or None
+    included = normalized_brands(brands)
+    excluded = normalized_brands(exclude_brands)
+    municipality_filter = normalize_search_text(municipality).strip()
+    province_filter = normalize_search_text(province).strip()
+    normalized_text_filter = normalize_search_text(text_filter).strip() or None
+    normalized_station_type = normalize_search_text(station_type).strip() or None
     # Expand slightly to avoid excluding points on the boundary due to rounding.
     angular_radius = min(radius_km, pi * EARTH_RADIUS_KM) / EARTH_RADIUS_KM
     latitude_span = degrees(angular_radius) + 1e-9
@@ -165,6 +225,8 @@ def find_nearby_stations(
             province=province_filter,
             text_filter=normalized_text_filter,
             station_type=normalized_station_type,
+            brands=included,
+            exclude_brands=excluded,
         ):
             continue
         station_latitude = as_coordinate(station.get("latitude"), -90, 90)
@@ -172,18 +234,21 @@ def find_nearby_stations(
         if station_latitude is None or station_longitude is None:
             continue
 
-        if abs(station_latitude - origin_latitude) > latitude_span:
-            continue
-        longitude_delta = abs((station_longitude - origin_longitude + 180) % 360 - 180)
-        if longitude_delta > longitude_span:
-            continue
-
-        distance_km = haversine_distance_km(
-            origin_latitude,
-            origin_longitude,
-            station_latitude,
-            station_longitude,
-        )
+        if destination is None:
+            if abs(station_latitude - origin_latitude) > latitude_span:
+                continue
+            longitude_delta = abs((station_longitude - origin_longitude + 180) % 360 - 180)
+            if longitude_delta > longitude_span:
+                continue
+            distance_km = haversine_distance_km(
+                origin_latitude, origin_longitude, station_latitude, station_longitude
+            )
+        else:
+            distance_km = _segment_distance_km(
+                (origin_latitude, origin_longitude),
+                destination,
+                (station_latitude, station_longitude),
+            )
         if distance_km > radius_km:
             continue
 
@@ -208,24 +273,25 @@ def find_stations_by_area(
     province: str | None = None,
     text_filter: str | None = None,
     station_type: str | None = None,
-    limit: int,
+    brands: Iterable[str] = (),
+    exclude_brands: Iterable[str] = (),
+    limit: int | None,
 ) -> tuple[StationCandidate, ...]:
     """Return stations matching a municipality and optional province."""
-    municipality_filter = _normalize_text(municipality).strip()
-    province_filter = _normalize_text(province).strip()
-    normalized_text_filter = _normalize_text(text_filter).strip()
-    normalized_station_type = _normalize_text(station_type).strip()
-    if (
-        isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or limit <= 0
-        or not any(
-            (
-                municipality_filter,
-                province_filter,
-                normalized_text_filter,
-                normalized_station_type,
-            )
+    included = normalized_brands(brands)
+    excluded = normalized_brands(exclude_brands)
+    municipality_filter = normalize_search_text(municipality).strip()
+    province_filter = normalize_search_text(province).strip()
+    normalized_text_filter = normalize_search_text(text_filter).strip()
+    normalized_station_type = normalize_search_text(station_type).strip()
+    if (limit is not None and (type(limit) is not int or limit <= 0)) or not any(
+        (
+            municipality_filter,
+            province_filter,
+            normalized_text_filter,
+            normalized_station_type,
+            included,
+            excluded,
         )
     ):
         return ()
@@ -238,6 +304,8 @@ def find_stations_by_area(
             province=province_filter,
             text_filter=normalized_text_filter or None,
             station_type=normalized_station_type or None,
+            brands=included,
+            exclude_brands=excluded,
         ):
             continue
         candidate = _candidate_from_station(station, distance_km=None)

@@ -6,18 +6,16 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Mapping
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from math import ceil, isfinite
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from urllib.parse import quote
 
 import aiohttp
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
-from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
@@ -27,12 +25,19 @@ from .const import (
     DEFAULT_HEADERS,
     STATION_ENDPOINT,
 )
-from .models import StationPayload
 from .runtime import get_domain_data
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from homeassistant.core import HomeAssistant
+
+    from .models import StationPayload
 
 _LOGGER = logging.getLogger(__name__)
 MAX_RETRY_AFTER_SECONDS = 300
 INTERACTIVE_MAX_WAIT_SECONDS = 10.0
+STATION_NOT_FOUND_STATUSES = frozenset({404, 410})
 REQUIRED_FUEL_FIELDS = frozenset({"name", "price", "fuelId", "isSelf", "serviceAreaId"})
 
 
@@ -80,7 +85,7 @@ def normalize_station_data(data: object, station_id: str) -> StationPayload:
     ):
         raise InvalidStationPayloadError("station response contains an invalid service")
 
-    return cast(StationPayload, normalized)
+    return cast("StationPayload", normalized)
 
 
 def _is_valid_fuel_price(value: object) -> bool:
@@ -151,6 +156,7 @@ async def fetch_station_data(
     _LOGGER.debug("Fetching station data from: %s", url)
 
     await _wait_for_request_slot(hass, url, max_wait=max_wait)
+    _request_limit(hass).total_requests += 1
     async with session.get(
         url,
         headers=DEFAULT_HEADERS,
@@ -184,7 +190,7 @@ async def fetch_station_data(
             except InvalidStationPayloadError as err:
                 _LOGGER.debug("Invalid station API response structure: %s", err)
                 raise
-        if response.status == 404:
+        if response.status in STATION_NOT_FOUND_STATUSES:
             raise aiohttp.ClientResponseError(
                 request_info=response.request_info,
                 history=response.history,
@@ -219,6 +225,14 @@ class _RequestLimit:
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
         self.next_allowed = 0.0
+        self.backoff_until = 0.0
+        self.rate_limit_429_count = 0
+        self.total_requests = 0
+
+    @property
+    def backoff_remaining_seconds(self) -> float:
+        """Return the remaining time from upstream 429 responses."""
+        return max(0.0, self.backoff_until - time.monotonic())
 
 
 def _request_limit(hass: HomeAssistant) -> _RequestLimit:
@@ -228,11 +242,30 @@ def _request_limit(hass: HomeAssistant) -> _RequestLimit:
     return domain_data.api_request_limit
 
 
+def api_request_status(hass: HomeAssistant) -> dict[str, int | float | bool]:
+    """Return aggregate API request statistics for diagnostics."""
+    limit = _request_limit(hass)
+    remaining = limit.backoff_remaining_seconds
+    return {
+        "rate_limit_429_count": limit.rate_limit_429_count,
+        "backoff_active": remaining > 0,
+        "backoff_remaining_seconds": remaining,
+        "total_requests": limit.total_requests,
+    }
+
+
+def api_backoff_remaining_seconds(hass: HomeAssistant) -> float:
+    """Return the shared 429 backoff without counting ordinary request spacing."""
+    return _request_limit(hass).backoff_remaining_seconds
+
+
 async def _apply_rate_limit_backoff(hass: HomeAssistant, delay_seconds: float) -> None:
     """Defer new station requests until at least the requested deadline."""
     limit = _request_limit(hass)
     async with limit.lock:
-        limit.next_allowed = max(limit.next_allowed, time.monotonic() + delay_seconds)
+        limit.rate_limit_429_count += 1
+        limit.backoff_until = max(limit.backoff_until, time.monotonic() + delay_seconds)
+        limit.next_allowed = max(limit.next_allowed, limit.backoff_until)
 
 
 async def _wait_for_request_slot(

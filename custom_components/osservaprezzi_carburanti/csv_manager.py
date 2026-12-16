@@ -220,6 +220,7 @@ class CSVStationManager:
         self._pinned_stations: dict[str, StationRecord] = {}
         self._absent_station_ids: set[str] = set()
         self._station_types: tuple[str, ...] = ()
+        self._provinces: tuple[str, ...] = ()
         self._snapshot_cache: tuple[StationRecord, ...] | None = None
         self._snapshot_source: dict[str, StationRecord] | None = None
         self._province_index: dict[str, list[int]] | None = None
@@ -427,6 +428,7 @@ class CSVStationManager:
             self._absent_station_ids.clear()
             self._refresh_pinned_stations()
             self._station_types = tuple(data["station_types"])
+            self._provinces = self._collect_choices(stations_cache, "province")
             self._snapshot_cache = None
             self._snapshot_source = None
             self._province_index = None
@@ -680,7 +682,8 @@ class CSVStationManager:
             self._cache_reload_count += 1
             self._absent_station_ids.difference_update(stations_cache)
             self._refresh_pinned_stations()
-            self._station_types = self._collect_station_types(stations_cache)
+            self._station_types = self._collect_choices(stations_cache, "station_type")
+            self._provinces = self._collect_choices(stations_cache, "province")
             self._snapshot_cache = None
             self._snapshot_source = None
             self._province_index = None
@@ -834,7 +837,7 @@ class CSVStationManager:
             # Absent CSV columns and empty cells both use null in the row.
             **({"missing_fields": missing_fields} if missing_fields else {}),
             "station_count": len(stations_cache),
-            "station_types": list(self._collect_station_types(stations_cache)),
+            "station_types": list(self._collect_choices(stations_cache, "station_type")),
             "last_update": last_update.isoformat() if last_update else None,
             "version": CACHE_VERSION,
             "csv_separator": separator,
@@ -968,14 +971,18 @@ class CSVStationManager:
         """Return station types already available in the local registry."""
         return self._station_types
 
+    def registry_provinces(self) -> tuple[str, ...]:
+        """Return provinces already available in the local registry."""
+        return self._provinces
+
     @staticmethod
-    def _collect_station_types(stations_cache: dict[str, StationRecord]) -> tuple[str, ...]:
+    def _collect_choices(stations_cache: dict[str, StationRecord], key: str) -> tuple[str, ...]:
         return tuple(
             sorted(
                 {
                     value.strip()
                     for station in stations_cache.values()
-                    if isinstance(value := station.get("station_type"), str) and value.strip()
+                    if isinstance(value := station.get(key), str) and value.strip()
                 },
                 key=str.casefold,
             )
@@ -1076,6 +1083,7 @@ class CSVStationManager:
             self._pinned_stations.clear()
             self._absent_station_ids.clear()
             self._station_types = ()
+            self._provinces = ()
             self._snapshot_cache = None
             self._snapshot_source = None
             self._province_index = None

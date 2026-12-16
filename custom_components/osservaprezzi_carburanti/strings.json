@@ -14,7 +14,7 @@
           "coordinates": "Find stations near coordinates",
           "area": "Search the station registry",
           "station_id": "Enter a station ID",
-          "zone": "Find stations near a zone"
+          "zone": "Find stations near a Home Assistant entity"
         }
       },
       "home": {
@@ -22,86 +22,172 @@
         "description": "Your Home Assistant home location is used temporarily to calculate distances on this device. It is not stored or sent to MIMIT or another provider.",
         "data": {
           "radius_km": "Search radius (km)",
-          "text_filter": "Name, brand, address, or operator contains",
-          "station_type": "Station type contains",
-          "result_limit": "Maximum results"
+          "text_filter": "Search term",
+          "station_type": "Station type",
+          "result_limit": "Maximum results",
+          "refresh_registry": "Refresh the station registry before searching"
         },
         "data_description": {
           "radius_km": "Search within 0.1 to 200 km of your Home Assistant home location.",
-          "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
-          "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
-          "result_limit": "Show between 1 and 100 matches, starting with the nearest stations."
+          "text_filter": "Search by name, brand, address, or operator.",
+          "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+          "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+          "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+        },
+        "sections": {
+          "advanced_filters": {
+            "name": "Advanced search filters",
+            "data": {
+              "text_filter": "Search term",
+              "station_type": "Station type",
+              "result_limit": "Maximum results",
+              "refresh_registry": "Refresh the station registry before searching"
+            },
+            "data_description": {
+              "text_filter": "Search by name, brand, address, or operator.",
+              "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+              "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+              "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+            }
+          }
         }
       },
       "coordinates": {
         "title": "Find stations near coordinates",
         "description": "Select the location and search radius on the map. They are used only for this local search and are never saved or sent to MIMIT or any other provider.",
         "data": {
-          "text_filter": "Name, brand, address, or operator contains",
-          "station_type": "Station type contains",
+          "text_filter": "Search term",
+          "station_type": "Station type",
           "result_limit": "Maximum results",
-          "location": "Location"
+          "location": "Location",
+          "refresh_registry": "Refresh the station registry before searching"
         },
         "data_description": {
-          "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
-          "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+          "text_filter": "Search by name, brand, address, or operator.",
+          "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
           "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
-          "location": "Place the pin at the center of the search and adjust the radius."
+          "location": "Place the pin at the center of the search and adjust the radius.",
+          "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+        },
+        "sections": {
+          "advanced_filters": {
+            "name": "Advanced search filters",
+            "data": {
+              "text_filter": "Search term",
+              "station_type": "Station type",
+              "result_limit": "Maximum results",
+              "refresh_registry": "Refresh the station registry before searching"
+            },
+            "data_description": {
+              "text_filter": "Search by name, brand, address, or operator.",
+              "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+              "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+              "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+            }
+          }
         }
       },
       "area": {
         "title": "Search the station registry",
-        "description": "Search the locally cached official registry by municipality and optional filters.",
+        "description": "Search the local copy of the official registry. Enter a municipality, province, name, or station type.",
         "data": {
           "municipality": "Municipality",
           "province": "Province",
-          "text_filter": "Name, brand, address, or operator contains",
-          "station_type": "Station type contains",
-          "result_limit": "Maximum results"
+          "text_filter": "Search term",
+          "station_type": "Station type",
+          "result_limit": "Maximum results",
+          "refresh_registry": "Refresh the station registry before searching"
         },
         "data_description": {
           "municipality": "Enter all or part of the municipality name as listed in the station registry.",
-          "province": "Enter the province code, such as RM for Rome, or leave blank to search all provinces.",
-          "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
-          "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
-          "result_limit": "Show between 1 and 100 matches, ordered by station name."
+          "province": "Choose or enter the province code, such as RM for Rome.",
+          "text_filter": "Search by name, brand, address, or operator.",
+          "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+          "result_limit": "Show between 1 and 100 matches, ordered by station name.",
+          "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+        },
+        "sections": {
+          "advanced_filters": {
+            "name": "Advanced search filters",
+            "data": {
+              "text_filter": "Search term",
+              "station_type": "Station type",
+              "result_limit": "Maximum results",
+              "refresh_registry": "Refresh the station registry before searching"
+            },
+            "data_description": {
+              "text_filter": "Search by name, brand, address, or operator.",
+              "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+              "result_limit": "Show between 1 and 100 matches, ordered by station name.",
+              "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+            }
+          }
         }
       },
       "station_id": {
         "title": "Enter a station ID",
-        "description": "Enter the station ID to monitor fuel prices.\n\nHow to find the station ID:\n1. Go to carburanti.mise.gov.it/ospzSearch/zona\n2. Search for and open the station details page\n3. Copy the ID from the URL (for example, 1111 from .../dettaglio/1111)",
+        "description": "Enter the station ID or paste the link to its details page on Osservaprezzi.",
         "data": {
-          "station_id": "Station ID"
+          "station_id": "Station ID or link"
         },
         "data_description": {
-          "station_id": "Enter the number shown after /dettaglio/ in the Osservaprezzi station URL."
+          "station_id": "For example, 54233 or /ospzSearch/dettaglio/54233."
         }
       },
       "select_station": {
         "title": "Choose stations",
-        "description": "{result_count} matching stations. Already configured: {configured_count}, excluded from selection. Select one or more. Cache updated: {registry_updated}. Up to {result_limit} results are shown; narrow the search to find other stations.",
+        "description": "Showing {shown_count} of {total_matches} matching stations. Already configured among the first results: {configured_count}. Registry updated on {registry_updated}. Refine the search to see other stations.",
         "data": {
-          "station_id": "Stations"
+          "station_id": "Station selection",
+          "refine_search": "Refine the search"
         },
         "data_description": {
-          "station_id": "Use the address and station ID to tell stations with similar names apart."
+          "station_id": "Use the address and station ID to tell stations with similar names apart.",
+          "refine_search": "Select this option and submit to return to the search filters."
         }
       },
       "zone": {
-        "title": "Find stations near a zone",
+        "title": "Find stations near an entity",
         "data": {
-          "zone": "Zone",
+          "zone": "Entity with a location",
           "radius_km": "Search radius (km)",
-          "text_filter": "Name, brand, address, or operator contains",
-          "station_type": "Station type contains",
-          "result_limit": "Maximum results"
+          "text_filter": "Search term",
+          "station_type": "Station type",
+          "result_limit": "Maximum results",
+          "refresh_registry": "Refresh the station registry before searching"
         },
         "data_description": {
-          "zone": "Choose an existing Home Assistant zone as the center of the search.",
-          "radius_km": "Search within 0.1 to 200 km of the zone center.",
-          "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
-          "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
-          "result_limit": "Show between 1 and 100 matches, starting with the nearest stations."
+          "zone": "Choose a zone, person, or device tracker with coordinates.",
+          "radius_km": "Search within 0.1 to 200 km of the entity's location.",
+          "text_filter": "Search by name, brand, address, or operator.",
+          "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+          "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+          "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+        },
+        "description": "Home Assistant uses the entity's current coordinates to search the local registry. It does not save these coordinates or send them to MIMIT or other services.",
+        "sections": {
+          "advanced_filters": {
+            "name": "Advanced search filters",
+            "data": {
+              "text_filter": "Search term",
+              "station_type": "Station type",
+              "result_limit": "Maximum results",
+              "refresh_registry": "Refresh the station registry before searching"
+            },
+            "data_description": {
+              "text_filter": "Search by name, brand, address, or operator.",
+              "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+              "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+              "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+            }
+          }
+        }
+      },
+      "confirm_stations": {
+        "title": "Confirm station selection",
+        "description": "Fuels with prices reported by MIMIT\n\n{station_fuels}\n\nA dash indicates that no fuels were reported.",
+        "data": {
+          "refine_search": "Change the selection"
         }
       }
     },
@@ -115,9 +201,10 @@
       "registry_unavailable": "The official station registry is currently unavailable. Try again or use a station ID.",
       "no_stations_found": "No stations matched the search. Broaden the area or filters, or use a station ID.",
       "already_configured": "That station is already configured.",
-      "all_stations_configured": "All matching stations are already configured. Expand the search or change the filters to add other stations.",
+      "all_stations_configured": "The first results are already configured. Change the filters or increase the result limit.",
       "rate_limited": "The service received too many requests. Wait a moment and retry.",
-      "station_validation_failed": "Could not validate {failed_station} (ID {failed_station_id}). Check the selection and retry."
+      "station_validation_failed": "Could not validate {failed_station} (ID {failed_station_id}). Check the selection and retry.",
+      "at_least_one_filter": "Enter at least one search filter."
     },
     "abort": {
       "already_configured": "This configuration is already set up"
@@ -130,10 +217,11 @@
         "step": {
           "init": {
             "title": "Station not found",
-            "description": "Choose whether to replace or remove {station} (ID {station_id}).",
+            "description": "Choose whether to replace or remove {station} (ID {station_id}). Last known address or municipality: {previous_location}.",
             "menu_options": {
               "replace_station": "Replace station",
-              "remove_station": "Remove station"
+              "remove_station": "Remove station",
+              "near_previous_location": "Find stations near the previous location"
             }
           },
           "replace_station": {
@@ -144,7 +232,7 @@
               "coordinates": "Find stations near coordinates",
               "area": "Search the station registry",
               "station_id": "Enter a station ID",
-              "zone": "Find stations near a zone"
+              "zone": "Find stations near a Home Assistant entity"
             }
           },
           "remove_station": {
@@ -156,54 +244,168 @@
             "description": "Your Home Assistant home location is used temporarily to calculate distances on this device. It is not stored or sent to MIMIT or another provider.",
             "data": {
               "radius_km": "Search radius (km)",
-              "text_filter": "Name, brand, address, or operator contains",
-              "station_type": "Station type contains",
-              "result_limit": "Maximum results"
+              "text_filter": "Search term",
+              "station_type": "Station type",
+              "result_limit": "Maximum results",
+              "refresh_registry": "Refresh the station registry before searching"
+            },
+            "data_description": {
+              "result_limit": "Show up to 100 matches.",
+              "text_filter": "Search by name, brand, address, or operator.",
+              "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+              "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+            },
+            "sections": {
+              "advanced_filters": {
+                "name": "Advanced search filters",
+                "data": {
+                  "text_filter": "Search term",
+                  "station_type": "Station type",
+                  "result_limit": "Maximum results",
+                  "refresh_registry": "Refresh the station registry before searching"
+                },
+                "data_description": {
+                  "text_filter": "Search by name, brand, address, or operator.",
+                  "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+                  "result_limit": "Show up to 100 matches.",
+                  "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+                }
+              }
             }
           },
           "coordinates": {
             "title": "Find stations near coordinates",
             "description": "Select the location and search radius on the map. They are used only for this local search and are never saved or sent to MIMIT or any other provider.",
             "data": {
-              "text_filter": "Name, brand, address, or operator contains",
-              "station_type": "Station type contains",
+              "text_filter": "Search term",
+              "station_type": "Station type",
               "result_limit": "Maximum results",
-              "location": "Location"
+              "location": "Location",
+              "refresh_registry": "Refresh the station registry before searching"
+            },
+            "data_description": {
+              "result_limit": "Show up to 100 matches.",
+              "text_filter": "Search by name, brand, address, or operator.",
+              "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+              "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+            },
+            "sections": {
+              "advanced_filters": {
+                "name": "Advanced search filters",
+                "data": {
+                  "text_filter": "Search term",
+                  "station_type": "Station type",
+                  "result_limit": "Maximum results",
+                  "refresh_registry": "Refresh the station registry before searching"
+                },
+                "data_description": {
+                  "text_filter": "Search by name, brand, address, or operator.",
+                  "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+                  "result_limit": "Show up to 100 matches.",
+                  "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+                }
+              }
             }
           },
           "zone": {
-            "title": "Find stations near a zone",
+            "title": "Find stations near an entity",
             "data": {
-              "zone": "Zone",
+              "zone": "Entity with a location",
               "radius_km": "Search radius (km)",
-              "text_filter": "Name, brand, address, or operator contains",
-              "station_type": "Station type contains",
-              "result_limit": "Maximum results"
+              "text_filter": "Search term",
+              "station_type": "Station type",
+              "result_limit": "Maximum results",
+              "refresh_registry": "Refresh the station registry before searching"
+            },
+            "data_description": {
+              "zone": "Choose a zone, person, or device tracker with coordinates.",
+              "radius_km": "Search within 0.1 to 200 km of the entity's location.",
+              "result_limit": "Show up to 100 matches.",
+              "text_filter": "Search by name, brand, address, or operator.",
+              "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+              "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+            },
+            "description": "Home Assistant uses the entity's current coordinates to search the local registry. It does not save these coordinates or send them to MIMIT or other services.",
+            "sections": {
+              "advanced_filters": {
+                "name": "Advanced search filters",
+                "data": {
+                  "text_filter": "Search term",
+                  "station_type": "Station type",
+                  "result_limit": "Maximum results",
+                  "refresh_registry": "Refresh the station registry before searching"
+                },
+                "data_description": {
+                  "text_filter": "Search by name, brand, address, or operator.",
+                  "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+                  "result_limit": "Show up to 100 matches.",
+                  "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+                }
+              }
             }
           },
           "area": {
             "title": "Search the station registry",
-            "description": "Search the locally cached official registry by municipality and optional filters.",
+            "description": "Search the local copy of the official registry. Enter a municipality, province, name, or station type.",
             "data": {
               "municipality": "Municipality",
               "province": "Province",
-              "text_filter": "Name, brand, address, or operator contains",
-              "station_type": "Station type contains",
-              "result_limit": "Maximum results"
+              "text_filter": "Search term",
+              "station_type": "Station type",
+              "result_limit": "Maximum results",
+              "refresh_registry": "Refresh the station registry before searching"
+            },
+            "data_description": {
+              "province": "Choose or enter the province code, such as RM for Rome.",
+              "result_limit": "Show up to 100 matches.",
+              "text_filter": "Search by name, brand, address, or operator.",
+              "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+              "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+            },
+            "sections": {
+              "advanced_filters": {
+                "name": "Advanced search filters",
+                "data": {
+                  "text_filter": "Search term",
+                  "station_type": "Station type",
+                  "result_limit": "Maximum results",
+                  "refresh_registry": "Refresh the station registry before searching"
+                },
+                "data_description": {
+                  "text_filter": "Search by name, brand, address, or operator.",
+                  "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+                  "result_limit": "Show up to 100 matches.",
+                  "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+                }
+              }
             }
           },
           "station_id": {
             "title": "Enter a station ID",
-            "description": "Enter the station ID to monitor fuel prices.\n\nHow to find the station ID:\n1. Go to carburanti.mise.gov.it/ospzSearch/zona\n2. Search for and open the station details page\n3. Copy the ID from the URL (for example, 1111 from .../dettaglio/1111)",
+            "description": "Enter the station ID or paste the link to its details page on Osservaprezzi.",
             "data": {
-              "station_id": "Station ID"
+              "station_id": "Station ID or link"
+            },
+            "data_description": {
+              "station_id": "For example, 54233 or /ospzSearch/dettaglio/54233."
             }
           },
           "select_station": {
             "title": "Choose a station",
-            "description": "{result_count} matching stations; already configured: {configured_count}. Select one station. Cache updated: {registry_updated}. Maximum results: {result_limit}.",
+            "description": "Showing {shown_count} of {total_matches} matching stations. Already configured among the first results: {configured_count}. Registry updated on {registry_updated}. Refine the search to see other stations.",
             "data": {
-              "station_id": "Station"
+              "station_id": "Station selection",
+              "refine_search": "Refine the search"
+            },
+            "data_description": {
+              "refine_search": "Select this option and submit to return to the search filters."
+            }
+          },
+          "confirm_stations": {
+            "title": "Confirm station selection",
+            "description": "Fuels with prices reported by MIMIT\n\n{station_fuels}\n\nA dash indicates that no fuels were reported.",
+            "data": {
+              "refine_search": "Change the selection"
             }
           }
         },
@@ -218,7 +420,8 @@
           "invalid_radius": "Choose a search radius between 0.1 and 200 km.",
           "registry_unavailable": "The official station registry is currently unavailable. Try again or use a station ID.",
           "no_stations_found": "No stations matched the search. Broaden the area or filters, or use a station ID.",
-          "all_stations_configured": "All matching stations are already configured. Expand the search or change the filters to add other stations."
+          "all_stations_configured": "The first results are already configured. Change the filters or increase the result limit.",
+          "at_least_one_filter": "Enter at least one search filter."
         },
         "abort": {
           "already_configured": "Station already configured."
@@ -946,10 +1149,12 @@
       "options": {
         "6": "6 hours",
         "12": "12 hours",
-        "24": "24 hours",
-        "48": "48 hours",
-        "72": "72 hours",
-        "168": "168 hours"
+        "24": "1 day (24 hours)",
+        "48": "2 days (48 hours)",
+        "72": "3 days (72 hours)",
+        "120": "5 days (120 hours)",
+        "168": "7 days (168 hours)",
+        "336": "14 days (336 hours)"
       }
     },
     "compare_sort_by": {
@@ -1011,7 +1216,7 @@
             "coordinates": "Find stations near coordinates",
             "area": "Search the station registry",
             "station_id": "Enter a station ID",
-            "zone": "Find stations near a zone"
+            "zone": "Find stations near a Home Assistant entity"
           }
         },
         "home": {
@@ -1019,86 +1224,165 @@
           "description": "Your Home Assistant home location is used temporarily to calculate distances on this device. It is not stored or sent to MIMIT or another provider.",
           "data": {
             "radius_km": "Search radius (km)",
-            "text_filter": "Name, brand, address, or operator contains",
-            "station_type": "Station type contains",
-            "result_limit": "Maximum results"
+            "text_filter": "Search term",
+            "station_type": "Station type",
+            "result_limit": "Maximum results",
+            "refresh_registry": "Refresh the station registry before searching"
           },
           "data_description": {
             "radius_km": "Search within 0.1 to 200 km of your Home Assistant home location.",
-            "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
-            "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
-            "result_limit": "Show between 1 and 100 matches, starting with the nearest stations."
+            "text_filter": "Search by name, brand, address, or operator.",
+            "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+            "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+            "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+          },
+          "sections": {
+            "advanced_filters": {
+              "name": "Advanced search filters",
+              "data": {
+                "text_filter": "Search term",
+                "station_type": "Station type",
+                "result_limit": "Maximum results",
+                "refresh_registry": "Refresh the station registry before searching"
+              },
+              "data_description": {
+                "text_filter": "Search by name, brand, address, or operator.",
+                "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+                "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+                "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+              }
+            }
           }
         },
         "coordinates": {
           "title": "Find stations near coordinates",
           "description": "Select the location and search radius on the map. They are used only for this local search and are never saved or sent to MIMIT or any other provider.",
           "data": {
-            "text_filter": "Name, brand, address, or operator contains",
-            "station_type": "Station type contains",
+            "text_filter": "Search term",
+            "station_type": "Station type",
             "result_limit": "Maximum results",
-            "location": "Location"
+            "location": "Location",
+            "refresh_registry": "Refresh the station registry before searching"
           },
           "data_description": {
-            "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
-            "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
+            "text_filter": "Search by name, brand, address, or operator.",
+            "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
             "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
-            "location": "Place the pin at the center of the search and adjust the radius."
+            "location": "Place the pin at the center of the search and adjust the radius.",
+            "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+          },
+          "sections": {
+            "advanced_filters": {
+              "name": "Advanced search filters",
+              "data": {
+                "text_filter": "Search term",
+                "station_type": "Station type",
+                "result_limit": "Maximum results",
+                "refresh_registry": "Refresh the station registry before searching"
+              },
+              "data_description": {
+                "text_filter": "Search by name, brand, address, or operator.",
+                "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+                "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+                "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+              }
+            }
           }
         },
         "area": {
           "title": "Search the station registry",
-          "description": "Search the locally cached official registry by municipality and optional filters.",
+          "description": "Search the local copy of the official registry. Enter a municipality, province, name, or station type.",
           "data": {
             "municipality": "Municipality",
             "province": "Province",
-            "text_filter": "Name, brand, address, or operator contains",
-            "station_type": "Station type contains",
-            "result_limit": "Maximum results"
+            "text_filter": "Search term",
+            "station_type": "Station type",
+            "result_limit": "Maximum results",
+            "refresh_registry": "Refresh the station registry before searching"
           },
           "data_description": {
             "municipality": "Enter all or part of the municipality name as listed in the station registry.",
-            "province": "Enter the province code, such as RM for Rome, or leave blank to search all provinces.",
-            "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
-            "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
-            "result_limit": "Show between 1 and 100 matches, ordered by station name."
+            "province": "Choose or enter the province code, such as RM for Rome.",
+            "text_filter": "Search by name, brand, address, or operator.",
+            "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+            "result_limit": "Show between 1 and 100 matches, ordered by station name.",
+            "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+          },
+          "sections": {
+            "advanced_filters": {
+              "name": "Advanced search filters",
+              "data": {
+                "text_filter": "Search term",
+                "station_type": "Station type",
+                "result_limit": "Maximum results",
+                "refresh_registry": "Refresh the station registry before searching"
+              },
+              "data_description": {
+                "text_filter": "Search by name, brand, address, or operator.",
+                "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+                "result_limit": "Show between 1 and 100 matches, ordered by station name.",
+                "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+              }
+            }
           }
         },
         "station_id": {
           "title": "Enter a station ID",
-          "description": "Enter the station ID to monitor fuel prices.\n\nHow to find the station ID:\n1. Go to carburanti.mise.gov.it/ospzSearch/zona\n2. Search for and open the station details page\n3. Copy the ID from the URL (for example, 1111 from .../dettaglio/1111)",
+          "description": "Enter the station ID or paste the link to its details page on Osservaprezzi.",
           "data": {
-            "station_id": "Station ID"
+            "station_id": "Station ID or link"
           },
           "data_description": {
-            "station_id": "Enter the number shown after /dettaglio/ in the Osservaprezzi station URL."
+            "station_id": "For example, 54233 or /ospzSearch/dettaglio/54233."
           }
         },
         "select_station": {
-          "title": "Choose a station",
-          "description": "{result_count} matching stations; already configured: {configured_count}. Select one station. Cache updated: {registry_updated}. Maximum results: {result_limit}.",
+          "title": "Choose stations",
+          "description": "Showing {shown_count} of {total_matches} matching stations. Already configured among the first results: {configured_count}. Registry updated on {registry_updated}. Refine the search to see other stations.",
           "data": {
-            "station_id": "Station"
+            "station_id": "Station selection",
+            "refine_search": "Refine the search"
           },
           "data_description": {
-            "station_id": "Use the address and station ID to tell stations with similar names apart."
+            "station_id": "Use the address and station ID to tell stations with similar names apart.",
+            "refine_search": "Select this option and submit to return to the search filters."
           }
         },
         "zone": {
-          "title": "Find stations near a zone",
+          "title": "Find stations near an entity",
           "data": {
-            "zone": "Zone",
+            "zone": "Entity with a location",
             "radius_km": "Search radius (km)",
-            "text_filter": "Name, brand, address, or operator contains",
-            "station_type": "Station type contains",
-            "result_limit": "Maximum results"
+            "text_filter": "Search term",
+            "station_type": "Station type",
+            "result_limit": "Maximum results",
+            "refresh_registry": "Refresh the station registry before searching"
           },
           "data_description": {
-            "zone": "Choose an existing Home Assistant zone as the center of the search.",
-            "radius_km": "Search within 0.1 to 200 km of the zone center.",
-            "text_filter": "Enter part of a name, such as a brand or street name, or leave blank.",
-            "station_type": "Choose or enter a registry type, such as Autostradale for motorway stations. Leave blank for all types.",
-            "result_limit": "Show between 1 and 100 matches, starting with the nearest stations."
+            "zone": "Choose a zone, person, or device tracker with coordinates.",
+            "radius_km": "Search within 0.1 to 200 km of the entity's location.",
+            "text_filter": "Search by name, brand, address, or operator.",
+            "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+            "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+            "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+          },
+          "description": "Home Assistant uses the entity's current coordinates to search the local registry. It does not save these coordinates or send them to MIMIT or other services.",
+          "sections": {
+            "advanced_filters": {
+              "name": "Advanced search filters",
+              "data": {
+                "text_filter": "Search term",
+                "station_type": "Station type",
+                "result_limit": "Maximum results",
+                "refresh_registry": "Refresh the station registry before searching"
+              },
+              "data_description": {
+                "text_filter": "Search by name, brand, address, or operator.",
+                "station_type": "Choose or enter a station type, such as Autostradale for motorway stations.",
+                "result_limit": "Show between 1 and 100 matches, starting with the nearest stations.",
+                "refresh_registry": "Download a fresh copy from MIMIT. Use this if a new station is missing."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -1115,7 +1399,7 @@
             "coordinates": "Find stations near coordinates",
             "area": "Search the station registry",
             "station_id": "Enter a station ID",
-            "zone": "Find stations near a zone"
+            "zone": "Find stations near a Home Assistant entity"
           }
         },
         "station_settings": {
@@ -1124,25 +1408,56 @@
             "refresh_schedule": "Refresh schedule",
             "price_stale_hours": "Mark prices stale after",
             "tracked_fuels": "Tracked fuels",
-            "tracked_service_modes": "Service modes"
+            "tracked_service_modes": "Service modes",
+            "custom_name": "Custom station name"
           },
           "data_description": {
             "refresh_schedule": "Choose when to refresh prices for this station, or select Custom to use a cron expression.",
             "price_stale_hours": "Choose how long after a price was last updated to mark it stale.",
             "tracked_fuels": "Leave empty to track all fuels reported by the station.",
-            "tracked_service_modes": "Leave empty to track both self-service and served prices."
+            "tracked_service_modes": "Leave empty to track both self-service and served prices.",
+            "custom_name": "Use this name for the station and its device. Leave it blank to use the public name."
           },
-          "description": "Next refresh with the current schedule: {next_run}."
+          "description": "This station uses the hub defaults. Next scheduled refresh: {next_run}."
         },
         "custom_cron": {
           "title": "Custom schedule",
-          "description": "Next refresh with the current schedule: {next_run}.",
+          "description": "Next three scheduled refreshes in local time\n\n{next_runs}",
           "data": {
-            "cron_expression": "Cron expression"
+            "cron_expression": "Cron expression",
+            "preview_cron": "Preview before saving"
           },
           "data_description": {
-            "cron_expression": "Use five cron fields. For example, 30 7 * * * refreshes prices daily at 07:30 in Home Assistant's local time."
+            "cron_expression": "Use five cron fields. For example, 30 7 * * * refreshes prices daily at 07:30 in Home Assistant's local time.",
+            "preview_cron": "Select this option and submit to preview the expression you entered. Submit again to save it."
           }
+        },
+        "confirm_stations": {
+          "title": "Confirm station selection",
+          "description": "Fuels with prices reported by MIMIT\n\n{station_fuels}\n\nA dash indicates that no fuels were reported.",
+          "data": {
+            "refine_search": "Change the selection"
+          }
+        },
+        "station_settings_overrides": {
+          "title": "Configure station",
+          "data": {
+            "refresh_schedule": "Refresh schedule",
+            "price_stale_hours": "Mark prices stale after",
+            "tracked_fuels": "Tracked fuels",
+            "tracked_service_modes": "Service modes",
+            "custom_name": "Custom station name",
+            "reset_to_hub_defaults": "Restore hub defaults"
+          },
+          "data_description": {
+            "refresh_schedule": "Choose when to refresh prices for this station, or select Custom to use a cron expression.",
+            "price_stale_hours": "Choose how long after a price was last updated to mark it stale.",
+            "tracked_fuels": "Leave empty to track all fuels reported by the station.",
+            "tracked_service_modes": "Leave empty to track both self-service and served prices.",
+            "custom_name": "Use this name for the station and its device. Leave it blank to use the public name.",
+            "reset_to_hub_defaults": "Clear this station's schedule, price freshness, fuel, and service mode overrides. The station name is kept."
+          },
+          "description": "This station overrides one or more hub defaults. Next scheduled refresh: {next_run}."
         }
       },
       "error": {
@@ -1155,12 +1470,14 @@
         "registry_unavailable": "The official station registry is currently unavailable. Try again or use a station ID.",
         "no_stations_found": "No stations matched the search. Broaden the area or filters, or use a station ID.",
         "already_configured": "That station is already configured.",
-        "all_stations_configured": "All matching stations are already configured. Expand the search or change the filters to add other stations.",
+        "all_stations_configured": "The first results are already configured. Change the filters or increase the result limit.",
         "rate_limited": "The service received too many requests. Wait a moment and retry.",
         "station_validation_failed": "Could not validate {failed_station} (ID {failed_station_id}). Check the selection and retry.",
         "invalid_cron_expression": "The cron expression is invalid. Example: 30 7 * * * (daily at 07:30).",
         "invalid_stale_hours": "Choose one of the supported price freshness thresholds.",
-        "invalid_schedule": "Choose one of the available schedules."
+        "invalid_schedule": "Choose one of the available schedules.",
+        "at_least_one_filter": "Enter at least one search filter.",
+        "cron_too_frequent": "Leave at least 15 minutes between consecutive refreshes."
       },
       "abort": {
         "already_configured": "This configuration is already set up",
@@ -1193,23 +1510,43 @@
           "market_summary_fuels": "Leave empty to automatically add standard fuels found at configured stations.",
           "market_summary_service_mode": "Include self-service prices, served prices, or both.",
           "market_summary_exclude_stale": "Use each station’s threshold to omit stale prices from the summary."
+        },
+        "sections": {
+          "market_summary": {
+            "name": "Market Summary",
+            "data": {
+              "market_summary_enabled": "Enable Market Summary",
+              "market_summary_fuels": "Market Summary fuels",
+              "market_summary_service_mode": "Market Summary service mode",
+              "market_summary_exclude_stale": "Exclude stale prices from Market Summary"
+            },
+            "data_description": {
+              "market_summary_enabled": "Show the lowest and average prices per fuel across configured stations.",
+              "market_summary_fuels": "Leave empty to automatically add standard fuels found at configured stations.",
+              "market_summary_service_mode": "Include self-service prices, served prices, or both.",
+              "market_summary_exclude_stale": "Use each station’s threshold to omit stale prices from the summary."
+            }
+          }
         }
       },
       "custom_cron": {
         "title": "Custom schedule",
-        "description": "Next refresh with the current schedule: {next_run}.",
+        "description": "Next three scheduled refreshes in local time\n\n{next_runs}",
         "data": {
-          "cron_expression": "Cron expression"
+          "cron_expression": "Cron expression",
+          "preview_cron": "Preview before saving"
         },
         "data_description": {
-          "cron_expression": "Use five cron fields. For example, 30 7 * * * refreshes prices daily at 07:30 in Home Assistant's local time."
+          "cron_expression": "Use five cron fields. For example, 30 7 * * * refreshes prices daily at 07:30 in Home Assistant's local time.",
+          "preview_cron": "Select this option and submit to preview the expression you entered. Submit again to save it."
         }
       }
     },
     "error": {
       "invalid_cron_expression": "The cron expression is invalid. Example: 30 7 * * * (daily at 07:30).",
       "invalid_stale_hours": "Choose one of the supported price freshness thresholds.",
-      "invalid_schedule": "Choose one of the available schedules."
+      "invalid_schedule": "Choose one of the available schedules.",
+      "cron_too_frequent": "Leave at least 15 minutes between consecutive refreshes."
     }
   },
   "device_automation": {

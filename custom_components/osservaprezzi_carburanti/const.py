@@ -45,7 +45,8 @@ CONF_CRON_EXPRESSION = "cron_expression"
 CONF_PRICE_STALE_HOURS = "price_stale_hours"
 DEFAULT_CRON_EXPRESSION = "30 8 * * *"  # Daily at 08:30
 DEFAULT_PRICE_STALE_HOURS = 168
-PRICE_STALE_HOUR_OPTIONS = (6, 12, 24, 48, 72, 168)
+PRICE_STALE_HOUR_OPTIONS = (6, 12, 24, 48, 72, 120, 168, 336)
+CONF_CUSTOM_NAME = "custom_name"
 
 # API
 BASE_URL = "https://carburanti.mise.gov.it/ospzApi"

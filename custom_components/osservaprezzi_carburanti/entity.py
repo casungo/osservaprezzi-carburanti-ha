@@ -12,7 +12,7 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, ScheduleChangeType
+from .const import CONF_CUSTOM_NAME, CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, ScheduleChangeType
 from .coordinator import CarburantiDataUpdateCoordinator
 from .data_helpers import station_detail_url, station_display_name
 from .schedule import compute_next_change
@@ -86,7 +86,9 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
     def device_info(self) -> DeviceInfo:
         """Return the device info shared by all station entities."""
         station_info = self.station_info
-        station_name = station_display_name(station_info, self._station_id)
+        station_name = self._subentry.data.get(CONF_CUSTOM_NAME) or station_display_name(
+            station_info, self._station_id
+        )
         brand = " ".join((station_info.get("brand") or "").split())
         if brand.casefold() == "pompebianche":
             brand = "Pompe Bianche"

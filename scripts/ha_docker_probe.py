@@ -167,7 +167,10 @@ async def _exercise_station_settings(hass: HomeAssistant, station_id: str) -> No
         )
         flow_id = result["flow_id"]
         result = await flows.async_configure(flow_id, {"next_step_id": "station_settings"})
-        _assert(result.get("step_id") == "station_settings", f"Station settings form: {result}")
+        _assert(
+            result.get("step_id") in {"station_settings", "station_settings_overrides"},
+            f"Station settings form: {result}",
+        )
         schema = result["data_schema"]
         assert schema is not None
         settings = schema({CONF_PRICE_STALE_HOURS: str(stale_hours)})
@@ -308,7 +311,7 @@ async def _exercise_home_path(hass: HomeAssistant, *, require_multi: bool) -> No
     flow_id, result = await _search(
         hass,
         "home",
-        {CONF_RADIUS_KM: 20, CONF_RESULT_LIMIT: 2},
+        {CONF_RADIUS_KM: 20, "advanced_filters": {CONF_RESULT_LIMIT: 2}},
     )
     if result.get("errors", {}).get("base") == "all_stations_configured":
         _flow_manager(hass, flow_id).async_abort(flow_id)
@@ -318,21 +321,10 @@ async def _exercise_home_path(hass: HomeAssistant, *, require_multi: bool) -> No
     selected = [
         station_id for station_id in options if station_id not in _configured_station_ids(hass)
     ]
-    subentry = _flow_manager(hass, flow_id) is hass.config_entries.subentries
-    if require_multi and not subentry and not _configured_station_ids(hass):
+    if require_multi and not _configured_station_ids(hass):
         _assert(len(selected) >= 2, f"home returned fewer than two candidates: {result}")
-    creating = bool(selected) if subentry else len(selected) >= 2
-    if subentry:
-        selected = selected[:1]
-    if require_multi and creating:
-        selected = selected[:2]
-    else:
-        selected = selected[:2] if not require_multi else options[:2]
-    result = await _configure(
-        hass,
-        flow_id,
-        {CONF_STATION_ID: selected if len(selected) > 1 else selected[0]},
-    )
+    creating = bool(selected)
+    result = await _configure(hass, flow_id, {CONF_STATION_ID: (selected or options)[:2]})
     if creating:
         _assert(result["type"] is FlowResultType.CREATE_ENTRY, f"home selection: {result}")
     else:
@@ -345,7 +337,7 @@ async def _exercise_home_path(hass: HomeAssistant, *, require_multi: bool) -> No
     duplicate_flow_id, duplicate_result = await _search(
         hass,
         "home",
-        {CONF_RADIUS_KM: 20, CONF_RESULT_LIMIT: 2},
+        {CONF_RADIUS_KM: 20, "advanced_filters": {CONF_RESULT_LIMIT: 2}},
     )
     if duplicate_result.get("errors", {}).get("base") == "all_stations_configured":
         _flow_manager(hass, duplicate_flow_id).async_abort(duplicate_flow_id)
@@ -363,11 +355,7 @@ async def _exercise_home_path(hass: HomeAssistant, *, require_multi: bool) -> No
     duplicate = await _configure(
         hass,
         duplicate_flow_id,
-        {
-            CONF_STATION_ID: duplicate_ids[0]
-            if _flow_manager(hass, duplicate_flow_id) is hass.config_entries.subentries
-            else duplicate_ids
-        },
+        {CONF_STATION_ID: duplicate_ids},
     )
     _assert(
         duplicate["type"] is FlowResultType.FORM
@@ -383,7 +371,7 @@ async def _exercise_coordinates_path(hass: HomeAssistant) -> None:
         "coordinates",
         {
             "location": {**ROME, "radius": 200_000},
-            CONF_RESULT_LIMIT: 1,
+            "advanced_filters": {CONF_RESULT_LIMIT: 1},
         },
     )
     if result.get("errors", {}).get("base") == "all_stations_configured":
@@ -395,11 +383,7 @@ async def _exercise_coordinates_path(hass: HomeAssistant) -> None:
     result = await _configure(
         hass,
         flow_id,
-        {
-            CONF_STATION_ID: selected
-            if _flow_manager(hass, flow_id) is hass.config_entries.subentries
-            else [selected]
-        },
+        {CONF_STATION_ID: [selected]},
     )
     if result["type"] is FlowResultType.FORM:
         _assert(
@@ -418,7 +402,7 @@ async def _exercise_area_path(hass: HomeAssistant) -> None:
         {
             CONF_MUNICIPALITY: "Roma",
             CONF_PROVINCE: "RM",
-            CONF_RESULT_LIMIT: 1,
+            "advanced_filters": {CONF_RESULT_LIMIT: 1},
         },
     )
     if result.get("errors", {}).get("base") == "all_stations_configured":
@@ -429,11 +413,7 @@ async def _exercise_area_path(hass: HomeAssistant) -> None:
     result = await _configure(
         hass,
         flow_id,
-        {
-            CONF_STATION_ID: options[0]
-            if _flow_manager(hass, flow_id) is hass.config_entries.subentries
-            else [options[0]]
-        },
+        {CONF_STATION_ID: [options[0]]},
     )
     if result["type"] is FlowResultType.FORM:
         _assert(
@@ -504,9 +484,11 @@ async def _configure(
     user_input: dict[str, Any],
 ) -> dict[str, Any]:
     """Configure a flow and return its real Home Assistant result."""
-    return cast(
-        dict[str, Any], await _flow_manager(hass, flow_id).async_configure(flow_id, user_input)
-    )
+    manager = _flow_manager(hass, flow_id)
+    result = await manager.async_configure(flow_id, user_input)
+    if result.get("step_id") == "confirm_stations":
+        result = await manager.async_configure(flow_id, {})
+    return cast(dict[str, Any], result)
 
 
 def _assert_nearby_schema(result: dict[str, Any]) -> None:
@@ -544,9 +526,12 @@ def _assert_nearby_schema(result: dict[str, Any]) -> None:
 
 def _schema_validator(result: dict[str, Any], field: str) -> Any:
     """Find a validator in a Home Assistant voluptuous schema."""
-    for key, validator in result["data_schema"].schema.items():
-        if getattr(key, "schema", key) == field:
-            return validator
+    schema = result["data_schema"].schema
+    if field in schema:
+        return schema[field]
+    advanced = schema.get("advanced_filters")
+    if advanced is not None and field in advanced.schema.schema:
+        return advanced.schema.schema[field]
     raise AssertionError(f"Missing schema field: {field}")
 
 

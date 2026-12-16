@@ -126,7 +126,7 @@ def find_nearby_stations(
     latitude: float,
     longitude: float,
     radius_km: float,
-    limit: int,
+    limit: int | None,
     municipality: str | None = None,
     province: str | None = None,
     text_filter: str | None = None,
@@ -142,9 +142,7 @@ def find_nearby_stations(
         or not isinstance(radius_km, (int, float))
         or (isinstance(radius_km, float) and not isfinite(radius_km))
         or radius_km <= 0
-        or isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or limit <= 0
+        or (limit is not None and (type(limit) is not int or limit <= 0))
     ):
         return ()
 
@@ -210,24 +208,19 @@ def find_stations_by_area(
     province: str | None = None,
     text_filter: str | None = None,
     station_type: str | None = None,
-    limit: int,
+    limit: int | None,
 ) -> tuple[StationCandidate, ...]:
     """Return stations matching a municipality and optional province."""
     municipality_filter = normalize_search_text(municipality).strip()
     province_filter = normalize_search_text(province).strip()
     normalized_text_filter = normalize_search_text(text_filter).strip()
     normalized_station_type = normalize_search_text(station_type).strip()
-    if (
-        isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or limit <= 0
-        or not any(
-            (
-                municipality_filter,
-                province_filter,
-                normalized_text_filter,
-                normalized_station_type,
-            )
+    if (limit is not None and (type(limit) is not int or limit <= 0)) or not any(
+        (
+            municipality_filter,
+            province_filter,
+            normalized_text_filter,
+            normalized_station_type,
         )
     ):
         return ()

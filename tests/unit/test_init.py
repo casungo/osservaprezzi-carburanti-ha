@@ -540,6 +540,9 @@ def test_search_registry_service_returns_public_matches(monkeypatch) -> None:
             is_stale=True,
         )
     )
+    manager.async_stations_for_province = AsyncMock(
+        side_effect=lambda snapshot, _: snapshot.stations
+    )
     monkeypatch.setattr(services_module, "get_shared_csv_manager", lambda hass: manager)
     init_module._async_register_services(hass)
 
@@ -1166,6 +1169,47 @@ def test_cleanup_legacy_entity_registry_respects_domain(monkeypatch, domain, suf
 
     assert registry.updated == []
     assert registry.removed == ([entity_id] if removed else [])
+
+
+def test_multi_station_cron_spreads_refreshes_consistently(monkeypatch):
+    monkeypatch.setattr(init_module, "CarburantiDataUpdateCoordinator", FakeCoordinator)
+    monkeypatch.setattr(init_module.er, "async_get", lambda hass: FakeEntityRegistry({}))
+    monkeypatch.setattr(init_module, "async_track_time_interval", lambda *args: lambda: None)
+    next_run = datetime(2026, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(init_module, "get_next_run_time", lambda cron: next_run)
+    monkeypatch.setattr(init_module.dt_util, "as_utc", lambda value: value)
+    tracked = []
+
+    def track(hass, callback, when):
+        tracked.append((callback, when))
+        return lambda: None
+
+    monkeypatch.setattr(init_module, "async_track_point_in_utc_time", track)
+    hass, _ = _build_hass_with_services()
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    entry = _as_hub(
+        SimpleNamespace(
+            entry_id="entry",
+            title="Hub",
+            data={"station_id": "123"},
+            options={},
+            async_on_unload=MagicMock(),
+            add_update_listener=MagicMock(return_value=lambda: None),
+        )
+    )
+    entry.subentries["456"] = SimpleNamespace(
+        subentry_id="456", subentry_type="station", title="Station", data={"station_id": "456"}
+    )
+
+    assert asyncio.run(init_module.async_setup_entry(hass, entry))
+    times = [when for _, when in tracked]
+    assert len(set(times)) == 2
+    assert all(next_run <= when < next_run + timedelta(seconds=30) for when in times)
+    assert [
+        station.next_scheduled_refresh for station in entry.runtime_data.stations.values()
+    ] == times
+    asyncio.run(tracked[0][0](times[0]))
+    assert tracked[-1][1] == times[0]
 
 
 @pytest.mark.parametrize("schedule_error", [None, init_module.CronSimError, StopIteration])

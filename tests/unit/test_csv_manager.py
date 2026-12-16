@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import sys
 from datetime import UTC, datetime, timedelta
+from errno import EXDEV
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -36,7 +38,9 @@ def csv_manager():
 
 
 def _parse_csv_lines(csv_manager, lines):
-    success, separator, stations_cache = csv_manager._parse_csv_content_to_cache("\n".join(lines))
+    success, separator, stations_cache, _ = csv_manager._parse_csv_content_to_cache(
+        io.StringIO("\n".join(lines))
+    )
     if success:
         csv_manager._detected_separator = separator
         csv_manager._stations_cache = stations_cache
@@ -48,7 +52,8 @@ class FakeCSVResponse:
 
     def __init__(self, status=200, text="", headers=None):
         self.status = status
-        self._text = text
+        self.content = self
+        self.body = text.encode("utf-8")
         self.headers = headers or {}
 
     async def __aenter__(self):
@@ -57,8 +62,9 @@ class FakeCSVResponse:
     async def __aexit__(self, exc_type, exc, traceback):
         return None
 
-    async def text(self):
-        return self._text
+    async def iter_chunked(self, size):
+        for start in range(0, len(self.body), size):
+            yield self.body[start : start + size]
 
 
 class FakeCSVSession:
@@ -113,11 +119,28 @@ class TestCSVParsing:
             ]
         )
 
-        success, separator, stations_cache = csv_manager._parse_csv_content_to_cache(content)
+        success, separator, stations_cache, _ = csv_manager._parse_csv_content_to_cache(
+            io.StringIO(content)
+        )
 
         assert success is True
         assert separator == "|"
         assert stations_cache["33333"]["name"] == "Station\nNewline"
+
+    def test_parse_live_feed_unterminated_quote(self, csv_manager):
+        """Rows copied from the live MIMIT feed with unterminated quotes must not abort the parse."""
+        fixture = Path(__file__).parent / "fixtures" / "anagrafica_dirty_quotes.csv"
+        content = fixture.read_text(encoding="utf-8")
+
+        success, separator, stations_cache, extraction_date = (
+            csv_manager._parse_csv_content_to_cache(io.StringIO(content))
+        )
+
+        assert success is True
+        assert separator == "|"
+        assert extraction_date == "2026-12-14"
+        assert "24895" in stations_cache
+        assert stations_cache["24895"]["province"] == "AN"
 
     def test_italian_decimal_format(self, csv_manager):
         _parse_csv_lines(csv_manager, SEMICOLON_CSV_LINES)
@@ -139,7 +162,7 @@ class TestCSVParsing:
         ],
     )
     def test_rejects_unusable_csv(self, csv_manager, content):
-        success, _, stations = csv_manager._parse_csv_content_to_cache(content)
+        success, _, stations, _ = csv_manager._parse_csv_content_to_cache(io.StringIO(content))
 
         assert success is False
         assert stations == {}
@@ -147,7 +170,9 @@ class TestCSVParsing:
     def test_accepts_csv_without_optional_columns(self, csv_manager):
         content = "2025-01-15T10:00:00\nidImpianto|Latitudine|Longitudine\n12345|41.9|12.5"
 
-        success, separator, stations = csv_manager._parse_csv_content_to_cache(content)
+        success, separator, stations, _ = csv_manager._parse_csv_content_to_cache(
+            io.StringIO(content)
+        )
 
         assert success is True
         assert separator == "|"
@@ -418,7 +443,10 @@ class TestCSVParsing:
         assert asyncio.run(csv_manager.async_clear_cache()) is True
         assert not legacy_csv.exists()
 
-    def test_migrate_legacy_files_moves_json_and_removes_all_raw_csv(self, tmp_path):
+    @pytest.mark.parametrize("cross_filesystem", [False, True])
+    def test_migrate_legacy_files_moves_json_and_removes_all_raw_csv(
+        self, tmp_path, monkeypatch, cross_filesystem
+    ):
         hass = MagicMock()
 
         def path(*parts):
@@ -433,6 +461,13 @@ class TestCSVParsing:
         storage = tmp_path / ".storage"
         storage.mkdir()
         csv_manager = CSVStationManager(hass)
+
+        if cross_filesystem:
+
+            def replace(source, destination):
+                raise OSError(EXDEV, "cross-device link")
+
+            monkeypatch.setattr(csv_module.os, "replace", replace)
 
         asyncio.run(csv_manager._async_migrate_legacy_files())
 
@@ -767,23 +802,15 @@ class TestCSVParsing:
             text_started = asyncio.Event()
             release_text = asyncio.Event()
 
-            class FakeResponse:
-                status = 200
-                headers = {  # noqa: RUF012
-                    "ETag": '"abc123"',
-                    "Last-Modified": "Wed, 01 Jan 2025 00:00:00 GMT",
-                }
+            class FakeResponse(FakeCSVResponse):
+                def __init__(self):
+                    super().__init__(text="\n".join(PIPE_CSV_LINES))
 
-                async def __aenter__(self):
-                    return self
-
-                async def __aexit__(self, exc_type, exc, traceback):
-                    return None
-
-                async def text(self):
+                async def iter_chunked(self, size):
                     text_started.set()
                     await release_text.wait()
-                    return "\n".join(PIPE_CSV_LINES)
+                    async for chunk in super().iter_chunked(size):
+                        yield chunk
 
             class FakeSession:
                 def get(self, *args, **kwargs):
@@ -891,7 +918,7 @@ def test_update_logs_exception_type_for_empty_timeout_error(tmp_path, caplog):
         assert asyncio.run(csv_manager.async_update_csv_data(force_update=True)) is False
 
     timeout = csv_manager.session.calls[0][1]["timeout"]
-    assert timeout.total == 60
+    assert timeout.total == csv_module.CSV_DOWNLOAD_TIMEOUT_SECONDS
     assert timeout.connect == csv_module.CSV_CONNECT_TIMEOUT_SECONDS
     assert "Error updating CSV data: TimeoutError" in caplog.text
 
@@ -927,11 +954,9 @@ def test_update_handles_unicode_decode_error_and_marks_initialized_on_success(
     csv_manager = CSVStationManager(hass)
     monkeypatch.setattr(csv_module.dt_util, "now", lambda: now)
 
-    class _BadEncodingResponse(FakeCSVResponse):
-        async def text(self):
-            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-
-    csv_manager.session = FakeCSVSession(_BadEncodingResponse(status=200))
+    bad_response = FakeCSVResponse()
+    bad_response.body = b"\x81"  # Undefined in both UTF-8 and Windows-1252.
+    csv_manager.session = FakeCSVSession(bad_response)
     assert asyncio.run(csv_manager.async_update_csv_data(force_update=True)) is False
     assert csv_manager._initialized is False
 
@@ -1051,7 +1076,11 @@ def test_metadata_version_is_checked_before_loading_registry(
 
     compatible = version == cache_version == csv_module.CACHE_VERSION
     assert asyncio.run(csv_manager.async_load_cached_data()) is compatible
-    paths = [call.args[1] for call in csv_manager.hass.async_add_executor_job.call_args_list]
+    paths = [
+        call.args[1]
+        for call in csv_manager.hass.async_add_executor_job.call_args_list
+        if call.args[0] is csv_module._load_json_file_sync
+    ]
     assert paths == ([str(metadata), str(cache)] if version == "3.0" else [str(metadata)])
     assert csv_manager._csv_etag == ("metadata" if compatible else None)
 
@@ -1165,12 +1194,16 @@ def test_load_metadata_reads_only_sidecar(
         )
     )
     csv_manager._metadata_path = str(metadata)
+    cache = tmp_path / "cache.json"
+    cache.write_text("{}")
+    csv_manager._cache_path = str(cache)
 
     assert asyncio.run(csv_manager.async_load_metadata())
     assert asyncio.run(csv_manager.async_load_metadata())
-    csv_manager.hass.async_add_executor_job.assert_called_once_with(
-        csv_module._load_json_file_sync, str(metadata)
-    )
+    assert [call.args for call in csv_manager.hass.async_add_executor_job.call_args_list] == [
+        (csv_module._load_json_file_sync, str(metadata)),
+        (csv_module.os.path.getsize, str(cache)),
+    ]
     assert csv_manager.last_update == now
     assert csv_manager.registry_status()["station_count"] == registry_metadata.get(
         "station_count", 0
@@ -1363,3 +1396,116 @@ def test_v2_cache_load_survives_failed_rewrite(
     assert csv_manager._stations_cache == stations
     assert json.loads(cache.read_text())["version"] == "3.0"
     assert json.loads(metadata.read_text())["version"] == "3.0"
+
+
+@pytest.mark.parametrize(("encoding", "header_line"), [("utf-8-sig", 1), ("cp1252", 5)])
+def test_csv_download_decodes_and_detects_header(csv_manager, tmp_path, encoding, header_line):
+    csv_manager._cache_path = str(tmp_path / "cache.json")
+    csv_manager._metadata_path = str(tmp_path / "metadata.json")
+    preamble = ["Estrazione del 2026-06-05", "", "Nota", ""] if header_line == 5 else []
+    lines = [*preamble, PIPE_CSV_LINES[1], PIPE_CSV_LINES[2].replace("Station Alpha", "Città")]
+    response = FakeCSVResponse()
+    response.body = "\r\n".join(lines).encode(encoding)
+    csv_manager.session = FakeCSVSession(response)
+
+    assert asyncio.run(csv_manager.async_update_csv_data(force_update=True))
+    assert csv_manager.get_station_by_id("12345").name == "Città"
+    expected_date = "2026-06-05" if preamble else None
+    status = csv_manager.registry_status()
+    assert status["csv_extraction_date"] == expected_date
+    metadata = json.loads(Path(csv_manager._metadata_path).read_text())
+    assert metadata.get("csv_extraction_date") == expected_date
+
+
+def test_csv_rejects_header_beyond_fifth_line(csv_manager):
+    lines = ["Introduzione"] * 5 + PIPE_CSV_LINES[1:]
+    success, _, _, _ = csv_manager._parse_csv_content_to_cache(io.StringIO("\n".join(lines)))
+    assert not success
+
+
+def test_csv_download_aborts_at_size_limit(csv_manager, monkeypatch):
+    monkeypatch.setattr(csv_module, "CSV_MAX_DOWNLOAD_BYTES", 8)
+    monkeypatch.setattr(csv_module, "CSV_DOWNLOAD_CHUNK_BYTES", 4)
+
+    class OversizedResponse(FakeCSVResponse):
+        async def iter_chunked(self, size):
+            yield b"x" * size
+            yield b"x" * size
+            yield b"x"
+            pytest.fail("download continued past the byte cap")
+
+    csv_manager.session = FakeCSVSession(OversizedResponse())
+    assert not asyncio.run(csv_manager.async_update_csv_data(force_update=True))
+    assert csv_manager.last_update is None
+    assert csv_manager.registry_status()["station_count"] == 0
+
+
+@pytest.mark.parametrize("invalid_cache", [None, "{"])
+def test_missing_or_corrupt_cache_invalidates_loaded_sidecar(csv_manager, tmp_path, invalid_cache):
+    cache = tmp_path / "cache.json"
+    metadata = tmp_path / "metadata.json"
+    csv_manager._cache_path = str(cache)
+    csv_manager._metadata_path = str(metadata)
+    csv_manager._last_update = datetime(2026, 6, 5, tzinfo=UTC)
+    csv_manager._csv_extraction_date = "2026-06-05"
+    csv_manager._stations_cache = {"1": StationRecord(id="1")}
+    assert asyncio.run(csv_manager.async_save_cached_data())
+    if invalid_cache is None:
+        cache.unlink()
+    else:
+        cache.write_text(invalid_cache)
+
+    updates = []
+    csv_manager.async_add_listener(lambda: updates.append(csv_manager.last_update))
+    assert not asyncio.run(csv_manager.async_load_cached_data())
+    assert csv_manager.last_update is None
+    assert csv_manager.registry_status()["csv_extraction_date"] is None
+    assert updates == [None]
+    assert not metadata.exists()
+
+
+def test_sidecar_is_removed_if_station_cache_is_missing_on_startup(csv_manager, tmp_path):
+    metadata = tmp_path / "metadata.json"
+    csv_manager._metadata_path = str(metadata)
+    csv_manager._cache_path = str(tmp_path / "cache.json")
+    metadata.write_text(json.dumps({"version": "3.0", "last_update": "2026-06-05T00:00:00Z"}))
+
+    assert not asyncio.run(csv_manager.async_load_metadata())
+    assert csv_manager.last_update is None
+    assert not metadata.exists()
+
+
+def test_province_index_is_reused_and_rebuilt_after_eviction(csv_manager, tmp_path, monkeypatch):
+    csv_manager._cache_path = str(tmp_path / "cache.json")
+    csv_manager._metadata_path = str(tmp_path / "metadata.json")
+    csv_manager._initialized = True
+    csv_manager._stations_cache = {
+        "1": StationRecord(id="1", province="Róma"),
+        "2": StationRecord(id="2", province="MI"),
+        "3": StationRecord(id="3", province="Romagna"),
+    }
+    build_index = MagicMock(wraps=csv_module._build_province_index)
+    monkeypatch.setattr(csv_module, "_build_province_index", build_index)
+
+    async def exercise():
+        assert await csv_manager.async_save_cached_data()
+        snapshot = await csv_manager.async_ensure_registry()
+        assert tuple(
+            s.id for s in await csv_manager.async_stations_for_province(snapshot, " MI ")
+        ) == ("2",)
+        assert tuple(
+            s.id for s in await csv_manager.async_stations_for_province(snapshot, "rom")
+        ) == ("1", "3")
+        assert build_index.call_count == 1
+
+        await csv_manager.async_evict_full_registry()
+        assert csv_manager._province_index is None
+        assert await csv_manager.async_stations_for_province(snapshot, "rom") is snapshot.stations
+        reloaded = await csv_manager.async_ensure_registry()
+        assert csv_manager.registry_status()["cache_reload_count"] == 1
+        assert tuple(
+            s.id for s in await csv_manager.async_stations_for_province(reloaded, "MI")
+        ) == ("2",)
+        assert build_index.call_count == 2
+
+    asyncio.run(exercise())

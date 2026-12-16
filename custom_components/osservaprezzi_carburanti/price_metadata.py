@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from homeassistant.util import dt as dt_util
@@ -40,7 +40,7 @@ def price_stale_at(last_update: object, stale_hours: int) -> datetime | None:
     parsed = _parse_price_update(last_update)
     if parsed is None:
         return None
-    return parsed + timedelta(hours=stale_hours, minutes=1)
+    return parsed.astimezone(UTC) + timedelta(hours=stale_hours, minutes=1)
 
 
 def price_metadata(

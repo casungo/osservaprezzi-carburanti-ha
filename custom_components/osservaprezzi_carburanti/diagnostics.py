@@ -9,6 +9,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
+from .api import api_request_status
 from .const import (
     ATTR_PRICE_IS_STALE,
     CONF_CRON_EXPRESSION,
@@ -120,6 +121,7 @@ def _hub_diagnostics(
             "valid_station_counts": counts,
         },
         "registry": get_shared_csv_manager(hass).registry_status(),
+        "api": api_request_status(hass),
     }
 
 
@@ -138,8 +140,9 @@ def _station_diagnostics(
     opening_hours = data.get("opening_hours", [])
     station_options = {**entry.options, **subentry_data}
     try:
-        next_refresh = get_next_run_time(
-            station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
+        next_refresh = (
+            station.next_scheduled_refresh
+            or get_next_run_time(station_options.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION))
         ).isoformat()
     except CronSimError, StopIteration, TypeError, ValueError:
         next_refresh = None

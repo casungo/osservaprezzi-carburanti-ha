@@ -56,12 +56,11 @@ API_REQUEST_INTERVAL_SECONDS = 2
 CSV_URL = "https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv"
 CSV_UPDATE_INTERVAL = 24  # hours
 
-# Headers for API calls
+# Identify the integration to MIMIT without impersonating a browser.
 DEFAULT_HEADERS = {
     "Accept": "application/json",
     "Accept-Language": "it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7",
-    "Connection": "keep-alive",
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
+    "User-Agent": "osservaprezzi-carburanti-ha",
 }
 
 # Sensor attributes

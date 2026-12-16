@@ -78,6 +78,7 @@ class HubRefreshAllButton(ButtonEntity):
     async def async_press(self) -> None:
         """Refresh every monitored station, reporting the number of failures."""
         await async_refresh_coordinators(
+            self.hass,
             [
                 (subentry_id, station.coordinator)
                 for subentry_id, station in self._entry.runtime_data.stations.items()

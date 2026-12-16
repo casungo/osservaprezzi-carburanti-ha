@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -91,3 +92,11 @@ def test_history_statistics_and_invalid_values():
     for price, historic_price in ((1.0, 0), (1.7e308, 0.001)):
         history = metadata_module.price_history_metadata(price, [{"price": historic_price}])
         assert history["vs_avg_30d_pct"] is None
+
+
+def test_price_stale_at_uses_elapsed_time_across_spring_dst(monkeypatch):
+    parsed = datetime(2026, 3, 29, 1, 30, tzinfo=ZoneInfo("Europe/Rome"))
+    monkeypatch.setattr(metadata_module.dt_util, "parse_datetime", lambda value: parsed)
+    assert metadata_module.price_stale_at("timestamp", 2) == datetime(
+        2026, 3, 29, 2, 31, tzinfo=UTC
+    )

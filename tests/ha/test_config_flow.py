@@ -484,6 +484,9 @@ async def test_docker_probe_accepts_all_configured_search_results(hass, monkeypa
             is_stale=False,
         )
     )
+    manager.async_stations_for_province = AsyncMock(
+        side_effect=lambda snapshot, _: snapshot.stations
+    )
     monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda hass: manager)
     await probe._exercise_home_path(hass, require_multi=True)
     await probe._exercise_coordinates_path(hass)

@@ -219,6 +219,7 @@ def test_fetch_station_data_debugs_rejection_without_warning_or_bad_record(
     ("status", "message"),
     [
         (404, "not found"),
+        (410, "not found"),
         (500, "Service error: 500"),
     ],
 )
@@ -282,6 +283,12 @@ def test_http_429_delays_other_stations(monkeypatch, retry_after, backoff):
 
         assert exc_info.value.status == 429
         assert "Rate limit exceeded" in exc_info.value.message
+        assert api.api_request_status(hass) == {
+            "rate_limit_429_count": 1,
+            "backoff_active": True,
+            "backoff_remaining_seconds": backoff,
+            "total_requests": 1,
+        }
 
         if backoff > api.INTERACTIVE_MAX_WAIT_SECONDS:
             with pytest.raises(aiohttp.ClientResponseError) as skipped_request:
@@ -294,6 +301,12 @@ def test_http_429_delays_other_stations(monkeypatch, retry_after, backoff):
         session.response = _FakeResponse(200, {"id": "456", "name": "Other station"})
         assert (await fetch_station_data(hass, "456"))["id"] == "456"
         sleep.assert_awaited_once_with(backoff)
+        assert api.api_request_status(hass) == {
+            "rate_limit_429_count": 1,
+            "backoff_active": False,
+            "backoff_remaining_seconds": 0.0,
+            "total_requests": 2,
+        }
 
     asyncio.run(exercise())
 

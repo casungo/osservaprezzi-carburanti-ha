@@ -326,6 +326,15 @@ class TestFindScheduleForDay:
         assert result is not None
         assert result["giornoSettimanaId"] == HOLIDAY_SCHEDULE_ID
 
+    @pytest.mark.parametrize("sunday_reported", [True, False])
+    def test_unreported_holiday_falls_back_to_regular_hours(self, sunday_reported):
+        weekday = {"giornoSettimanaId": 3, "flagH24": True}
+        sunday = {"giornoSettimanaId": 7, "flagNonComunicato": not sunday_reported}
+        holiday = {"giornoSettimanaId": 8, "flagNonComunicato": True}
+        assert find_schedule_for_day([weekday, sunday, holiday], 3, date(2025, 1, 1)) is (
+            sunday if sunday_reported else weekday
+        )
+
     def test_regular_day_ignores_holiday_schedule(self):
         opening_hours = [
             {
@@ -1014,3 +1023,29 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
     tied_market = _market_state([tied], market_summary_exclude_stale=False)
     tied_market.refresh()
     assert tied_market.entities["benzina"][0].extra_state_attributes["service_mode"] == "self"
+
+
+def test_market_summary_coalesces_updates_and_cancels_pending_refresh():
+    coordinator = SimpleNamespace(data={"fuels": {"Benzina_self": {"price": 1.8}}})
+    market = _market_state([coordinator], market_summary_exclude_stale=False)
+
+    async def exercise():
+        market.hass.loop = asyncio.get_running_loop()
+        market.refresh()
+        pending = market._pending_refresh
+        assert pending is not None
+        coordinator.data["fuels"]["Benzina_self"]["price"] = 1.9
+        market.refresh()
+        assert market._pending_refresh is pending
+        assert not market.summaries
+
+        await asyncio.sleep(0)
+        cheapest, _ = market.entities["benzina"]
+        assert cheapest.native_value == 1.9
+        coordinator.data["fuels"]["Benzina_self"]["price"] = 2.0
+        market.refresh()
+        market.async_stop()
+        await asyncio.sleep(0)
+        assert cheapest.native_value == 1.9
+
+    asyncio.run(exercise())

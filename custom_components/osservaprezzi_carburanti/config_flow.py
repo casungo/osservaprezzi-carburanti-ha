@@ -37,7 +37,11 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.util import dt as dt_util
 
-from .api import INTERACTIVE_MAX_WAIT_SECONDS, fetch_station_data
+from .api import (
+    INTERACTIVE_MAX_WAIT_SECONDS,
+    STATION_NOT_FOUND_STATUSES,
+    fetch_station_data,
+)
 from .const import (
     CONF_CRON_EXPRESSION,
     CONF_MARKET_SUMMARY_ENABLED,
@@ -165,7 +169,7 @@ async def _validate_station(hass: HomeAssistant, station_id: str) -> dict[str, A
             raise InvalidStation("Invalid station data received")
         return {"name": data["name"]}
     except aiohttp.ClientResponseError as err:
-        if err.status == 404:
+        if err.status in STATION_NOT_FOUND_STATUSES:
             raise InvalidStation("Station not found") from err
         if err.status == 429:
             raise RateLimited("Service rate limit exceeded") from err
@@ -373,16 +377,21 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         if user_input is not None:
             self._search_inputs["area"] = dict(user_input)
             try:
-                snapshot = await get_shared_csv_manager(self.hass).async_ensure_registry(
-                    allow_stale=True
+                manager = get_shared_csv_manager(self.hass)
+                snapshot = await manager.async_ensure_registry(allow_stale=True)
+                province = str(user_input.get(CONF_PROVINCE) or "")
+                stations = (
+                    await manager.async_stations_for_province(snapshot, province)
+                    if province
+                    else snapshot.stations
                 )
                 limit, text_filter, station_type = self._search_filters(user_input)
                 candidates = await self.hass.async_add_executor_job(
                     partial(
                         find_stations_by_area,
-                        snapshot.stations,
+                        stations,
                         municipality=str(user_input[CONF_MUNICIPALITY]),
-                        province=str(user_input.get(CONF_PROVINCE) or ""),
+                        province=province,
                         text_filter=text_filter,
                         station_type=station_type,
                         limit=limit,

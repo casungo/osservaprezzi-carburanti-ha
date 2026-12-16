@@ -80,18 +80,24 @@ def _make_response_error(
 
 
 class TestRetryDelay:
-    def test_ignores_retry_after_on_other_statuses(self) -> None:
+    @pytest.mark.parametrize("factor", [0.85, 1.15])
+    def test_ignores_retry_after_on_other_statuses(self, monkeypatch, factor) -> None:
+        monkeypatch.setattr(coordinator_module, "uniform", lambda start, end: factor)
         err = _make_response_error(503, {"Retry-After": "15"})
-        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 60) == 60
+        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 60) == 60 * factor
 
     def test_ignores_non_positive_retry_after_header(self) -> None:
         err = _make_response_error(429, {"Retry-After": "0"})
-        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 30
+        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == pytest.approx(
+            30, rel=0.15
+        )
 
     def test_uses_default_when_retry_after_header_is_missing(self) -> None:
         err = _make_response_error(429, {"X-RateLimit-Remaining": "0"})
 
-        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 30
+        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == pytest.approx(
+            30, rel=0.15
+        )
 
 
 class TestTransientErrors:
@@ -421,15 +427,17 @@ class TestCoordinatorUpdates:
 
         assert asyncio.run(coordinator._async_update_data()) == {"ok": True}
 
-    def test_async_fetch_station_data_404_sets_station_not_found_without_retry(
+    @pytest.mark.parametrize("status", [404, 410])
+    def test_missing_station_sets_station_not_found_without_retry(
         self,
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
+        status: int,
     ) -> None:
         coordinator = _make_coordinator()
         coordinator.data = {"last": "known"}
         coordinator._in_outage_fallback = True
-        error = _make_response_error(404)
+        error = _make_response_error(status)
         fetch_mock = AsyncMock(side_effect=error)
         retry_wait = AsyncMock(return_value=False)
         monkeypatch.setattr(
@@ -479,9 +487,9 @@ class TestCoordinatorUpdates:
         caplog.set_level(logging.DEBUG, logger=coordinator_module.__name__)
         assert asyncio.run(coordinator._async_fetch_station_data()) == {"ok": True}
         assert fetch_mock.await_count == 2
-        retry_wait.assert_awaited_once_with(30)
+        retry_wait.assert_awaited_once_with(pytest.approx(30, rel=0.15))
         assert all(record.levelno < logging.WARNING for record in caplog.records)
-        assert "retrying in 30s" in caplog.text
+        assert "retrying in " in caplog.text
         assert str(error) in caplog.text
 
     def test_async_fetch_station_data_retries_then_keeps_last_data(
@@ -507,7 +515,9 @@ class TestCoordinatorUpdates:
         assert result == {"last": "known"}
         assert result is coordinator.data
         assert coordinator.last_refresh_from_cache is True
-        assert [call.args[0] for call in retry_wait.await_args_list] == [30, 60, 120]
+        assert [call.args[0] for call in retry_wait.await_args_list] == pytest.approx(
+            [30, 60, 120], rel=0.15
+        )
         warnings = [record for record in caplog.records if record.levelno >= logging.WARNING]
         assert len(warnings) == 1
         assert warnings[0].levelno == logging.WARNING
@@ -566,19 +576,25 @@ class TestCoordinatorUpdates:
         caplog.set_level(logging.DEBUG, logger=coordinator_module.__name__)
         with pytest.raises(coordinator_module.UpdateFailed, match="Error fetching station data"):
             asyncio.run(coordinator._async_fetch_station_data())
-        assert [call.args[0] for call in retry_wait.await_args_list] == [30, 60, 120]
+        assert [call.args[0] for call in retry_wait.await_args_list] == pytest.approx(
+            [30, 60, 120], rel=0.15
+        )
         assert all(record.levelno < logging.WARNING for record in caplog.records)
 
     def test_uses_default_for_expired_retry_after_http_date(self) -> None:
         err = _make_response_error(429, {"Retry-After": "Sat, 01 Mar 2025 11:59:59 GMT"})
 
-        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 30
+        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == pytest.approx(
+            30, rel=0.15
+        )
 
     @pytest.mark.parametrize("retry_after", ["nan", "1e309"])
     def test_retry_after_rejects_nonfinite_values(self, retry_after: str) -> None:
         err = _make_response_error(429, {"Retry-After": retry_after})
 
-        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == 30
+        assert CarburantiDataUpdateCoordinator._get_retry_delay(err, 30) == pytest.approx(
+            30, rel=0.15
+        )
 
 
 def test_retry_after_without_explicit_time_zone(monkeypatch):

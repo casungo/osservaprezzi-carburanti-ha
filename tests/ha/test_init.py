@@ -7,7 +7,7 @@ import json
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
 import aiohttp
@@ -15,7 +15,6 @@ import pytest
 import voluptuous as vol
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import (
     area_registry,
@@ -45,6 +44,9 @@ from custom_components.osservaprezzi_carburanti.csv_manager import CSVStationMan
 from custom_components.osservaprezzi_carburanti.models import StationRecord
 from custom_components.osservaprezzi_carburanti.runtime import DATA_KEY
 
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
 STATION_ID = "54233"
 _REAL_STORE_REMOVE = Store.async_remove
 
@@ -55,7 +57,7 @@ async def test_station_not_found_repair_issue_is_removed_after_refresh(
 ) -> None:
     """Report a missing station and remove the issue after it becomes available."""
     not_found = aiohttp.ClientResponseError(
-        request_info=cast(Any, SimpleNamespace(real_url="https://example.test")),
+        request_info=cast("Any", SimpleNamespace(real_url="https://example.test")),
         history=(),
         status=404,
         message="not found",

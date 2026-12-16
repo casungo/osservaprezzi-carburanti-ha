@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from math import asin, cos, degrees, hypot, isfinite, pi, radians, sin, sqrt
+from typing import TYPE_CHECKING
 
 from .data_helpers import as_coordinate
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Iterable, Mapping
 
 EARTH_RADIUS_KM = 6371.0088
 

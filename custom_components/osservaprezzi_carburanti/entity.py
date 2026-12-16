@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -16,6 +13,12 @@ from .const import CONF_CUSTOM_NAME, CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, Sch
 from .coordinator import CarburantiDataUpdateCoordinator
 from .data_helpers import station_detail_url, station_display_name
 from .schedule import compute_next_change, station_holidays
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from datetime import datetime
+
+    from homeassistant.config_entries import ConfigSubentry
 
 _SUPPORTS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__annotations__", {})
 
@@ -118,7 +121,7 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
             model=station_type or "Fuel Station",
             configuration_url=station_detail_url(self._station_id),
         )
-        cast(dict[str, object], device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
+        cast("dict[str, object]", device_info)["via_device"] = (DOMAIN, HUB_UNIQUE_ID)
         return device_info
 
 

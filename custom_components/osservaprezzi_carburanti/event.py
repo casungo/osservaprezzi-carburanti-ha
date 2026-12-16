@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from homeassistant.components.event import EventEntity
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import EVENT_PRICE_CHANGED, PriceDirection
-from .coordinator import CarburantiDataUpdateCoordinator
 from .entity import OsservaprezziBaseEntity
-from .runtime import OsservaprezziConfigEntry
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+    from .coordinator import CarburantiDataUpdateCoordinator
+    from .runtime import OsservaprezziConfigEntry
 
 PARALLEL_UPDATES = 0
 

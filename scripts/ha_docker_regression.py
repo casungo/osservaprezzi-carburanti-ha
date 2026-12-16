@@ -385,7 +385,7 @@ print(json.dumps({{
         timeout=60,
         env=docker_env,
     )
-    return cast(dict[str, int | str], json.loads(result.stdout))
+    return cast("dict[str, int | str]", json.loads(result.stdout))
 
 
 def _entity_counts(
@@ -429,7 +429,7 @@ print(json.dumps(counts, sort_keys=True))
             "Failed to inspect Home Assistant entity registry:\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
-    return cast(dict[str, int], json.loads(result.stdout))
+    return cast("dict[str, int]", json.loads(result.stdout))
 
 
 def _wait_for_live_entities(
@@ -496,7 +496,7 @@ def _wait_for_probe(
             payload = json.loads(result.stdout)
             if payload.get("status") != "passed":
                 raise AssertionError(f"Home Assistant state probe failed: {payload}")
-            return cast(dict[str, object], payload)
+            return cast("dict[str, object]", payload)
         time.sleep(1)
 
     raise TimeoutError(

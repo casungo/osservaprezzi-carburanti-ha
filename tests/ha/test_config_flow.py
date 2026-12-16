@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from homeassistant.config_entries import SOURCE_USER
-from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.osservaprezzi_carburanti import api, config_flow
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
 from custom_components.osservaprezzi_carburanti.csv_manager import RegistrySnapshot
 from tests.ha.test_hub import hub, station
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 
 async def test_manual_station_id_path(hass: HomeAssistant, monkeypatch) -> None:

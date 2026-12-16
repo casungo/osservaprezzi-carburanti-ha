@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
-from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowContext
 from homeassistant.helpers import issue_registry
 from homeassistant.helpers.storage import Store
@@ -21,7 +19,12 @@ from .config_flow import (
 from .const import CONF_CUSTOM_NAME, CONF_STATION_ID, DOMAIN, SUBENTRY_TYPE_STATION
 from .data_helpers import as_coordinate
 from .models import ProcessedPayload, ProcessedStationInfo
-from .runtime import OsservaprezziConfigEntry
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.core import HomeAssistant
+
+    from .runtime import OsservaprezziConfigEntry
 
 
 async def async_create_fix_flow(
@@ -110,7 +113,7 @@ class StationNotFoundRepairFlow(
             ).async_load()
         info = payload.get("station_info") if isinstance(payload, dict) else None
         if isinstance(info, dict) and str(info.get("id")) == str(subentry.data[CONF_STATION_ID]):
-            return cast(ProcessedStationInfo, info)
+            return cast("ProcessedStationInfo", info)
         return None
 
     def _previous_location(self) -> dict[str, float] | None:

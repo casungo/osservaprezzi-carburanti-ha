@@ -62,11 +62,11 @@ def real_local_datetime(monkeypatch):
 def _make_response_error(status: int) -> aiohttp.ClientResponseError:
     """Create a minimal response error for tests."""
     return aiohttp.ClientResponseError(
-        request_info=cast(Any, None),
+        request_info=cast("Any", None),
         history=(),
         status=status,
         message="test",
-        headers=cast(Any, None),
+        headers=cast("Any", None),
     )
 
 

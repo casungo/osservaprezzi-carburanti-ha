@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+LEGACY_SERVICE_MODE_SERVED = "servito"
+LEGACY_MARKET_SUMMARY_DEVICE_ID = "market_summary"
+
 
 class ServiceMode(StrEnum):
     """Service modes used to filter fuel prices."""

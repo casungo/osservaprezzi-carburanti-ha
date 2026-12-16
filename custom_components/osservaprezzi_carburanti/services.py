@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator, Mapping
 from datetime import timedelta
 from functools import partial
 from statistics import mean
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import aiohttp
 import voluptuous as vol
@@ -25,7 +25,6 @@ from homeassistant.helpers.target import (
     TargetSelection,
     async_extract_referenced_entity_ids,
 )
-from homeassistant.helpers.typing import VolSchemaType
 from homeassistant.util import dt as dt_util
 
 from .api import INTERACTIVE_MAX_WAIT_SECONDS, api_backoff_remaining_seconds, fetch_station_data
@@ -51,7 +50,7 @@ from .const import (
     ScheduleChangeType,
     ServiceMode,
 )
-from .coordinator import CarburantiDataUpdateCoordinator
+from .coordinator import CarburantiDataUpdateCoordinator  # noqa: TC001
 from .csv_manager import RegistryUnavailableError, get_shared_csv_manager
 from .data_helpers import (
     as_coordinate,
@@ -71,7 +70,6 @@ from .discovery import (
     station_type_matches,
 )
 from .entity import _get_available_service_ids
-from .models import ProcessedPayload, ProcessedStationInfo
 from .price_metadata import (
     finite_price,
     parse_price_update,
@@ -85,6 +83,11 @@ from .schedule import (
     is_station_open,
     station_holidays,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.typing import VolSchemaType
+
+    from .models import ProcessedPayload, ProcessedStationInfo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -752,7 +755,7 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
     summary.update({f"excluded_{reason}_count": count for reason, count in counts.items()})
     summary["eligible_count"] = len(ranking)
     return cast(
-        ServiceResponse,
+        "ServiceResponse",
         {"stations": comparison, "ranking": ranking[: data.get("limit")], "summary": summary},
     )
 
@@ -777,7 +780,7 @@ async def _handle_get_price_history(hass: HomeAssistant, call: ServiceCall) -> S
                     "unit": fuel_unit(key.rsplit("_", 1)[0]),
                 }
         stations[subentry_id] = {"station_id": coordinator.station_id, "fuels": fuels}
-    return cast(ServiceResponse, {"stations": stations})
+    return cast("ServiceResponse", {"stations": stations})
 
 
 async def _handle_preview_station(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
@@ -813,7 +816,7 @@ async def _handle_preview_station(hass: HomeAssistant, call: ServiceCall) -> Ser
         await manager.async_initialize(station_id=station_id)
     registry = manager.get_station_by_id(station_id)
     return cast(
-        ServiceResponse, {**payload, "registry": dict(registry) if registry is not None else None}
+        "ServiceResponse", {**payload, "registry": dict(registry) if registry is not None else None}
     )
 
 
@@ -846,7 +849,7 @@ async def _handle_refresh_prices(hass: HomeAssistant, call: ServiceCall) -> Serv
         if coordinator.station_id not in failed
     ]
     return cast(
-        ServiceResponse,
+        "ServiceResponse",
         {
             "refreshed_station_ids": refreshed_station_ids,
             "refreshed_count": len(refreshed_station_ids),
@@ -997,7 +1000,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         partial(_handle_clear_station_cache, hass),
         # voluptuous.Schema fulfills the schema protocol at runtime; HA types
         # its helpers against its own probatio fork.
-        cast(VolSchemaType, _CLEAR_STATION_CACHE_SCHEMA),
+        cast("VolSchemaType", _CLEAR_STATION_CACHE_SCHEMA),
     )
 
     registrations: tuple[tuple[str, Callable[..., Any], dict[str, Any]], ...] = (

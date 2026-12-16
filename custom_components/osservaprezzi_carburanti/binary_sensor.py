@@ -1,23 +1,19 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
 from datetime import datetime, time, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
 from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
-from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
 from .const import EVENT_STATION_OPENING_CHANGED, HUB_UNIQUE_ID, STATION_SERVICE_KEYS
-from .coordinator import CarburantiDataUpdateCoordinator
 from .csv_manager import get_shared_csv_manager
 from .entity import (
     OsservaprezziBaseEntity,
@@ -25,7 +21,6 @@ from .entity import (
     _get_available_service_ids,
     hub_device_info,
 )
-from .runtime import OsservaprezziConfigEntry
 from .schedule import (
     find_schedule_for_day,
     has_valid_opening_hours,
@@ -33,6 +28,15 @@ from .schedule import (
     is_station_open,
     schedule_intervals_for_date,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+    from .coordinator import CarburantiDataUpdateCoordinator
+    from .runtime import OsservaprezziConfigEntry
 
 PARALLEL_UPDATES = 0
 

@@ -12,34 +12,50 @@ import re
 import shutil
 import tempfile
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from errno import EXDEV
 from itertools import chain
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
-from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.storage import STORAGE_DIR
 from homeassistant.util import dt as dt_util
-from homeassistant.util.json import json_loads_object
 
 from .const import CSV_UPDATE_INTERVAL, CSV_URL, DEFAULT_HEADERS, DOMAIN
+from .csv_cache import (
+    _LEGACY_CACHE_VERSION as _LEGACY_CACHE_VERSION,
+)
+from .csv_cache import (
+    CACHE_VERSION as CACHE_VERSION,
+)
+from .csv_cache import (
+    _decode_station_rows as _decode_station_rows,
+)
+from .csv_cache import (
+    _decode_v2_stations as _decode_v2_stations,
+)
+from .csv_cache import (
+    _load_json_file_sync as _load_json_file_sync,
+)
+from .csv_cache import (
+    _write_json_file_atomic_sync as _write_json_file_atomic_sync,
+)
 from .data_helpers import parse_coordinate
 from .discovery import normalize_search_text
-from .models import _MISSING, _STATION_FIELD_NAMES, _STATION_FIELDS, StationRecord
+from .models import _MISSING, _STATION_FIELD_NAMES, StationRecord
 from .runtime import get_domain_data
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _LOGGER = logging.getLogger(__name__)
 
-CACHE_VERSION = "3.0"
-_LEGACY_CACHE_VERSION = "2.0"
 CSV_INIT_RETRY_COOLDOWN_SECONDS = 300
 CSV_CONNECT_TIMEOUT_SECONDS = 15
 # The 3.5 MB MIMIT export regularly needs 45-90 s on slow lines; 60 s aborted valid downloads.
@@ -73,106 +89,6 @@ class RegistrySnapshot:
     stations: tuple[StationRecord, ...]
     updated_at: datetime | None
     is_stale: bool
-
-
-def _load_json_file_sync(path: str) -> dict[str, Any]:
-    """Read and decode a JSON document synchronously."""
-    with open(path, "rb") as file_handle:
-        return json_loads_object(file_handle.read())
-
-
-def _decode_v2_stations(cache_data: dict[str, Any]) -> dict[str, StationRecord]:
-    """Validate and decode station mappings from a v2 cache."""
-    records = cache_data.get("stations")
-    if not isinstance(records, dict):
-        raise ValueError("Cache stations must be an object of station objects")
-
-    stations: dict[str, StationRecord] = {}
-    for station_id, record in records.items():
-        if not isinstance(station_id, str) or not station_id or not isinstance(record, dict):
-            raise ValueError("Cache station must have a non-empty string key and an object record")
-        if record.get("id", station_id) != station_id:
-            raise ValueError("Cache station id must match its key")
-        stations[station_id] = StationRecord.from_mapping({**record, "id": station_id})
-    return stations
-
-
-def _decode_station_rows(cache_data: dict[str, Any]) -> dict[str, StationRecord]:
-    """Validate and decode compact station rows."""
-    fields = cache_data.get("fields")
-    if not isinstance(fields, list) or not all(isinstance(field, str) for field in fields):
-        raise ValueError("Cache fields must be a list of strings")
-    field_indices = {field: index for index, field in enumerate(fields)}
-    if len(field_indices) != len(fields) or "id" not in field_indices:
-        raise ValueError("Cache fields must be unique and include id")
-
-    rows = cache_data.get("stations")
-    if not isinstance(rows, list):
-        raise ValueError("Cache stations must be a list of rows")
-    missing_fields = cache_data.get("missing_fields", {})
-    if not isinstance(missing_fields, dict):
-        raise ValueError("Cache missing_fields must be an object")
-
-    id_index = field_indices["id"]
-    field_count = len(fields)
-    known_indices = tuple(field_indices.get(field) for field in _STATION_FIELD_NAMES)
-    canonical_order = tuple(fields) == _STATION_FIELD_NAMES
-    has_extra_fields = not field_indices.keys() <= _STATION_FIELDS
-    stations: dict[str, StationRecord] = {}
-    for row in rows:
-        if not isinstance(row, list) or len(row) != field_count:
-            raise ValueError("Cache station row must match the field count")
-        station_id = row[id_index]
-        if not isinstance(station_id, str) or not station_id:
-            raise ValueError("Cache station id must be a non-empty string")
-        if station_id in stations:
-            raise ValueError("Cache station ids must be unique")
-
-        if station_id in missing_fields:
-            indices = missing_fields[station_id]
-            if not isinstance(indices, list):
-                raise ValueError("Cache missing field indices must be a list")
-            for index in indices:
-                if type(index) is not int or not 0 <= index < field_count or row[index] is not None:
-                    raise ValueError("Cache missing field must point to a null cell")
-                row[index] = _MISSING
-
-        if canonical_order:
-            station = StationRecord(*row)
-        elif has_extra_fields:
-            station = StationRecord.from_mapping(
-                {
-                    field: value
-                    for field, value in zip(fields, row, strict=True)
-                    if value is not _MISSING
-                }
-            )
-        else:
-            station = StationRecord(
-                *(row[index] if index is not None else _MISSING for index in known_indices)
-            )
-        stations[station_id] = station
-    return stations
-
-
-def _write_json_file_atomic_sync(path: str, data: dict[str, Any]) -> None:
-    """Encode and atomically replace a JSON document synchronously."""
-    temp_path: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            delete=False,
-            dir=os.path.dirname(path),
-            prefix=f"{DOMAIN}_cache_",
-            suffix=".tmp",
-        ) as file_handle:
-            temp_path = file_handle.name
-            file_handle.write(json_bytes(data))
-        os.replace(temp_path, path)
-        temp_path = None
-    finally:
-        if temp_path is not None:
-            with contextlib.suppress(OSError):
-                os.remove(temp_path)
 
 
 def _move_legacy_cache_sync(source: str, destination: str) -> None:

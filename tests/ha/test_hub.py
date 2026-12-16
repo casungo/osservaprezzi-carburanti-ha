@@ -685,6 +685,9 @@ async def test_market_summary_tracks_station_updates(hass, monkeypatch):
             hass, entry, station_device
         )
         assert station_diagnostics == {
+            "integration_version": config_diagnostics["integration_version"],
+            "ha_version": config_diagnostics["ha_version"],
+            "python_version": config_diagnostics["python_version"],
             "loaded": True,
             "station": config_diagnostics["stations"][subentry.subentry_id],
             "registry": hub_diagnostics["registry"],

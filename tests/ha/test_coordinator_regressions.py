@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from types import MappingProxyType, SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, call
 
 import aiohttp
@@ -12,7 +13,6 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant
 
 from custom_components.osservaprezzi_carburanti import coordinator as coordinator_module
 from custom_components.osservaprezzi_carburanti.api import INTERACTIVE_MAX_WAIT_SECONDS
@@ -20,6 +20,9 @@ from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DO
 from custom_components.osservaprezzi_carburanti.coordinator import (
     CarburantiDataUpdateCoordinator,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 
 def _cached_payload(station_id: int | str) -> dict[str, object]:

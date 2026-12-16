@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from homeassistant.config_entries import SOURCE_USER
-from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.selector import LocationSelector, SelectSelector
 
 from custom_components.osservaprezzi_carburanti import config_flow
 from custom_components.osservaprezzi_carburanti.const import CONF_STATION_ID, DOMAIN
 from tests.ha.test_hub import hub
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 
 @pytest.mark.parametrize("home_latitude", [41.9, 91.0])

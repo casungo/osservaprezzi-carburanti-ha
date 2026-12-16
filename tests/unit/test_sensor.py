@@ -194,14 +194,16 @@ class TestEntitySetupRegression:
         track_point = Mock(return_value=unsubscribe)
         monkeypatch.setattr(entity_module, "async_track_point_in_utc_time", track_point)
         monkeypatch.setattr(entity_module.dt_util, "as_utc", lambda value: value)
-        monkeypatch.setattr(sensor_module.dt_util, "now", lambda: datetime(2026, 6, 1, 12, 0))
+        monkeypatch.setattr(
+            sensor_module.dt_util, "now", lambda: datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+        )
         coordinator = SimpleNamespace(data=_sample_station_data(), hass="hass")
         entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
         entity = StationNextChangeSensor(coordinator, entry)
 
         asyncio.run(entity.async_added_to_hass())
         track_point.assert_called_once_with(
-            "hass", entity._handle_time_tick, datetime(2026, 6, 1, 20)
+            "hass", entity._handle_time_tick, datetime(2026, 6, 1, 20, tzinfo=UTC)
         )
         asyncio.run(entity.async_will_remove_from_hass())
         assert entity._time_listener is None
@@ -456,7 +458,7 @@ class TestNextChangeH24:
             {"giornoSettimanaId": 2, "flagChiusura": True},
         ]
         sensor.coordinator = SimpleNamespace(data={"opening_hours": opening_hours})
-        fixed_now = datetime(2025, 3, 17, 12, 0)
+        fixed_now = datetime(2025, 3, 17, 12, 0, tzinfo=UTC)
 
         import custom_components.osservaprezzi_carburanti.sensor as sensor_module
 
@@ -465,13 +467,13 @@ class TestNextChangeH24:
         change_type, change_time = sensor._compute_next_change()
 
         assert change_type == "closes_at"
-        assert change_time == datetime(2025, 3, 18, 0, 0)
+        assert change_time == datetime(2025, 3, 18, 0, 0, tzinfo=UTC)
 
     def test_all_week_h24_is_always_open(self, monkeypatch):
         sensor = StationNextChangeSensor.__new__(StationNextChangeSensor)
         opening_hours = [{"giornoSettimanaId": weekday, "flagH24": True} for weekday in range(1, 8)]
         sensor.coordinator = SimpleNamespace(data={"opening_hours": opening_hours})
-        fixed_now = datetime(2025, 3, 17, 12, 0)
+        fixed_now = datetime(2025, 3, 17, 12, 0, tzinfo=UTC)
 
         import custom_components.osservaprezzi_carburanti.sensor as sensor_module
 
@@ -502,11 +504,13 @@ class TestNextChangeSensor:
                 }
             ]
         )
-        monkeypatch.setattr(sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 12, 0))
+        monkeypatch.setattr(
+            sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 12, 0, tzinfo=UTC)
+        )
         monkeypatch.setattr(sensor_module.dt_util, "as_utc", lambda value: value)
         sensor._refresh_next_change()
 
-        assert sensor.native_value == datetime(2025, 3, 17, 20)
+        assert sensor.native_value == datetime(2025, 3, 17, 20, tzinfo=UTC)
         assert sensor.extra_state_attributes == {"change_type": "closes_at"}
 
     def test_cached_next_change_is_computed_once_for_property_reads(self, monkeypatch):
@@ -520,7 +524,7 @@ class TestNextChangeSensor:
                 }
             ]
         )
-        now = datetime(2025, 3, 17, 12, 0)
+        now = datetime(2025, 3, 17, 12, 0, tzinfo=UTC)
         monkeypatch.setattr(sensor_module.dt_util, "now", lambda: now)
         calls = 0
         compute = sensor._compute_next_change
@@ -552,9 +556,14 @@ class TestNextChangeSensor:
                 }
             ]
         )
-        monkeypatch.setattr(sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 16, 0))
+        monkeypatch.setattr(
+            sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 16, 0, tzinfo=UTC)
+        )
 
-        assert sensor._compute_next_change() == ("closes_at", datetime(2025, 3, 17, 19, 0))
+        assert sensor._compute_next_change() == (
+            "closes_at",
+            datetime(2025, 3, 17, 19, 0, tzinfo=UTC),
+        )
 
     def test_closed_now_opens_later_today(self, monkeypatch):
         sensor = self._sensor(
@@ -568,15 +577,22 @@ class TestNextChangeSensor:
                 }
             ]
         )
-        monkeypatch.setattr(sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 13, 0))
+        monkeypatch.setattr(
+            sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 13, 0, tzinfo=UTC)
+        )
 
-        assert sensor._compute_next_change() == ("opens_at", datetime(2025, 3, 17, 15, 0))
+        assert sensor._compute_next_change() == (
+            "opens_at",
+            datetime(2025, 3, 17, 15, 0, tzinfo=UTC),
+        )
 
     def test_no_opening_found(self, monkeypatch):
         sensor = self._sensor(
             [{"giornoSettimanaId": weekday, "flagChiusura": True} for weekday in range(1, 8)]
         )
-        monkeypatch.setattr(sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 13, 0))
+        monkeypatch.setattr(
+            sensor_module.dt_util, "now", lambda: datetime(2025, 3, 17, 13, 0, tzinfo=UTC)
+        )
 
         assert sensor._compute_next_change() == ("no_opening", None)
 
@@ -631,7 +647,7 @@ class TestNextChangeSensor:
                 }
             ]
         )
-        now = datetime(2025, 3, 17, 9, 0)
+        now = datetime(2025, 3, 17, 9, 0, tzinfo=UTC)
         monkeypatch.setattr(sensor_module.dt_util, "now", lambda: now)
 
         assert sensor._compute_next_change() == (
@@ -672,10 +688,10 @@ def test_next_change_reports_closing_on_day_plus_7():
         }
     )
     # 2025-05-26 08:00 -> 2025-06-02 (day +7) is Republic Day (Italian holiday) closing at 12:00
-    now = datetime(2025, 5, 26, 8, 0)
+    now = datetime(2025, 5, 26, 8, 0, tzinfo=UTC)
     change_type, change_time = sensor._compute_next_change(now)
     assert change_type == "closes_at"
-    assert change_time == datetime(2025, 6, 2, 12, 0)
+    assert change_time == datetime(2025, 6, 2, 12, 0, tzinfo=UTC)
 
 
 def test_fuel_sensor_becomes_unavailable_without_fuel_or_after_failed_refresh():
@@ -997,7 +1013,9 @@ def test_market_summary_service_modes_and_expiry(monkeypatch):
         schedules.append((refresh, deadline))
         return lambda: cancelled.append(deadline)
 
-    monkeypatch.setattr(sensor_module, "async_track_point_in_utc_time", track)
+    from custom_components.osservaprezzi_carburanti import market_summary as market_summary_module
+
+    monkeypatch.setattr(market_summary_module, "async_track_point_in_utc_time", track)
     monkeypatch.setattr(sensor_module.dt_util, "now", lambda: now)
     monkeypatch.setattr(sensor_module.dt_util, "as_utc", lambda value: value)
     monkeypatch.setattr(sensor_module.dt_util, "parse_datetime", datetime.fromisoformat)
@@ -1190,7 +1208,11 @@ def test_market_summary_area_and_label_filters(monkeypatch):
         "1": SimpleNamespace(area_id="garage", labels={"preferred"}),
         "2": SimpleNamespace(area_id=None, labels=set()),
     }
-    monkeypatch.setattr(sensor_module.dr, "async_get", lambda hass: _FakeDeviceRegistry(devices))
+    from custom_components.osservaprezzi_carburanti import market_summary as market_summary_module
+
+    monkeypatch.setattr(
+        market_summary_module.dr, "async_get", lambda hass: _FakeDeviceRegistry(devices)
+    )
     first = SimpleNamespace(
         config_entry=SimpleNamespace(options={}),
         subentry=SimpleNamespace(data={}),

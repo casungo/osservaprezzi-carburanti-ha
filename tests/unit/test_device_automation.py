@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
@@ -64,9 +64,13 @@ def test_condition_uses_current_loaded_station(hass, monkeypatch, condition_type
     assert check(hass, None) is False
 
     coordinator.data = {"opening_hours": [{"giornoSettimanaId": 1, "flagH24": True}]}
-    monkeypatch.setattr(device_condition.dt_util, "now", lambda: datetime(2026, 11, 30, 12))
+    monkeypatch.setattr(
+        device_condition.dt_util, "now", lambda: datetime(2026, 11, 30, 12, tzinfo=UTC)
+    )
     assert check(hass, None) is (condition_type == "is_open")
-    monkeypatch.setattr(device_condition.dt_util, "now", lambda: datetime(2026, 12, 1, 12))
+    monkeypatch.setattr(
+        device_condition.dt_util, "now", lambda: datetime(2026, 12, 1, 12, tzinfo=UTC)
+    )
     assert check(hass, None) is (condition_type == "is_closed")
 
     hass.config_entries.async_loaded_entries.return_value = []

@@ -3,13 +3,12 @@ from __future__ import annotations
 import logging
 import re
 from abc import abstractmethod
-from collections.abc import Iterable
 from datetime import datetime, timedelta
 from functools import partial
 from math import isfinite
 from time import monotonic
 from types import MappingProxyType
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -21,7 +20,6 @@ from homeassistant.config_entries import (
     SubentryFlowContext,
     SubentryFlowResult,
 )
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowContext, FlowHandler, FlowResult
 from homeassistant.exceptions import HomeAssistantError
@@ -100,11 +98,10 @@ from .runtime import (
 )
 from .schedule import valid_custom_holidays
 
-# HA 2026.10 switched its config flow schemas to Probatio.
-if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 10):
-    import probatio as vol
-else:
-    import voluptuous as vol  # type: ignore[no-redef]
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+from .schema import flow_schema as vol
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -376,9 +373,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 if self._is_multiple_selection() and step_id == "station_id":
                     raw_tokens = station_id.replace(",", " ").split()
                     station_ids = list(
-                        dict.fromkeys(
-                            _normalize_station_id(token) or token for token in raw_tokens
-                        )
+                        dict.fromkeys(_normalize_station_id(token) or token for token in raw_tokens)
                     )
                     if len(station_ids) > 1:
                         if self._configured_station_ids().intersection(station_ids):
@@ -431,7 +426,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 )
                 if result is not None:
                     return result
-                errors["base"] = cast(str, error)
+                errors["base"] = cast("str", error)
 
         return self.async_show_form(
             step_id="home",
@@ -479,7 +474,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                     )
                     if result is not None:
                         return result
-                    errors["base"] = cast(str, error)
+                    errors["base"] = cast("str", error)
 
         suggested = dict(self._search_inputs.get("coordinates", {}))
         if "location" not in suggested:
@@ -522,7 +517,7 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 )
                 if result is not None:
                     return result
-                errors["base"] = cast(str, error)
+                errors["base"] = cast("str", error)
         return self.async_show_form(
             step_id="zone",
             data_schema=self.add_suggested_values_to_schema(
@@ -1002,7 +997,7 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show or save the hub options."""
-        entry = cast(OsservaprezziConfigEntry, self.config_entry)
+        entry = cast("OsservaprezziConfigEntry", self.config_entry)
         current = entry.options
         current_cron = current.get(CONF_CRON_EXPRESSION, DEFAULT_CRON_EXPRESSION)
         current_schedule = next(

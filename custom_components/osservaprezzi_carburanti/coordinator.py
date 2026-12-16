@@ -2,15 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from random import uniform
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import aiohttp
 
-from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -32,11 +29,18 @@ from .const import (
     PriceDirection,
     ServiceMode,
 )
-from .csv_manager import CSVStationManager
 from .data_helpers import fuel_display_name, fuel_unit, normalize_service_mode, parse_coordinate
 from .models import ProcessedFuel, ProcessedPayload, ProcessedStationInfo, StationPayload
 from .price_metadata import finite_price, price_history_metadata
 from .runtime import OsservaprezziConfigEntry, take_validated_station
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from homeassistant.config_entries import ConfigSubentry
+    from homeassistant.core import HomeAssistant
+
+    from .csv_manager import CSVStationManager
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -100,7 +104,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             )
             return
         if self._is_valid_cached_data(data):
-            self.data = cast(ProcessedPayload, data)
+            self.data = cast("ProcessedPayload", data)
             self.last_refresh_from_cache = True
             _LOGGER.info(
                 "Restored cached station payload for %s",
@@ -343,7 +347,7 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
         resolved_station = (
             self.csv_manager.get_station_by_id(str(station_id))
             if csv_station is _UNSET
-            else cast(Mapping[str, Any] | None, csv_station)
+            else cast("Mapping[str, Any] | None", csv_station)
         )
         if not resolved_station:
             _LOGGER.warning("Station %s not found in CSV data", station_id)
@@ -420,16 +424,16 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             "phoneNumber": data.get("phoneNumber"),
             "email": data.get("email"),
             "website": data.get("website"),
-            "latitude": cast(float, coordinates["latitude"]) if coordinates else None,
-            "longitude": cast(float, coordinates["longitude"]) if coordinates else None,
+            "latitude": cast("float", coordinates["latitude"]) if coordinates else None,
+            "longitude": cast("float", coordinates["longitude"]) if coordinates else None,
             "operator": csv_station.get("operator") if csv_station else None,
             "station_type": csv_station.get("station_type") if csv_station else None,
             "municipality": csv_station.get("municipality") if csv_station else None,
             "province": csv_station.get("province") if csv_station else None,
-            "coordinate_source": cast(str, coordinates.get("source")) if coordinates else None,
+            "coordinate_source": cast("str", coordinates.get("source")) if coordinates else None,
         }
         processed_data = cast(
-            ProcessedPayload,
+            "ProcessedPayload",
             {
                 "station_info": station_info,
                 "fuels": {},

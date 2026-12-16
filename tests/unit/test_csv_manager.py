@@ -365,7 +365,9 @@ class TestCSVParsing:
     ):
         destination = tmp_path / "cache.json"
         destination.write_bytes(b"old cache")
-        monkeypatch.setattr(csv_module, "json_bytes", MagicMock(side_effect=failure))
+        from custom_components.osservaprezzi_carburanti import csv_cache
+
+        monkeypatch.setattr(csv_cache, "json_bytes", MagicMock(side_effect=failure))
 
         with pytest.raises(type(failure)):
             csv_module._write_json_file_atomic_sync(str(destination), {"stations": {}})

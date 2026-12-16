@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.device_automation.exceptions import InvalidDeviceAutomationConfig
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
-from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, SERVICE_REFRESH_PRICES
 from .entity import station_id_for_device
+
+if TYPE_CHECKING:
+    from homeassistant.core import Context, HomeAssistant
+    from homeassistant.helpers.typing import ConfigType
 
 if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 10):
     import probatio as vol

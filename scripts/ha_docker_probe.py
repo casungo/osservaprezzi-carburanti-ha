@@ -7,11 +7,10 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -35,6 +34,9 @@ from custom_components.osservaprezzi_carburanti.const import (
     SERVICE_REFRESH_PRICES,
     SERVICE_SEARCH_REGISTRY,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 PROBE_DOMAIN = "ha_docker_probe"
@@ -277,7 +279,7 @@ def _read_json(path: Path) -> dict[str, Any]:
     """Read a small builder marker file."""
     if not path.is_file():
         return {}
-    return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+    return cast("dict[str, Any]", json.loads(path.read_text(encoding="utf-8")))
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -488,7 +490,7 @@ async def _configure(
     result = await manager.async_configure(flow_id, user_input)
     if result.get("step_id") == "confirm_stations":
         result = await manager.async_configure(flow_id, {})
-    return cast(dict[str, Any], result)
+    return cast("dict[str, Any]", result)
 
 
 def _assert_nearby_schema(result: dict[str, Any]) -> None:

@@ -72,11 +72,11 @@ def _make_response_error(
 ) -> aiohttp.ClientResponseError:
     """Create a minimal response error for tests."""
     return aiohttp.ClientResponseError(
-        request_info=cast(Any, SimpleNamespace(real_url="https://example.test")),
+        request_info=cast("Any", SimpleNamespace(real_url="https://example.test")),
         history=(),
         status=status,
         message="test",
-        headers=cast(Any, headers),
+        headers=cast("Any", headers),
     )
 
 

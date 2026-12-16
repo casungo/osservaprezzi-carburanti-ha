@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -46,7 +46,7 @@ def test_device_automation_schema_requires_known_type(schema, key, extra):
 
 async def test_station_device_automations(hass, monkeypatch):
     station_id = "123"
-    monday = datetime(2026, 11, 30, 12)
+    monday = datetime(2026, 11, 30, 12, tzinfo=UTC)
     monkeypatch.setattr(device_condition, "dt_util", SimpleNamespace(now=lambda: monday))
     monkeypatch.setattr(
         "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",

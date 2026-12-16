@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
 from cronsim import CronSim
@@ -34,7 +34,7 @@ def cron_has_short_interval(cron_expr: str, minimum: timedelta) -> bool:
         return False
 
     # A Gregorian calendar repeats every 400 years. Iterate at most one run per day.
-    midnight = CronSim("0 0 0 " + " ".join(cron.parts[3:]), datetime(2000, 1, 1))
+    midnight = CronSim("0 0 0 " + " ".join(cron.parts[3:]), datetime(2000, 1, 1, tzinfo=UTC))
     for day in midnight:
         if day.year >= 2400:
             break

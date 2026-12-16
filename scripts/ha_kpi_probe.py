@@ -12,6 +12,7 @@ import math
 import os
 import resource
 import statistics
+import sys
 import time
 import weakref
 from collections import Counter
@@ -39,7 +40,10 @@ from custom_components.osservaprezzi_carburanti import (
     sensor,
 )
 from custom_components.osservaprezzi_carburanti.const import DOMAIN
-from custom_components.osservaprezzi_carburanti.discovery import find_nearby_stations
+from custom_components.osservaprezzi_carburanti.discovery import (
+    StationCandidate,
+    find_nearby_stations,
+)
 from custom_components.osservaprezzi_carburanti.sensor import StationNextChangeSensor
 
 _LOGGER = logging.getLogger(__name__)
@@ -259,6 +263,10 @@ def _instrument_timers() -> None:
         (integration, ("async_track_point_in_utc_time", "async_track_time_interval")),
         (entity, ("async_track_point_in_utc_time", "async_track_time_interval")),
         (sensor, ("async_track_point_in_utc_time",)),
+        (
+            sys.modules.get(f"{getattr(sensor, '__package__', None)}.market_summary"),
+            ("async_track_point_in_utc_time",),
+        ),
         (csv_manager, ("async_call_later",)),
     ):
         for name in names:
@@ -323,9 +331,188 @@ def _parse_probe_csv(manager: Any, csv_content: str) -> tuple[bool, dict[str, An
     try:
         result = manager._parse_csv_content_to_cache(io.StringIO(csv_content))
     except TypeError:
-        # Releases before 3.0 take the CSV text directly and return 3 values.
+        # Releases before 3.1 take the CSV text directly and return 3 values.
         result = manager._parse_csv_content_to_cache(csv_content)
     return bool(result[0]), result[2]
+
+
+async def _configure_stations(hass: HomeAssistant, station_ids: list[str]) -> None:
+    """Enable restored entries or configure the requested stations."""
+    existing = _entries(hass)
+    if existing:
+        for entry in existing:
+            if not await hass.config_entries.async_set_disabled_by(entry.entry_id, None):
+                raise AssertionError("Restored config entry could not be enabled")
+    else:
+        hub_mode = config_flow.OsservaprezziCarburantiConfigFlow.VERSION >= 3
+        for station_id in station_ids:
+            entries = _entries(hass)
+            if hub_mode and entries:
+                manager: Any = hass.config_entries.subentries
+                flow = await manager.async_init(
+                    (entries[0].entry_id, "station"), context={"source": SOURCE_USER}
+                )
+            else:
+                manager = hass.config_entries.flow
+                flow = await manager.async_init(DOMAIN, context={"source": SOURCE_USER})
+            flow = await manager.async_configure(flow["flow_id"], {"next_step_id": "station_id"})
+            flow = await manager.async_configure(flow["flow_id"], {"station_id": station_id})
+            if flow.get("step_id") == "confirm_stations":
+                flow = await manager.async_configure(flow["flow_id"], {})
+            if str(flow["type"]) != "create_entry":
+                raise AssertionError(f"Config flow failed: {flow}")
+
+
+async def _measure_registry(
+    hass: HomeAssistant,
+    manager: csv_manager.CSVStationManager,
+    registry_count: int,
+    requests: list[dict[str, Any]],
+    phase: dict[str, str],
+    repeats: int,
+) -> tuple[list[float], list[float], list[dict[str, Any]]]:
+    """Measure CSV parsing and conditional registry refreshes."""
+    parse_times = []
+    csv_content = (await hass.async_add_executor_job(_load_inputs))[0].decode("utf-8-sig")
+    phase["value"] = "parse"
+    for _ in range(repeats):
+        started = time.perf_counter()
+        success, parsed = await hass.async_add_executor_job(_parse_probe_csv, manager, csv_content)
+        if not success or len(parsed) != registry_count:
+            raise AssertionError("CSV parse was inconsistent")
+        parse_times.append((time.perf_counter() - started) * 1000)
+    phase["value"] = "registry"
+    registry_times = []
+    csv_before = len([r for r in requests if r["kind"] == "csv"])
+    for _ in range(repeats):
+        manager._last_update = dt_util.now() - timedelta(days=2)
+        started = time.perf_counter()
+        if not await manager.async_update_csv_data():
+            raise AssertionError("Conditional CSV update failed")
+        registry_times.append((time.perf_counter() - started) * 1000)
+    csv_requests = [r for r in requests if r["kind"] == "csv"][csv_before:]
+    return parse_times, registry_times, csv_requests
+
+
+async def _measure_search_and_compare(
+    hass: HomeAssistant,
+    snapshot: csv_manager.RegistrySnapshot,
+    station_count: int,
+    phase: dict[str, str],
+    repeats: int,
+) -> tuple[list[float], list[float], list[float], tuple[StationCandidate, ...] | None]:
+    """Measure registry search and station price comparison."""
+    search_times = []
+    nearby_times = []
+    nearby_result = None
+    for _ in range(repeats):
+        started = time.perf_counter()
+        response: Any = await hass.services.async_call(
+            DOMAIN,
+            "search_registry",
+            {"municipality": "Roma", "province": "RM", "limit": 20},
+            blocking=True,
+            return_response=True,
+        )
+        search_times.append((time.perf_counter() - started) * 1000)
+        if response["result_count"] < 1:
+            raise AssertionError("Registry search returned no stations")
+        started = time.perf_counter()
+        nearby_result = await hass.async_add_executor_job(
+            partial(
+                find_nearby_stations,
+                snapshot.stations,
+                latitude=41.9028,
+                longitude=12.4964,
+                radius_km=10,
+                limit=20,
+            )
+        )
+        nearby_times.append((time.perf_counter() - started) * 1000)
+    phase["value"] = "compare"
+    compare_times = []
+    for _ in range(repeats):
+        started = time.perf_counter()
+        response = await hass.services.async_call(
+            DOMAIN, "compare_stations", {}, blocking=True, return_response=True
+        )
+        compare_times.append((time.perf_counter() - started) * 1000)
+        if len(response["stations"]) != station_count:
+            raise AssertionError("Comparison omitted a configured station")
+    return search_times, nearby_times, compare_times, nearby_result
+
+
+async def _measure_price_refreshes(
+    hass: HomeAssistant,
+    stations: dict[str, Any],
+    repeats: int,
+    fuel_errors: list[str],
+) -> tuple[list[float], list[float], list[float], int]:
+    """Measure price refreshes and count station cache writes."""
+    refresh_times = []
+    cpu_times = []
+    rss_refresh = []
+    station_writes = 0
+    originals = []
+    for coordinator in _coordinators(hass):
+        original = coordinator._store.async_save
+        originals.append((coordinator._store, original))
+
+        async def save(data: Any, original: Any = original) -> None:
+            nonlocal station_writes
+            await original(data)
+            station_writes += 1
+
+        coordinator._store.async_save = save
+    try:
+        for _ in range(repeats):
+            cpu = time.process_time()
+            started = time.perf_counter()
+            for coordinator in _coordinators(hass):
+                await coordinator.async_refresh()
+            await asyncio.sleep(0.1)
+            refresh_times.append((time.perf_counter() - started) * 1000)
+            cpu_times.append((time.process_time() - cpu) * 1000)
+            rss_refresh.append(await hass.async_add_executor_job(_memory))
+            fuel_errors.extend(_fuel_errors(hass, stations))
+    finally:
+        for store, original in originals:
+            store.async_save = original
+    return refresh_times, cpu_times, rss_refresh, station_writes
+
+
+async def _measure_reloads(
+    hass: HomeAssistant,
+    station_count: int,
+    reloads: int,
+    observed_coordinators: weakref.WeakSet[Any],
+) -> tuple[list[float], list[int], list[int], list[float]]:
+    """Measure reloads, retaining weak references to observed coordinators."""
+    reload_times = []
+    listener_counts = [_listeners(hass)]
+    timer_counts = [_scheduled()]
+    rss_reload = [await hass.async_add_executor_job(_memory)]
+    for _ in range(reloads):
+        started = time.perf_counter()
+        for entry in _entries(hass):
+            if not await hass.config_entries.async_reload(entry.entry_id):
+                raise AssertionError("Reload failed")
+        await _ready(hass, station_count)
+        # Wait for deferred initial refresh rather than racing it on beta versions.
+        for coordinator in _coordinators(hass):
+            if not coordinator.last_update_success:
+                await coordinator.async_refresh()
+        await asyncio.sleep(0.2)
+        reload_times.append((time.perf_counter() - started) * 1000)
+        # Compare timer counts with the same warm registry as before the reload.
+        reloaded_manager = _coordinators(hass)[0].csv_manager
+        if not reloaded_manager._stations_cache:
+            await reloaded_manager.async_ensure_registry()
+        observed_coordinators.update(_coordinators(hass))
+        listener_counts.append(_listeners(hass))
+        timer_counts.append(_scheduled())
+        rss_reload.append(await hass.async_add_executor_job(_memory))
+    return reload_times, listener_counts, timer_counts, rss_reload
 
 
 async def _measure(
@@ -381,31 +568,7 @@ async def _measure(
     before = _identities(hass)
     setup_started = time.perf_counter()
     try:
-        existing = _entries(hass)
-        if existing:
-            for entry in existing:
-                if not await hass.config_entries.async_set_disabled_by(entry.entry_id, None):
-                    raise AssertionError("Restored config entry could not be enabled")
-        else:
-            hub_mode = config_flow.OsservaprezziCarburantiConfigFlow.VERSION >= 3
-            for station_id in station_ids:
-                entries = _entries(hass)
-                if hub_mode and entries:
-                    manager: Any = hass.config_entries.subentries
-                    flow = await manager.async_init(
-                        (entries[0].entry_id, "station"), context={"source": SOURCE_USER}
-                    )
-                else:
-                    manager = hass.config_entries.flow
-                    flow = await manager.async_init(DOMAIN, context={"source": SOURCE_USER})
-                flow = await manager.async_configure(
-                    flow["flow_id"], {"next_step_id": "station_id"}
-                )
-                flow = await manager.async_configure(flow["flow_id"], {"station_id": station_id})
-                if flow.get("step_id") == "confirm_stations":
-                    flow = await manager.async_configure(flow["flow_id"], {})
-                if str(flow["type"]) != "create_entry":
-                    raise AssertionError(f"Config flow failed: {flow}")
+        await _configure_stations(hass, station_ids)
         await _ready(hass, len(station_ids))
         setup_ms = (time.perf_counter() - setup_started) * 1000
         identities = _identities(hass)
@@ -429,69 +592,20 @@ async def _measure(
             ).hexdigest()
         )
         setup_requests = list(requests)
-        parse_times = []
-        csv_content = (await hass.async_add_executor_job(_load_inputs))[0].decode("utf-8-sig")
-        phase["value"] = "parse"
-        for _ in range(repeats):
-            started = time.perf_counter()
-            success, parsed = await hass.async_add_executor_job(
-                _parse_probe_csv, manager, csv_content
-            )
-            if not success or len(parsed) != registry_count:
-                raise AssertionError("CSV parse was inconsistent")
-            parse_times.append((time.perf_counter() - started) * 1000)
-        phase["value"] = "registry"
-        registry_times = []
-        csv_before = len([r for r in requests if r["kind"] == "csv"])
-        for _ in range(repeats):
-            manager._last_update = dt_util.now() - timedelta(days=2)
-            started = time.perf_counter()
-            if not await manager.async_update_csv_data():
-                raise AssertionError("Conditional CSV update failed")
-            registry_times.append((time.perf_counter() - started) * 1000)
-        csv_requests = [r for r in requests if r["kind"] == "csv"][csv_before:]
+        parse_times, registry_times, csv_requests = await _measure_registry(
+            hass, manager, registry_count, requests, phase, repeats
+        )
         cache_bytes = await hass.async_add_executor_job(
             lambda: Path(manager._cache_path).stat().st_size
         )
         snapshot = await manager.async_ensure_registry()
         phase["value"] = "search"
-        search_times = []
-        nearby_times = []
-        nearby_result = None
-        for _ in range(repeats):
-            started = time.perf_counter()
-            response: Any = await hass.services.async_call(
-                DOMAIN,
-                "search_registry",
-                {"municipality": "Roma", "province": "RM", "limit": 20},
-                blocking=True,
-                return_response=True,
-            )
-            search_times.append((time.perf_counter() - started) * 1000)
-            if response["result_count"] < 1:
-                raise AssertionError("Registry search returned no stations")
-            started = time.perf_counter()
-            nearby_result = await hass.async_add_executor_job(
-                partial(
-                    find_nearby_stations,
-                    snapshot.stations,
-                    latitude=41.9028,
-                    longitude=12.4964,
-                    radius_km=10,
-                    limit=20,
-                )
-            )
-            nearby_times.append((time.perf_counter() - started) * 1000)
-        phase["value"] = "compare"
-        compare_times = []
-        for _ in range(repeats):
-            started = time.perf_counter()
-            response = await hass.services.async_call(
-                DOMAIN, "compare_stations", {}, blocking=True, return_response=True
-            )
-            compare_times.append((time.perf_counter() - started) * 1000)
-            if len(response["stations"]) != len(station_ids):
-                raise AssertionError("Comparison omitted a configured station")
+        (
+            search_times,
+            nearby_times,
+            compare_times,
+            nearby_result,
+        ) = await _measure_search_and_compare(hass, snapshot, len(station_ids), phase, repeats)
         phase["value"] = "properties"
         component = hass.data[DATA_INSTANCES]["sensor"]
         next_entities = [e for e in component.entities if isinstance(e, StationNextChangeSensor)]
@@ -507,62 +621,15 @@ async def _measure(
             await asyncio.sleep(0)
         phase["value"] = "refresh"
         request_start = len(requests)
-        refresh_times = []
-        cpu_times = []
-        rss_refresh = []
         refresh_state_events = state_events["refresh"]
-        station_writes = 0
-        originals = []
-        for coordinator in _coordinators(hass):
-            original = coordinator._store.async_save
-            originals.append((coordinator._store, original))
-
-            async def save(data: Any, original: Any = original) -> None:
-                nonlocal station_writes
-                await original(data)
-                station_writes += 1
-
-            coordinator._store.async_save = save
-        try:
-            for _ in range(repeats):
-                cpu = time.process_time()
-                started = time.perf_counter()
-                for coordinator in _coordinators(hass):
-                    await coordinator.async_refresh()
-                await asyncio.sleep(0.1)
-                refresh_times.append((time.perf_counter() - started) * 1000)
-                cpu_times.append((time.process_time() - cpu) * 1000)
-                rss_refresh.append(await hass.async_add_executor_job(_memory))
-                fuel_errors.extend(_fuel_errors(hass, stations))
-        finally:
-            for store, original in originals:
-                store.async_save = original
+        refresh_times, cpu_times, rss_refresh, station_writes = await _measure_price_refreshes(
+            hass, stations, repeats, fuel_errors
+        )
         refresh_requests = requests[request_start:]
         phase["value"] = "reload"
-        reload_times = []
-        listener_counts = [_listeners(hass)]
-        timer_counts = [_scheduled()]
-        rss_reload = [await hass.async_add_executor_job(_memory)]
-        for _ in range(int(settings["reloads"])):
-            started = time.perf_counter()
-            for entry in _entries(hass):
-                if not await hass.config_entries.async_reload(entry.entry_id):
-                    raise AssertionError("Reload failed")
-            await _ready(hass, len(station_ids))
-            # Wait for deferred initial refresh rather than racing it on beta versions.
-            for coordinator in _coordinators(hass):
-                if not coordinator.last_update_success:
-                    await coordinator.async_refresh()
-            await asyncio.sleep(0.2)
-            reload_times.append((time.perf_counter() - started) * 1000)
-            # Compare timer counts with the same warm registry as before the reload.
-            reloaded_manager = _coordinators(hass)[0].csv_manager
-            if not reloaded_manager._stations_cache:
-                await reloaded_manager.async_ensure_registry()
-            observed_coordinators.update(_coordinators(hass))
-            listener_counts.append(_listeners(hass))
-            timer_counts.append(_scheduled())
-            rss_reload.append(await hass.async_add_executor_job(_memory))
+        reload_times, listener_counts, timer_counts, rss_reload = await _measure_reloads(
+            hass, len(station_ids), int(settings["reloads"]), observed_coordinators
+        )
         changed_ids = sum(_identities(hass).get(uid) != eid for uid, eid in identities.items())
         phase["value"] = "idle"
         idle_started = time.monotonic()

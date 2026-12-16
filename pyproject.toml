@@ -7,6 +7,8 @@ select = [
     "ASYNC",
     "B",
     "C4",
+    "C90",
+    "DTZ",
     "E",
     "F",
     "G",
@@ -14,10 +16,13 @@ select = [
     "LOG",
     "N",
     "PERF",
+    "PIE",
     "PT",
+    "RET",
     "RUF",
     "S",
     "SIM",
+    "TC",
     "UP",
     "W",
 ]
@@ -25,6 +30,9 @@ ignore = [
     "E501",
     "N818",
 ]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 18
 
 [tool.ruff.lint.isort]
 known-first-party = ["custom_components"]

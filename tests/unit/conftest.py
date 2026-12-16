@@ -330,6 +330,7 @@ def _mock_ha_modules():
     sys.modules["homeassistant.const"].EntityCategory = entity_category
     sys.modules["homeassistant.const"].MAJOR_VERSION = 2026
     sys.modules["homeassistant.const"].MINOR_VERSION = 3
+    sys.modules["homeassistant.const"].__version__ = "2026.3.0"
     sys.modules["homeassistant.const"].MATCH_ALL = "*"
     sys.modules["homeassistant.helpers.entity"].EntityCategory = entity_category
     sys.modules["homeassistant.helpers.typing"].StateType = object

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from homeassistant.components.device_automation import DEVICE_TRIGGER_BASE_SCHEMA
 from homeassistant.components.device_automation.exceptions import InvalidDeviceAutomationConfig
 from homeassistant.components.homeassistant.triggers import event as event_trigger
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 from homeassistant.helpers import selector
-from homeassistant.helpers.trigger import TriggerActionType, TriggerInfo
-from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     DOMAIN,
@@ -20,6 +19,11 @@ from .const import (
 )
 from .data_helpers import fuel_display_name
 from .entity import station_id_for_device
+
+if TYPE_CHECKING:
+    from homeassistant.core import CALLBACK_TYPE, HomeAssistant
+    from homeassistant.helpers.trigger import TriggerActionType, TriggerInfo
+    from homeassistant.helpers.typing import ConfigType
 
 if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 10):
     import probatio as vol

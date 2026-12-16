@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+import asyncio
+import json
+from pathlib import Path
+from platform import python_version
+from typing import TYPE_CHECKING, Any
 
+from homeassistant import const as ha_const
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
 
 from .api import api_request_status
 from .const import (
@@ -36,7 +38,14 @@ from .cron_helper import CronSimError, get_next_run_time
 from .csv_manager import get_shared_csv_manager
 from .data_helpers import fuel_display_name, market_fuel_slug, normalize_service_mode
 from .price_metadata import finite_price, price_metadata
-from .runtime import OsservaprezziConfigEntry, StationRuntimeData
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers import device_registry as dr
+
+    from .runtime import OsservaprezziConfigEntry, StationRuntimeData
 
 _DIAGNOSTIC_CONFIG_KEYS = {
     CONF_CRON_EXPRESSION,
@@ -50,6 +59,19 @@ _DIAGNOSTIC_CONFIG_KEYS = {
     CONF_TRACKED_FUELS,
     CONF_TRACKED_SERVICE_MODES,
 }
+
+
+def _integration_version() -> str:
+    manifest = Path(__file__).with_name("manifest.json")
+    return str(json.loads(manifest.read_text(encoding="utf-8"))["version"])
+
+
+async def _diagnostic_versions() -> dict[str, str]:
+    return {
+        "integration_version": await asyncio.to_thread(_integration_version),
+        "ha_version": str(ha_const.__version__),
+        "python_version": python_version(),
+    }
 
 
 def _redact_config(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -193,6 +215,7 @@ async def async_get_config_entry_diagnostics(
     runtime = getattr(entry, "runtime_data", None)
     stations = runtime.stations if runtime is not None else {}
     return {
+        **await _diagnostic_versions(),
         **_hub_diagnostics(hass, entry, stations, loaded=runtime is not None),
         "stations": {
             subentry_id: _station_diagnostics(entry, subentry.data, stations.get(subentry_id))
@@ -210,15 +233,17 @@ async def async_get_device_diagnostics(
     """Return privacy-safe diagnostics scoped to one device."""
     runtime = getattr(entry, "runtime_data", None)
     stations = runtime.stations if runtime is not None else {}
+    versions = await _diagnostic_versions()
     if (DOMAIN, HUB_UNIQUE_ID) in device.identifiers:
-        return _hub_diagnostics(hass, entry, stations, loaded=runtime is not None)
+        return {**versions, **_hub_diagnostics(hass, entry, stations, loaded=runtime is not None)}
 
     for subentry_id, subentry in entry.subentries.items():
         if (DOMAIN, str(subentry.data.get(CONF_STATION_ID, ""))) in device.identifiers:
             station = stations.get(subentry_id)
             return {
+                **versions,
                 "loaded": station is not None,
                 "station": _station_diagnostics(entry, subentry.data, station),
                 "registry": get_shared_csv_manager(hass).registry_status(),
             }
-    return {"loaded": False, "station": None}
+    return {**versions, "loaded": False, "station": None}

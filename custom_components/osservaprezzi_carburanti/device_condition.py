@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import selector
-from homeassistant.helpers.condition import ConditionCheckerType
-from homeassistant.helpers.typing import ConfigType, TemplateVarsType
 from homeassistant.util import dt as dt_util
 
 from .binary_sensor import SERVICE_BINARY_SENSOR_DESCRIPTIONS
 from .const import CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS, DOMAIN
-from .coordinator import CarburantiDataUpdateCoordinator
 from .entity import _get_available_service_ids, station_id_for_device
 from .price_metadata import finite_price, price_stale_at
-from .runtime import OsservaprezziConfigEntry
 from .schedule import has_valid_opening_hours, is_station_open, station_holidays
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.condition import ConditionCheckerType
+    from homeassistant.helpers.typing import ConfigType, TemplateVarsType
+
+    from .coordinator import CarburantiDataUpdateCoordinator
+    from .runtime import OsservaprezziConfigEntry
 
 if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 10):
     import probatio as vol

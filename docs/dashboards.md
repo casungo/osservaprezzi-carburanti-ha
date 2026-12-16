@@ -6,7 +6,7 @@ Sostituisci gli ID di esempio con quelli del tuo Hub e dei tuoi distributori in 
 
 ## Importa un blueprint
 
-Per i pulsanti di importazione e la configurazione delle notifiche, consulta la [sezione Blueprint](../README.it.md#blueprint).
+Per i pulsanti di importazione e la configurazione delle notifiche, consulta la [sezione Blueprint](../README.md#blueprint).
 
 ## Vista Sezioni con riepilogo, mappa e classifica
 

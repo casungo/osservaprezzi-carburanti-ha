@@ -6,7 +6,7 @@ Replace the sample entity IDs with those for your Hub and stations in **Settings
 
 ## Import a blueprint
 
-See the [Blueprints section](../README.md#blueprints) for import buttons and notification setup.
+See the [Blueprints section](../README.en.md#blueprints) for import buttons and notification setup.
 
 ## Sections view with summary, map, and ranking
 

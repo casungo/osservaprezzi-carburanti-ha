@@ -2,30 +2,72 @@
 
 [🇬🇧 Read in English](./README.en.md)
 
-Integrazione personalizzata per Home Assistant che monitora prezzi, orari e servizi delle stazioni di servizio italiane dalle fonti ufficiali [Osservaprezzi del MIMIT](https://carburanti.mise.gov.it/).
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="custom_components/osservaprezzi_carburanti/brand/logo.png">
+  <img src="custom_components/osservaprezzi_carburanti/brand/dark_logo.png" width="360" alt="Osservaprezzi Carburanti">
+</picture>
 
-Questa guida descrive la v3.0. L’integrazione richiede Home Assistant 2026.3 o successivo.
+[![Release](https://img.shields.io/github/v/release/casungo/osservaprezzi-carburanti-ha)](https://github.com/casungo/osservaprezzi-carburanti-ha/releases/latest)
+[![Richiede Home Assistant 2026.3+](https://img.shields.io/badge/Home%20Assistant-2026.3%2B-18BCF2)](./hacs.json)
+[![Marketplace / HACS](https://img.shields.io/badge/Marketplace%20%2F%20HACS-Install-1689AA)](#installazione)
+[![Verifiche CI](https://github.com/casungo/osservaprezzi-carburanti-ha/actions/workflows/main.yml/badge.svg)](https://github.com/casungo/osservaprezzi-carburanti-ha/actions/workflows/main.yml)
+[![Quality Scale Platinum](https://img.shields.io/badge/Quality%20Scale-Platinum-595F69)](./custom_components/osservaprezzi_carburanti/quality_scale.yaml)
+[![MIT](https://img.shields.io/badge/license-MIT-6B7280)](./LICENSE)
+
+Integrazione custom per Home Assistant che monitora prezzi, orari e servizi dei distributori italiani dalle fonti ufficiali [Osservaprezzi del MIMIT](https://carburanti.mise.gov.it/).
+
+Questa guida descrive la v3.1. L’integrazione richiede Home Assistant 2026.3 o successivo.
 
 ## Anteprima
 
-Prezzi di due stazioni pubbliche mostrati con le schede integrate di Home Assistant:
+Dashboard di Home Assistant con prezzi del gasolio Self, apertura delle stazioni e storico a 30 giorni.
 
-![Dashboard Home Assistant con i prezzi di benzina e gasolio di due stazioni](docs/images/fuel-dashboard.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/fuel-dashboard-light.png">
+  <img src="docs/images/fuel-dashboard.png" alt="Dashboard Carburanti con riepilogo di mercato, classifica, mappa e grafico dei prezzi a 30 giorni">
+</picture>
 
 <details>
-<summary>Ricerca e configurazione di più stazioni</summary>
+<summary>Ricerca e selezione delle stazioni</summary>
 
-Cerca una stazione vicino a casa, a un punto sulla mappa o a una zona di Home Assistant. Puoi anche usare l’anagrafica impianti o inserire l’ID della stazione.
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/setup-methods-light.png">
+  <img src="docs/images/setup-methods.png" alt="I cinque metodi di ricerca delle stazioni">
+</picture>
 
-![Dialogo di configurazione con i metodi di ricerca delle stazioni](docs/images/setup-methods.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/map-picker-light.png">
+  <img src="docs/images/map-picker.png" alt="Selettore di posizione e raggio sulla mappa">
+</picture>
 
-Seleziona una o più stazioni dai risultati in un unico flusso di configurazione:
-
-![Risultati della ricerca di stazioni vicine con due stazioni selezionate](docs/images/station-selection.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/station-selection-light.png">
+  <img src="docs/images/station-selection.png" alt="Risultati della ricerca con tre stazioni selezionate">
+</picture>
 
 </details>
 
-<sub>Immagini acquisite il 3 ottobre 2026 in un profilo demo isolato usando il centro di Roma per la ricerca. Metadati e prezzi provengono dal MIMIT e sono esempi illustrativi, non quotazioni attuali.</sub>
+<details>
+<summary>Hub, dispositivo stazione e opzioni</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/hub-overview-light.png">
+  <img src="docs/images/hub-overview.png" alt="Hub Osservaprezzi Carburanti con le stazioni configurate">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/station-device-light.png">
+  <img src="docs/images/station-device.png" alt="Dispositivo della stazione Testaccio e relative entità">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/hub-options-light.png">
+  <img src="docs/images/hub-options.png" alt="Opzioni dell’hub per aggiornamenti e riepilogo di mercato">
+</picture>
+
+</details>
+
+Schermate su Home Assistant 2026.12.2, con dati dimostrativi ambientati a Roma. [Rigenera le schermate](docs/capture-readme-screenshots.md).
 
 ---
 
@@ -154,12 +196,16 @@ Tutte le azioni sono registrate globalmente sotto `osservaprezzi_carburanti`. Le
 
 | Azione | Risposta | Descrizione |
 | --- | --- | --- |
-| `compare_stations` | Obbligatoria (`stations`, `ranking`) | Confronta le stazioni caricate e restituisce una classifica con `subentry_id` e l’unità di prezzo `unit`. Usa `target:` (incluso `exclude` su HA 2026.11+) per limitare il confronto per entità, dispositivo, area, piano o etichetta. Supporta `fuel_type`, `service_mode` (`any`/`self`/`served`), `exclude_stale`, `only_open`, `quantity` (litri o chilogrammi a seconda del carburante, per calcolare `estimated_total_eur` e `savings_eur`, confrontando solo prezzi con la stessa unità), `sort_by` (`price`/`distance`) e origine (selettore mappa `location` o `zone`). `sort_by: distance` richiede `location` o `zone`. |
-| `refresh_prices` | Opzionale (`refreshed_station_ids`, `refreshed_count`) | Aggiorna tutte le stazioni attive, oppure solo quelle selezionate con `target:` (incluso `exclude`) o `data.station_ids`. Segnala errore se non riesce a recuperare dati aggiornati. |
-| `search_registry` | Obbligatoria (`results`, `result_count`, `registry_updated`, `registry_is_stale`) | Cerca nella copia locale dell’anagrafica impianti con filtri (`municipality`, `province`, `query`, `station_type`) e ricerca facoltativa per vicinanza (selettore mappa `location` o `zone`, con `radius_km`), fino a `limit` (1–50), indicando le stazioni già configurate. Se ometti `radius_km`, la ricerca usa il valore di `location.radius` (in metri) se presente e valido, altrimenti 5 km. I risultati per vicinanza includono `distance_km`. |
-| `force_csv_update` | Nessuna | Solo amministratori. Scarica subito l’anagrafica impianti ufficiale del MIMIT e aggiorna tutte le stazioni caricate. |
-| `clear_cache` | Nessuna | Solo amministratori. Svuota la cache dell’anagrafica impianti, scarica una copia nuova e aggiorna tutte le stazioni caricate. |
+| `compare_stations` | Obbligatoria (`stations`, `ranking`, `summary`) | Confronta le stazioni caricate e restituisce una classifica con `subentry_id`, `unit`, coordinate, link, apertura, variazione, minimo a 30 giorni e riepilogo `summary`. Supporta `target:` (incluso `exclude` su HA 2026.11+), `station_ids`, `limit` (1–100), `fuel_type`, `fuel_family`, `service_mode`, `brands`, `exclude_brands`, `station_type`, `required_services`, `exclude_stale`, `exclude_suspect`, `only_open`, `open_for_minutes`, `quantity`, `consumption_per_100km`, `round_trip`, `use_vehicle_profile`, origine (`origin_entity`, `location` o `zone`) e `sort_by` (`price`/`distance`/`net_cost`/`vs_avg_30d`/`freshness`). |
+| `refresh_prices` | Opzionale (`refreshed_station_ids`, `refreshed_count`) | Aggiorna tutte le stazioni attive o quelle selezionate con `target:` o `station_ids`. Con `continue_on_error: true`, restituisce anche `failed_station_ids` e `failed_count`. |
+| `search_registry` | Obbligatoria (`results`, `result_count`, `total_matches`, `truncated`, `registry_updated`, `registry_is_stale`) | Cerca nell’anagrafica impianti locale in cache per testo, comune, provincia, tipo, marchio, vicinanza (`origin_entity`, `location`, `zone`, `radius_km`) o corridoio (`origin`, `destination`, `corridor_width_km`), con `exclude_configured` e `limit` (1–50). |
+| `preview_station` | Obbligatoria | Recupera i dati MIMIT aggiornati di un `station_id` e li completa con la scheda dell’anagrafica locale senza creare una sottovoce. |
+| `get_price_history` | Obbligatoria | Restituisce i prezzi giornalieri salvati per le stazioni e i carburanti selezionati, con filtri facoltativi `fuel_type` e `service_mode`. |
+| `force_csv_update` | Nessuna | Solo amministratori. Scarica subito il CSV ufficiale dell’anagrafica impianti MIMIT e aggiorna tutte le stazioni caricate. |
+| `clear_cache` | Nessuna | Solo amministratori. Svuota la cache CSV condivisa, scarica una copia nuova e aggiorna tutte le stazioni caricate. |
+| `clear_station_cache` | Nessuna | Solo amministratori. Elimina la copia locale e azzera lo storico prezzi delle stazioni caricate indicate in `station_ids`. |
 
+La [guida per Assist e gli annunci vocali](./docs/assist.md) include un’automazione e due script in italiano.
 <details>
 <summary>Esempi YAML per le azioni</summary>
 
@@ -224,14 +270,35 @@ Ogni dispositivo stazione espone anche automazioni native di dispositivo in Home
 
 ### Blueprint
 
-In [`blueprints/automation/osservaprezzi_carburanti/`](./blueprints/automation/osservaprezzi_carburanti/) trovi quattro blueprint pronti all'uso:
+Importa il blueprint nella lingua che preferisci. Puoi anche copiare i file nella directory `<config>/blueprints/automation/osservaprezzi_carburanti/` della tua installazione.
 
-- **`station_price_change_alert.yaml`** — notifica quando l’entità **Variazione prezzo** (`event.*`) di una stazione segnala un calo o un aumento, con filtri per carburante, modalità di servizio, prezzo obiettivo e variazione minima.
-- **`fuel_price_drop_alert.yaml`** — notifica quando un prezzo scende sotto una soglia o di una variazione minima tramite `osservaprezzi_carburanti_price_changed`. Puoi filtrare per ID stazione, carburante e modalità di servizio.
-- **`cheapest_station_digest.yaml`** — invia una classifica programmata tramite `osservaprezzi_carburanti.compare_stations`. Usa `target_stations` per limitare il confronto alle stazioni selezionate e `quantity` (litri o kg) per stimare costo e risparmio. Imposta il numero massimo di risultati e ordina per prezzo o distanza da una zona o posizione sulla mappa.
-- **`market_summary_price_alert.yaml`** — invia una notifica quando il valore di un sensore del riepilogo di mercato selezionato scende sotto una soglia.
+| Blueprint | Descrizione | Italiano | English |
+| --- | --- | --- | --- |
+| Calo del prezzo | Filtra per distributore, ID Osservaprezzi, carburante e modalità di servizio. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Ffuel_price_drop_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Ffuel_price_drop_alert.yaml) |
+| Variazione del prezzo di un distributore | Usa l’entità Variazione prezzo del distributore e filtra per soglia o variazione minima. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fstation_price_change_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fstation_price_change_alert.yaml) |
+| Classifica programmata | Ordina per prezzo o distanza. Indica una quantità per stimare costo e risparmio. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fcheapest_station_digest.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fcheapest_station_digest.yaml) |
+| Prezzo sotto soglia nel riepilogo di mercato | Avvisa quando il sensore scelto scende sotto la soglia. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fmarket_summary_price_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fmarket_summary_price_alert.yaml) |
+| Minimo a 30 giorni | Avvisa al minimo a 30 giorni, con filtro facoltativo per l’apertura. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fthirty_day_low_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fthirty_day_low_alert.yaml) |
+| Assistente al rifornimento | Trova un distributore aperto ed economico quando il livello di carburante è basso. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Flow_fuel_refuel_assistant.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Flow_fuel_refuel_assistant.yaml) |
+| Cambio del distributore più economico | Avvisa quando cambia il distributore indicato dal sensore Più economico. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fcheapest_station_changed_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fcheapest_station_changed_alert.yaml) |
+| Prezzi obsoleti | Controlla ogni giorno l’età dei prezzi selezionati. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fstale_prices_alert.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fstale_prices_alert.yaml) |
+| Riepilogo settimanale dei prezzi | Confronta il minimo con la media della rilevazione settimanale. | [![Importa Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fweekly_price_recap.yaml) | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcasungo%2Fosservaprezzi-carburanti-ha%2Fblob%2Fmaster%2Fblueprints%2Fautomation%2Fosservaprezzi_carburanti%2Fen%2Fweekly_price_recap.yaml) |
 
-Copia i file in `<config>/blueprints/automation/osservaprezzi_carburanti/` nella tua configurazione di Home Assistant, crea le automazioni dai blueprint e usa `{{ message }}` nell'azione di notifica.
+Negli avvisi di calo e di variazione, imposta l’orario di silenzio anche a cavallo della mezzanotte. Gli orari uguali disattivano il silenzio. Per limitare la frequenza degli avvisi, imposta l’intervallo minimo in minuti per ciascuna automazione.
+
+In **Azione di notifica**, usa `{{ title }}` e `{{ message }}`. Puoi personalizzare il testo nell’input **Modello del messaggio** usando `{{ default_message }}`, `{{ title }}` e `{{ maps_url }}`. Il link a Google Maps richiede il sensore **Posizione** del distributore. Per classifiche e riepiloghi il link punta al primo distributore.
+
+Per la [Companion App](https://companion.home-assistant.io/docs/notifications/notifications-basic/#opening-a-url), sostituisci `notify.mobile_app_mio_telefono` con l’azione del tuo telefono. Toccando la notifica si apre Google Maps se il link è disponibile, altrimenti si apre la dashboard predefinita.
+
+```yaml
+- action: notify.mobile_app_mio_telefono
+  data:
+    title: "{{ title }}"
+    message: "{{ message }}"
+    data:
+      url: "{{ maps_url or '/lovelace/0' }}"
+      clickAction: "{{ maps_url or '/lovelace/0' }}"
+```
 
 ---
 

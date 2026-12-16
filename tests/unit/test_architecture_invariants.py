@@ -126,10 +126,12 @@ def test_hacs_blueprint_and_manifest_metadata() -> None:
         document = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)  # noqa: S506
         metadata = document["blueprint"]
         assert metadata["homeassistant"]["min_version"] == hacs["homeassistant"], path
-        assert path.relative_to(blueprint_root).parts[:-1] == (
+        rel_parts = path.relative_to(blueprint_root).parts
+        assert rel_parts[:2] == (
             metadata["domain"],
             manifest["domain"],
         ), path
+        assert rel_parts[2:-1] in {(), ("en",)}, path
 
 
 def test_quality_scale_rules() -> None:

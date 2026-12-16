@@ -10,8 +10,6 @@ clear_station_cache:
           multiple: true
 compare_stations:
   target:
-    device:
-      integration: osservaprezzi_carburanti
     entity:
       integration: osservaprezzi_carburanti
   fields:
@@ -93,8 +91,6 @@ compare_stations:
             domain: zone
 refresh_prices:
   target:
-    device:
-      integration: osservaprezzi_carburanti
     entity:
       integration: osservaprezzi_carburanti
   fields:

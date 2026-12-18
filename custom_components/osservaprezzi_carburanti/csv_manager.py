@@ -165,9 +165,16 @@ class CSVStationManager:
             self._cancel_eviction = None
 
     def async_close(self) -> None:
-        """Cancel idle eviction when the shared registry owner is removed."""
+        """Cancel idle eviction and release cached registry data on close."""
         self._closed = True
         self._cancel_eviction_timer()
+        self._stations_cache = {}
+        self._pinned_stations.clear()
+        self._absent_station_ids.clear()
+        self._snapshot_cache = None
+        self._snapshot_source = None
+        self._province_index = None
+        self._listeners.clear()
 
     def _schedule_eviction(self) -> None:
         if self._closed or not self._stations_cache:

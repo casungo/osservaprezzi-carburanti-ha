@@ -196,9 +196,13 @@ async def _async_release_stations(stations: dict[str, StationRuntimeData]) -> No
     for station in released:
         if station.listener is not None:
             station.listener()
+            station.listener = None
         if station.coordinator_listener is not None:
             station.coordinator_listener()
+            station.coordinator_listener = None
+        station.schedule_listener = None
         await _async_cancel_initial_refresh(station.initial_refresh_task)
+        station.initial_refresh_task = None
         await station.coordinator.async_shutdown()
 
 

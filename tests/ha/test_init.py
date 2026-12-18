@@ -771,3 +771,81 @@ async def test_refresh_button_is_translated_and_targets_its_station(hass, monkey
     )
     assert hass.states.get(entity_id).state != "unavailable"
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_reload_releases_csv_cache_and_market_summary_references(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    """Release CSV caches and MarketSummaryState cycles immediately on reload/unload."""
+    import weakref
+
+    from homeassistant.config_entries import ConfigSubentryData
+
+    from custom_components.osservaprezzi_carburanti import sensor as sensor_mod
+    from custom_components.osservaprezzi_carburanti.const import (
+        HUB_UNIQUE_ID,
+        SUBENTRY_TYPE_STATION,
+    )
+    from custom_components.osservaprezzi_carburanti.models import StationRecord
+
+    monkeypatch.setattr(
+        "custom_components.osservaprezzi_carburanti.coordinator.fetch_station_data",
+        AsyncMock(return_value=_station_payload()),
+    )
+    monkeypatch.setattr(CSVStationManager, "async_load_metadata", AsyncMock())
+    monkeypatch.setattr(CSVStationManager, "async_initialize", AsyncMock(return_value=True))
+
+    markets: weakref.WeakSet[sensor_mod.MarketSummaryState] = weakref.WeakSet()
+    original_init = sensor_mod.MarketSummaryState.__init__
+
+    def track_market(self, *args, **kwargs) -> None:
+        original_init(self, *args, **kwargs)
+        markets.add(self)
+
+    monkeypatch.setattr(sensor_mod.MarketSummaryState, "__init__", track_market)
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=3,
+        unique_id=HUB_UNIQUE_ID,
+        title="Osservaprezzi",
+        data={},
+        options={"market_summary_enabled": True},
+        subentries_data=[
+            ConfigSubentryData(
+                data={CONF_STATION_ID: STATION_ID},
+                subentry_type=SUBENTRY_TYPE_STATION,
+                title=STATION_ID,
+                unique_id=STATION_ID,
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    first_manager = hass.data[DATA_KEY].csv_manager
+    assert first_manager is not None
+    record = StationRecord(id=STATION_ID, name="Station", province="RM")
+    first_manager._stations_cache = {STATION_ID: record}
+    first_manager._pinned_stations = {STATION_ID: record}
+    first_manager._snapshot_cache = (record,)
+    first_manager._snapshot_source = first_manager._stations_cache
+    first_manager._province_index = {"rm": [0]}
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # The unloaded CSV manager released its registry cache and listeners immediately.
+    assert first_manager._stations_cache == {}
+    assert first_manager._pinned_stations == {}
+    assert first_manager._snapshot_cache is None
+    assert first_manager._snapshot_source is None
+    assert first_manager._province_index is None
+    assert first_manager._listeners == []
+    # Only the active MarketSummaryState remains alive without needing manual GC.
+    assert len(markets) == 1
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(markets) == 0

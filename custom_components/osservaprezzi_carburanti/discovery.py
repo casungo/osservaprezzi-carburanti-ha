@@ -8,6 +8,7 @@ from math import asin, cos, degrees, hypot, isfinite, pi, radians, sin, sqrt
 from typing import TYPE_CHECKING
 
 from .data_helpers import as_coordinate
+from .models import StationRecord
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
@@ -59,7 +60,12 @@ def _station_sort_id(station_id: str) -> tuple[int, int | str]:
 
 def normalize_search_text(value: object) -> str:
     """Normalize text for accent-insensitive local matching."""
-    text = unicodedata.normalize("NFKD", str(value or ""))
+    if not value:
+        return ""
+    raw = str(value)
+    if raw.isascii():
+        return raw.casefold()
+    text = unicodedata.normalize("NFKD", raw)
     return "".join(
         character for character in text if not unicodedata.combining(character)
     ).casefold()
@@ -67,6 +73,8 @@ def normalize_search_text(value: object) -> str:
 
 def station_type_matches(value: object, station_type: str) -> bool:
     """Match a registry station type regardless of capitalization or accents."""
+    if not station_type:
+        return True
     wanted = normalize_search_text(station_type).strip()
     if not wanted:
         return True
@@ -119,9 +127,10 @@ def _station_matches_filters(
         if text_filter not in searchable:
             return False
 
-    return station_type_matches(station.get("station_type"), station_type or "") and (
-        not (brands or exclude_brands)
-        or brand_matches(station.get("brand"), brands, exclude_brands)
+    if station_type and not station_type_matches(station.get("station_type"), station_type):
+        return False
+    return not (brands or exclude_brands) or brand_matches(
+        station.get("brand"), brands, exclude_brands
     )
 
 
@@ -129,6 +138,8 @@ def _candidate_from_station(
     station: Mapping[str, object],
     *,
     distance_km: float | None,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> StationCandidate | None:
     """Build a candidate from a valid registry station."""
     station_id_value = station.get("id")
@@ -149,8 +160,10 @@ def _candidate_from_station(
         province=_optional_text(station.get("province")),
         station_type=_optional_text(station.get("station_type")),
         distance_km=distance_km,
-        latitude=as_coordinate(station.get("latitude"), -90, 90),
-        longitude=as_coordinate(station.get("longitude"), -180, 180),
+        latitude=as_coordinate(station.get("latitude"), -90, 90) if latitude is None else latitude,
+        longitude=(
+            as_coordinate(station.get("longitude"), -180, 180) if longitude is None else longitude
+        ),
     )
 
 
@@ -210,35 +223,69 @@ def find_nearby_stations(
     province_filter = normalize_search_text(province).strip()
     normalized_text_filter = normalize_search_text(text_filter).strip() or None
     normalized_station_type = normalize_search_text(station_type).strip() or None
+    has_filters = bool(
+        municipality_filter
+        or province_filter
+        or normalized_text_filter
+        or normalized_station_type
+        or included
+        or excluded
+    )
     # Expand slightly to avoid excluding points on the boundary due to rounding.
     angular_radius = min(radius_km, pi * EARTH_RADIUS_KM) / EARTH_RADIUS_KM
     latitude_span = degrees(angular_radius) + 1e-9
-    if abs(origin_latitude) + latitude_span >= 90:
-        longitude_span = 180.0
+    if destination is None:
+        min_latitude = max(-90.0, origin_latitude - latitude_span)
+        max_latitude = min(90.0, origin_latitude + latitude_span)
+        if abs(origin_latitude) + latitude_span >= 90:
+            longitude_span = 180.0
+        else:
+            longitude_span = (
+                degrees(asin(sin(angular_radius) / cos(radians(origin_latitude)))) + 1e-9
+            )
+        wraps_longitude = (
+            longitude_span >= 180.0
+            or origin_longitude - longitude_span < -180.0
+            or origin_longitude + longitude_span > 180.0
+        )
+        min_longitude = origin_longitude - longitude_span
+        max_longitude = origin_longitude + longitude_span
     else:
-        longitude_span = degrees(asin(sin(angular_radius) / cos(radians(origin_latitude)))) + 1e-9
+        min_latitude = max(-90.0, min(origin_latitude, destination[0]) - latitude_span)
+        max_latitude = min(90.0, max(origin_latitude, destination[0]) + latitude_span)
+        longitude_span = 180.0
+        wraps_longitude = True
+        min_longitude = -180.0
+        max_longitude = 180.0
+
     candidates: list[StationCandidate] = []
     for station in stations:
-        if not _station_matches_filters(
-            station,
-            municipality=municipality_filter,
-            province=province_filter,
-            text_filter=normalized_text_filter,
-            station_type=normalized_station_type,
-            brands=included,
-            exclude_brands=excluded,
-        ):
+        if type(station) is StationRecord:
+            raw_latitude = station.latitude
+            raw_longitude = station.longitude
+        else:
+            raw_latitude = station.get("latitude")
+            raw_longitude = station.get("longitude")
+
+        if type(raw_latitude) is float or type(raw_latitude) is int:
+            if not min_latitude <= raw_latitude <= max_latitude:
+                continue
+            station_latitude = float(raw_latitude)
+        else:
             continue
-        station_latitude = as_coordinate(station.get("latitude"), -90, 90)
-        station_longitude = as_coordinate(station.get("longitude"), -180, 180)
-        if station_latitude is None or station_longitude is None:
+
+        if type(raw_longitude) is float or type(raw_longitude) is int:
+            if not -180.0 <= raw_longitude <= 180.0:
+                continue
+            station_longitude = float(raw_longitude)
+        else:
             continue
 
         if destination is None:
-            if abs(station_latitude - origin_latitude) > latitude_span:
-                continue
-            longitude_delta = abs((station_longitude - origin_longitude + 180) % 360 - 180)
-            if longitude_delta > longitude_span:
+            if not wraps_longitude:
+                if not min_longitude <= station_longitude <= max_longitude:
+                    continue
+            elif abs((station_longitude - origin_longitude + 180) % 360 - 180) > longitude_span:
                 continue
             distance_km = haversine_distance_km(
                 origin_latitude, origin_longitude, station_latitude, station_longitude
@@ -252,7 +299,23 @@ def find_nearby_stations(
         if distance_km > radius_km:
             continue
 
-        candidate = _candidate_from_station(station, distance_km=distance_km)
+        if has_filters and not _station_matches_filters(
+            station,
+            municipality=municipality_filter,
+            province=province_filter,
+            text_filter=normalized_text_filter,
+            station_type=normalized_station_type,
+            brands=included,
+            exclude_brands=excluded,
+        ):
+            continue
+
+        candidate = _candidate_from_station(
+            station,
+            distance_km=distance_km,
+            latitude=station_latitude,
+            longitude=station_longitude,
+        )
         if candidate is not None:
             candidates.append(candidate)
 

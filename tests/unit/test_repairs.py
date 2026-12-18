@@ -99,3 +99,62 @@ def test_repair_resolves_station_id_only_within_the_original_hub():
     assert flow._find_station() is None
     flow.async_create_entry = MagicMock(return_value="done")
     assert asyncio.run(flow.async_step_remove_station({})) == "done"
+
+
+def test_repair_flow_missing_station_and_previous_location_paths(monkeypatch):
+    # Missing station exits cleanly across init, replace_station, configured IDs, and create.
+    missing_flow = repairs.StationNotFoundRepairFlow("hub", "missing", "station_not_found_missing")
+    missing_flow.hass = SimpleNamespace(
+        config_entries=SimpleNamespace(async_entries=lambda domain: [])
+    )
+    missing_flow.async_create_entry = MagicMock(return_value="done")
+    assert asyncio.run(missing_flow.async_step_init()) == "done"
+    assert asyncio.run(missing_flow.async_step_replace_station()) == "done"
+    assert missing_flow._configured_station_ids() == set()
+    assert asyncio.run(missing_flow._async_create_selected_stations(["10"], {})) == "done"
+
+    # When previous station data with coordinates exists in runtime coordinator,
+    # init offers near_previous_location and near_previous_location forwards to coordinates.
+    subentry = SimpleNamespace(
+        subentry_id="sub1",
+        subentry_type="station",
+        title="Old Station",
+        data={"station_id": "10"},
+    )
+    coordinator = SimpleNamespace(
+        data={
+            "station_info": {
+                "id": "10",
+                "address": "Via Roma 1",
+                "municipality": "Roma",
+                "province": "RM",
+                "latitude": 41.9,
+                "longitude": 12.5,
+            }
+        }
+    )
+    entry = SimpleNamespace(
+        entry_id="hub",
+        subentries={"sub1": subentry},
+        runtime_data=SimpleNamespace(stations={"sub1": SimpleNamespace(coordinator=coordinator)}),
+    )
+    flow = repairs.StationNotFoundRepairFlow("hub", "sub1", "station_not_found_sub1")
+    flow.hass = SimpleNamespace(
+        config_entries=SimpleNamespace(async_entries=lambda domain: [entry])
+    )
+    flow.async_show_menu = MagicMock(return_value="menu")
+    flow.async_step_coordinates = AsyncMock(return_value="coords")
+
+    assert asyncio.run(flow.async_step_init()) == "menu"
+    assert flow.async_show_menu.call_args.kwargs["menu_options"] == [
+        "near_previous_location",
+        "replace_station",
+        "remove_station",
+    ]
+    assert asyncio.run(flow.async_step_near_previous_location()) == "coords"
+    assert flow._search_inputs["coordinates"]["location"]["latitude"] == 41.9
+
+    # Without a previous location, near_previous_location falls back to replace_station.
+    flow._previous_station = None
+    assert asyncio.run(flow.async_step_near_previous_location()) == "menu"
+    assert flow.async_show_menu.call_args.kwargs["step_id"] == "replace_station"

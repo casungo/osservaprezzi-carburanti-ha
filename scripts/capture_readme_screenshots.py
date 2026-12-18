@@ -342,23 +342,28 @@ def dashboard(
     return {"views": [view]}, list(diesel.values())
 
 
-def capture(page: Any, output: Path, language: str) -> None:
+def capture(page: Any, output: Path, language: str, theme: str = "dark") -> None:
     strings = json.loads(
         (ROOT / "custom_components" / DOMAIN / "translations" / f"{language}.json").read_text()
     )
     menu = strings["config"]["step"]["user"]["menu_options"]
     output.mkdir(parents=True, exist_ok=True)
+    suffix = "-light" if theme == "light" else ""
+
+    def shot_path(stem: str) -> Path:
+        return output / f"{stem}{suffix}.png"
+
     submit = page.locator('ha-button[slot="primaryAction"]:visible')
     flow_dialog = page.locator("dialog:visible").last
 
     start_flow(page, language, menu)
-    flow_dialog.screenshot(path=output / "setup-methods.png")
+    flow_dialog.screenshot(path=shot_path("setup-methods"))
 
     page.get_by_role("button", name=menu["coordinates"], exact=True).first.click()
     page.locator("ha-selector-location").first.wait_for()
     page.locator(".maplibregl-canvas, .leaflet-tile-loaded").first.wait_for()
     page.wait_for_timeout(1500)
-    flow_dialog.screenshot(path=output / "map-picker.png")
+    flow_dialog.screenshot(path=shot_path("map-picker"))
     close_dialog(page)
 
     start_flow(page, language, menu)
@@ -382,8 +387,19 @@ def capture(page: Any, output: Path, language: str) -> None:
         if not box.is_checked():
             raise RuntimeError(f"station {station_id} could not be selected")
     page.wait_for_timeout(800)
-    flow_dialog.screenshot(path=output / "station-selection.png")
+    flow_dialog.screenshot(path=shot_path("station-selection"))
     submit.last.click()
+    confirm_title = strings["config"]["step"].get("confirm_stations", {}).get("title")
+    if confirm_title:
+        confirm_heading = page.get_by_text(confirm_title, exact=True)
+        for _ in range(15):
+            if confirm_heading.count():
+                submit.last.click()
+                break
+            entries = ws(page, "config_entries/get")
+            if any(entry["domain"] == DOMAIN for entry in entries):
+                break
+            page.wait_for_timeout(1000)
     for _ in range(30):
         page.wait_for_timeout(1000)
         entries = ws(page, "config_entries/get")
@@ -406,7 +422,7 @@ def capture(page: Any, output: Path, language: str) -> None:
     page.goto(f"/config/integrations/integration/{DOMAIN}")
     page.get_by_text("Testaccio", exact=True).first.wait_for()
     page.wait_for_timeout(1500)
-    page.screenshot(path=output / "hub-overview.png")
+    page.screenshot(path=shot_path("hub-overview"))
     devices = ws(page, "config/device_registry/list")
     device = next(
         device for device in devices if [DOMAIN, str(STATIONS[0][0])] in device["identifiers"]
@@ -414,7 +430,7 @@ def capture(page: Any, output: Path, language: str) -> None:
     page.goto(f"/config/devices/device/{device['id']}")
     page.get_by_text("Self", exact=False).first.wait_for()
     page.wait_for_timeout(1500)
-    page.screenshot(path=output / "station-device.png")
+    page.screenshot(path=shot_path("station-device"))
 
     page.goto(f"/config/integrations/integration/{DOMAIN}")
     page.get_by_text("Testaccio", exact=True).first.wait_for()
@@ -422,7 +438,7 @@ def capture(page: Any, output: Path, language: str) -> None:
     page.get_by_role("button", name=configure).first.click()
     page.get_by_text(strings["options"]["step"]["init"]["title"], exact=True).first.wait_for()
     page.wait_for_timeout(1200)
-    page.locator("dialog:visible").last.screenshot(path=output / "hub-options.png")
+    page.locator("dialog:visible").last.screenshot(path=shot_path("hub-options"))
 
     entries = ws(page, "config/entity_registry/list")
     entities = {entry["unique_id"]: entry for entry in entries if entry["platform"] == DOMAIN}
@@ -456,7 +472,7 @@ def capture(page: Any, output: Path, language: str) -> None:
     section_box = page.locator("hui-section").last.bounding_box()
     if section_box:
         page.screenshot(
-            path=output / "fuel-dashboard.png",
+            path=shot_path("fuel-dashboard"),
             clip={
                 "x": 0,
                 "y": 0,
@@ -465,7 +481,7 @@ def capture(page: Any, output: Path, language: str) -> None:
             },
         )
     else:
-        page.screenshot(path=output / "fuel-dashboard.png")
+        page.screenshot(path=shot_path("fuel-dashboard"))
 
 
 def main() -> None:
@@ -497,7 +513,7 @@ def main() -> None:
             page = context.new_page()
             page.set_default_timeout(60000)
             try:
-                capture(page, args.output, args.language)
+                capture(page, args.output, args.language, args.theme)
             except Exception:
                 print(page.url, page.locator("body").aria_snapshot()[:8000])
                 page.screenshot(path="/tmp/osserva-debug.png")

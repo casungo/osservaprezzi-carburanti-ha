@@ -234,3 +234,46 @@ async def test_station_device_automations(hass, monkeypatch):
         "station_closed",
         "station_opened",
     ]
+
+    # Non-service condition capabilities return an empty dict.
+    assert (
+        await device_condition.async_get_condition_capabilities(hass, conditions_by_type["is_open"])
+        == {}
+    )
+
+    # Price freshness conditions evaluate against the station's stale threshold.
+    is_stale = device_condition.async_condition_from_config(
+        hass, conditions_by_type["is_price_stale"]
+    )
+    has_fresh = device_condition.async_condition_from_config(
+        hass, conditions_by_type["has_fresh_prices"]
+    )
+    # _station_payload has an old 2025 insertDate relative to monday (2026-11-30).
+    assert is_stale(hass) is True
+    assert has_fresh(hass) is False
+
+    fresh_data = deepcopy(station.coordinator.data)
+    assert fresh_data is not None
+    for fuel in fresh_data["fuels"].values():
+        fuel["last_update"] = "2026-11-30T10:00:00+00:00"
+    station.coordinator.async_set_updated_data(fresh_data)
+    assert is_stale(hass) is False
+    assert has_fresh(hass) is True
+
+    # Unknown device returns False for conditions and raises for actions.
+    unknown_check = device_condition.async_condition_from_config(
+        hass,
+        {"condition": "device", "domain": DOMAIN, "device_id": "missing-device", "type": "is_open"},
+    )
+    assert unknown_check(hass) is False
+    assert device_condition._has_prices(SimpleNamespace(data=None), "has_fresh_prices") is False
+
+    from homeassistant.components.device_automation.exceptions import InvalidDeviceAutomationConfig
+
+    with pytest.raises(InvalidDeviceAutomationConfig):
+        await async_call_action_from_config(
+            hass,
+            {"device_id": "missing-device", "domain": DOMAIN, "type": "refresh_prices"},
+            {},
+            context,
+        )

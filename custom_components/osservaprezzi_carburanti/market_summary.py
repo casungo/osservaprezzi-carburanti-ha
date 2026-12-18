@@ -148,11 +148,13 @@ class MarketSummaryState:
 
     @callback
     def async_stop(self) -> None:
-        """Cancel pending refresh and expiry callbacks on unload."""
+        """Cancel pending refresh and expiry callbacks and release references on unload."""
         if self._pending_refresh is not None:
             self._pending_refresh.cancel()
             self._pending_refresh = None
         self.cancel_expiry()
+        self.entities.clear()
+        self.coordinators.clear()
 
     @callback
     def cancel_expiry(self) -> None:

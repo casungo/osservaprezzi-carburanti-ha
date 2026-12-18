@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0-beta.2] - 2026-12-18
+
+Second beta pre-release of the `3.1.0` series, focused on discovery performance, reload memory
+cleanup, test coverage, and updated README screenshots ahead of the stable `3.1.0` release.
+
+### Changed
+
+- **Faster nearby & registry search:** `find_nearby_stations` now validates coordinates and
+  applies the latitude/longitude bounding box (and corridor latitude bounds) before running text,
+  brand, and station-type filters, with an ASCII fast-path in `normalize_search_text` and direct
+  slot access on `StationRecord`. Median `nearby_search_ms` drops from `37.6 ms` (`v3.0.0`) to
+  `9.7 ms` (`-74.3%`), and `search_service_ms` drops from `54.8 ms` to `10.4 ms` (`-81.0%`).
+- **Updated README screenshots:** Regenerated all 14 Italian dark/light screenshots in
+  `docs/images/` against the `3.1.0` UI (collapsible options sections, event entity, and new
+  diagnostic sensors) with lossless `oxipng` compression (`-25.1%`) and updated
+  `scripts/capture_readme_screenshots.py` for the `confirm_stations` step and `--theme light`
+  filename suffixes.
+- **Expanded test coverage:** Brought every integration module above 92% combined branch coverage
+  (97% overall), adding targeted tests for `cron_helper`, `runtime`, `csv_cache`, `repairs`,
+  `device_condition`, `device_action`, `config_flow`, `discovery`, and reload cleanup.
+
+### Fixed
+
+- **Immediate memory release on Hub reload/unload:** `CSVStationManager.async_close()` now clears
+  all in-memory station caches, snapshots, indices, and listeners; `MarketSummaryState.async_stop()`
+  breaks the entity/coordinator reference cycle; and `_async_release_stations()` clears stored
+  listener and task references. Reload RSS growth drops by `60.3%` vs `v3.0.0` (`105.0 MiB` →
+  `41.7 MiB`) with a `22.4%` lower process peak.
+
 ## [3.1.0-beta.1] - 2026-12-16
 
 First beta pre-release of the `3.1.0` series, integrating improvements across product features,

@@ -428,3 +428,109 @@ def test_find_nearby_stations_brand_filters_ignore_case_and_accents() -> None:
         stations, latitude=41.9, longitude=12.5, radius_km=5, exclude_brands=("ÈSSO",), limit=20
     )
     assert tuple(candidate.station_id for candidate in excluded) == ("2",)
+
+
+def test_find_nearby_stations_skips_filters_outside_bounding_box_and_radius(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from custom_components.osservaprezzi_carburanti import discovery
+    from custom_components.osservaprezzi_carburanti.models import StationRecord
+
+    seen_ids: list[str] = []
+    original_matches = discovery._station_matches_filters
+
+    def tracked_matches(station, **kwargs):
+        seen_ids.append(str(station.get("id")))
+        return original_matches(station, **kwargs)
+
+    monkeypatch.setattr(discovery, "_station_matches_filters", tracked_matches)
+
+    stations = (
+        StationRecord(
+            id="inside_match",
+            name="Eni Roma",
+            brand="Eni",
+            station_type="Stradale",
+            municipality="Roma",
+            province="RM",
+            latitude=41.901,
+            longitude=12.501,
+        ),
+        StationRecord(
+            id="inside_wrong_brand",
+            name="IP Roma",
+            brand="IP",
+            station_type="Stradale",
+            municipality="Roma",
+            province="RM",
+            latitude=41.902,
+            longitude=12.502,
+        ),
+        StationRecord(
+            id="far_north",
+            name="Eni Milano",
+            brand="Eni",
+            station_type="Stradale",
+            municipality="Milano",
+            province="MI",
+            latitude=45.4642,
+            longitude=9.19,
+        ),
+        StationRecord(
+            id="far_east",
+            name="Eni Bari",
+            brand="Eni",
+            station_type="Stradale",
+            municipality="Bari",
+            province="BA",
+            latitude=41.9,
+            longitude=16.8719,
+        ),
+        StationRecord(
+            id="missing_coords",
+            name="Eni No Coords",
+            brand="Eni",
+            station_type="Stradale",
+        ),
+    )
+
+    result = find_nearby_stations(
+        stations,
+        latitude=41.9,
+        longitude=12.5,
+        radius_km=5,
+        limit=10,
+        brands=("eni",),
+        exclude_brands=("ip",),
+        station_type="stradale",
+    )
+
+    assert [candidate.station_id for candidate in result] == ["inside_match"]
+    assert seen_ids == ["inside_match", "inside_wrong_brand"]
+
+    seen_ids.clear()
+    unfiltered = find_nearby_stations(
+        stations,
+        latitude=41.9,
+        longitude=12.5,
+        radius_km=5,
+        limit=10,
+    )
+    assert [candidate.station_id for candidate in unfiltered] == [
+        "inside_match",
+        "inside_wrong_brand",
+    ]
+    assert seen_ids == []
+
+    seen_ids.clear()
+    corridor = find_nearby_stations(
+        stations,
+        latitude=41.9,
+        longitude=12.4,
+        destination=(41.9, 12.6),
+        radius_km=5,
+        limit=10,
+        brands=("eni",),
+    )
+    assert [candidate.station_id for candidate in corridor] == ["inside_match"]
+    assert seen_ids == ["inside_match", "inside_wrong_brand"]

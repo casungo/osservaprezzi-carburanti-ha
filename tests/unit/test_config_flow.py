@@ -759,3 +759,150 @@ def test_hub_options_offer_reported_and_saved_fuels(monkeypatch):
         "Metano",
         "Diesel+",
     ]
+
+
+def test_normalize_station_id_and_section_fallback(monkeypatch):
+    from custom_components.osservaprezzi_carburanti import config_flow
+
+    assert (
+        config_flow._normalize_station_id(
+            " https://carburanti.mise.gov.it/ospzSearch/dettaglio/54233/ "
+        )
+        == "54233"
+    )
+    assert (
+        config_flow._normalize_station_id(
+            "http://carburanti.mimit.gov.it/ospzSearch/dettaglio/12345"
+        )
+        == "12345"
+    )
+    for bad_url in (
+        "https://example.com/ospzSearch/dettaglio/12345",
+        "https://carburanti.mise.gov.it/other/12345",
+        "ftp://carburanti.mise.gov.it/ospzSearch/dettaglio/12345",
+        "http://[::1",
+    ):
+        with pytest.raises(config_flow.InvalidStation):
+            config_flow._normalize_station_id(bad_url)
+
+    monkeypatch.setattr(config_flow.data_entry_flow, "section", None, raising=False)
+    raw_fields = {"a": str}
+    assert config_flow._section_fields("advanced_filters", raw_fields) is raw_fields
+
+
+def test_custom_cron_form_rejects_too_frequent_and_handles_invalid_default():
+    from custom_components.osservaprezzi_carburanti import config_flow
+
+    saved, errors, placeholders = config_flow._custom_cron_form(
+        "0 8 * * *", {CONF_CRON_EXPRESSION: "*/5 * * * *"}
+    )
+    assert saved is None
+    assert errors == {CONF_CRON_EXPRESSION: "cron_too_frequent"}
+    assert placeholders["next_runs"] != "—"
+
+    # Invalid stored cron with no user submission shows placeholder without error.
+    saved, errors, placeholders = config_flow._custom_cron_form("not-a-cron", None)
+    assert saved is None
+    assert errors == {}
+    assert placeholders == {"next_runs": "—"}
+
+
+def test_confirm_stations_and_multi_station_id_input(monkeypatch):
+    from custom_components.osservaprezzi_carburanti import config_flow
+
+    flow = OsservaprezziCarburantiConfigFlow()
+    flow.hass = MagicMock()
+    flow.async_show_form = MagicMock(side_effect=lambda **kwargs: kwargs)
+    flow._pending_stations = {
+        "10": {
+            "name": "Station Ten",
+            "payload": {"fuels": [{"name": "Benzina"}, {"name": "Gasolio"}]},
+        }
+    }
+    flow._confirm_return_step = "select_station"
+    form = asyncio.run(flow.async_step_confirm_stations())
+    assert form["step_id"] == "confirm_stations"
+    assert (
+        "Station Ten (ID 10) — Benzina, Gasolio"
+        in form["description_placeholders"]["station_fuels"]
+    )
+
+    flow._async_step_select_station = AsyncMock(return_value={"step_id": "select_station"})
+    assert asyncio.run(
+        flow.async_step_confirm_stations({config_flow.CONF_REFINE_SEARCH: True})
+    ) == {"step_id": "select_station"}
+
+    flow._confirm_return_step = "station_id"
+    flow.async_step_station_id = AsyncMock(return_value={"step_id": "station_id"})
+    assert asyncio.run(
+        flow.async_step_confirm_stations({config_flow.CONF_REFINE_SEARCH: True})
+    ) == {"step_id": "station_id"}
+
+    # Multi-ID input validates and creates multiple stations, or aborts if already configured.
+    multi_flow = OsservaprezziCarburantiConfigFlow()
+    multi_flow.hass = MagicMock()
+    multi_flow.async_abort = MagicMock(side_effect=lambda **kwargs: kwargs)
+    multi_flow._configured_station_ids = MagicMock(return_value={"99"})
+    assert (
+        asyncio.run(multi_flow._handle_station_input({CONF_STATION_ID: "99, 100"}, "station_id"))[
+            "reason"
+        ]
+        == "already_configured"
+    )
+
+    multi_flow._configured_station_ids = MagicMock(return_value=set())
+    monkeypatch.setattr(
+        config_flow,
+        "_validate_station",
+        AsyncMock(side_effect=lambda _hass, sid: {"name": f"Station {sid}"}),
+    )
+    multi_flow._async_create_selected_stations = AsyncMock(return_value={"type": "create_entry"})
+    assert asyncio.run(
+        multi_flow._handle_station_input({CONF_STATION_ID: "10, 20"}, "station_id")
+    ) == {"type": "create_entry"}
+    multi_flow._async_create_selected_stations.assert_awaited_once()
+
+
+def test_options_flow_validation_errors_and_search_bounds(monkeypatch):
+    from custom_components.osservaprezzi_carburanti import config_flow
+    from custom_components.osservaprezzi_carburanti.const import CONF_CUSTOM_HOLIDAYS
+
+    flow = OsservaprezziCarburantiConfigFlow.async_get_options_flow(None)
+    flow.config_entry = MagicMock(options={}, runtime_data=None)
+    result = asyncio.run(
+        flow.async_step_init(
+            {
+                CONF_REFRESH_SCHEDULE: "bogus",
+                CONF_PRICE_STALE_HOURS: "bad",
+                CONF_CUSTOM_HOLIDAYS: "not-a-date",
+            }
+        )
+    )
+    assert result["errors"] == {
+        CONF_PRICE_STALE_HOURS: "invalid_stale_hours",
+        CONF_REFRESH_SCHEDULE: "invalid_schedule",
+        CONF_CUSTOM_HOLIDAYS: "invalid_custom_holidays",
+    }
+
+    with pytest.raises(ValueError, match="Result limit"):
+        OsservaprezziCarburantiConfigFlow._search_filters(
+            {config_flow.CONF_RESULT_LIMIT: config_flow.MAX_RESULT_LIMIT + 1}
+        )
+
+    nearby_flow = OsservaprezziCarburantiConfigFlow()
+    nearby_flow.hass = MagicMock()
+    res, err = asyncio.run(
+        nearby_flow._async_search_nearby(
+            latitude=41.9,
+            longitude=12.5,
+            user_input={config_flow.CONF_RADIUS_KM: config_flow.MAX_RADIUS_KM + 1},
+            source_step="coordinates",
+        )
+    )
+    assert res is None
+    assert err == "unknown"
+
+    manager = MagicMock(async_update_csv_data=AsyncMock(return_value=False))
+    monkeypatch.setattr(config_flow, "get_shared_csv_manager", lambda _hass: manager)
+    with pytest.raises(config_flow.RegistryUnavailableError):
+        asyncio.run(nearby_flow._async_search_registry({config_flow.CONF_REFRESH_REGISTRY: True}))

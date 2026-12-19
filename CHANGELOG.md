@@ -1,811 +1,615 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+Tutte le modifiche rilevanti a questo progetto sono documentate in questo file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il progetto adotta il [Semantic Versioning](https://semver.org/lang/it/spec/v2.0.0.html).
 
 ## [3.1.0-beta.2] - 2026-12-18
 
-Second beta pre-release of the `3.1.0` series, focused on discovery performance, reload memory
-cleanup, test coverage, and updated README screenshots ahead of the stable `3.1.0` release.
+Seconda pre-release beta della serie `3.1.0`, dedicata alle prestazioni di ricerca, al rilascio della memoria durante i reload, alla copertura dei test e agli screenshot aggiornati del README in vista della release stabile `3.1.0`.
 
-### Changed
+### Modificato
 
-- **Faster nearby & registry search:** `find_nearby_stations` now validates coordinates and
-  applies the latitude/longitude bounding box (and corridor latitude bounds) before running text,
-  brand, and station-type filters, with an ASCII fast-path in `normalize_search_text` and direct
-  slot access on `StationRecord`. Median `nearby_search_ms` drops from `37.6 ms` (`v3.0.0`) to
-  `9.7 ms` (`-74.3%`), and `search_service_ms` drops from `54.8 ms` to `10.4 ms` (`-81.0%`).
-- **Updated README screenshots:** Regenerated all 14 Italian dark/light screenshots in
-  `docs/images/` against the `3.1.0` UI (collapsible options sections, event entity, and new
-  diagnostic sensors) with lossless `oxipng` compression (`-25.1%`) and updated
-  `scripts/capture_readme_screenshots.py` for the `confirm_stations` step and `--theme light`
-  filename suffixes.
-- **Expanded test coverage:** Brought every integration module above 92% combined branch coverage
-  (97% overall), adding targeted tests for `cron_helper`, `runtime`, `csv_cache`, `repairs`,
-  `device_condition`, `device_action`, `config_flow`, `discovery`, and reload cleanup.
+- **Ricerca stazioni vicine e registro più veloci:** `find_nearby_stations` valida ora le coordinate e applica il bounding box latitudine/longitudine (e i limiti di latitudine per la ricerca lungo corridoio) prima di eseguire i filtri su testo, marchio e tipo di impianto, con fast-path ASCII in `normalize_search_text` e accesso diretto agli slot di `StationRecord`. La mediana di `nearby_search_ms` scende da `37,6 ms` (`v3.0.0`) a `9,7 ms` (`-74,3%`), e `search_service_ms` scende da `54,8 ms` a `10,4 ms` (`-81,0%`).
+- **Screenshot del README aggiornati:** rigenerati tutti i 14 screenshot italiani in tema scuro e chiaro in `docs/images/` sull'interfaccia `3.1.0` (sezioni richiudibili nelle opzioni, entità evento e nuovi sensori diagnostici) con compressione lossless `oxipng` (`-25,1%`), e aggiornato `scripts/capture_readme_screenshots.py` per gestire lo step `confirm_stations` e i suffissi `-light.png` con `--theme light`.
+- **Copertura dei test ampliata:** tutti i moduli dell'integrazione superano ora il 92% di branch coverage combinata (97% complessivo), con nuovi test mirati per `cron_helper`, `runtime`, `csv_cache`, `repairs`, `device_condition`, `device_action`, `config_flow`, `discovery` e pulizia ai reload.
 
-### Fixed
+### Corretto
 
-- **Immediate memory release on Hub reload/unload:** `CSVStationManager.async_close()` now clears
-  all in-memory station caches, snapshots, indices, and listeners; `MarketSummaryState.async_stop()`
-  breaks the entity/coordinator reference cycle; and `_async_release_stations()` clears stored
-  listener and task references. Reload RSS growth drops by `60.3%` vs `v3.0.0` (`105.0 MiB` →
-  `41.7 MiB`) with a `22.4%` lower process peak.
+- **Rilascio immediato della memoria al reload/unload dell'Hub:** `CSVStationManager.async_close()` svuota subito tutte le cache in memoria, gli snapshot, gli indici e i listener; `MarketSummaryState.async_stop()` spezza il ciclo di riferimenti tra entità e coordinator; `_async_release_stations()` azzera i riferimenti a listener e task. La crescita RSS durante la sequenza di reload scende del `60,3%` rispetto a `v3.0.0` (`105,0 MiB` → `41,7 MiB`), con un picco di processo inferiore del `22,4%`.
 
 ## [3.1.0-beta.1] - 2026-12-16
 
-First beta pre-release of the `3.1.0` series, integrating improvements across product features,
-diagnostic entities, setup UX, actions/events/Assist, blueprints & dashboards, reliability,
-internal architecture, Italian-first documentation & translations, visual assets, and CI.
+Prima pre-release beta della serie `3.1.0`, che integra miglioramenti su funzionalità di prodotto, entità diagnostiche, UX di configurazione, azioni/eventi/Assist, blueprint e dashboard, affidabilità, architettura interna, documentazione e traduzioni in italiano di default, asset visivi e CI.
 
-### Added
+### Aggiunto
 
-- **Detour-aware comparisons, filters, and new actions:**
-  - `compare_stations` supports `brands`/`exclude_brands`, `fuel_family`, `station_type`,
-    `required_services`, `exclude_suspect`, `open_for_minutes`, `station_ids`, `limit` (1–100),
-    `origin_entity` (zone, person, or device tracker), `consumption_per_100km`, `round_trip`,
-    `use_vehicle_profile`, `detour_cost_eur`, `net_total_eur`, `net_savings_eur`, `sort_by`
-    (`price`, `distance`, `net_cost`, `vs_avg_30d`, `freshness`), enriched row metadata
-    (coordinates, navigation URLs, `is_open`, `price_delta`, `price_direction`, `is_30d_low`,
-    `vs_avg_30d_pct`, `self_served_spread_eur`), and a `summary` block.
-  - `search_registry` adds `brands`/`exclude_brands`, `origin_entity`, corridor search
-    (`origin`, `destination`, `corridor_width_km`), `exclude_configured`, coordinates,
-    `google_maps_url`, `osservaprezzi_url`, `total_matches`, and `truncated`.
-  - `refresh_prices` adds `continue_on_error` returning `failed_station_ids` and `failed_count`.
-  - New actions: `preview_station`, `get_price_history`, and admin-only `clear_station_cache`.
-- **New diagnostic entities and richer attributes:**
-  - Hub diagnostic sensors (`registry_station_count`, `stale_prices_count`, `last_refresh`) and
-    binary sensor (`csv_registry_stale`); per-station `next_refresh` sensor and
-    `using_cached_data` binary sensor.
-  - Fuel sensors expose `history_days`, `is_30d_high`, `price_delta_pct`, `avg_7d`,
-    `vs_avg_7d_pct`, `delta_7d`, `best_weekday_30d`, `price_is_suspect`, and optional
-    60-day / 90-day statistics (`min_60d`/`max_60d`/`avg_60d`, `min_90d`/`max_90d`/`avg_90d`).
-  - Market Summary supports `only_open`, `station_type`, `areas`, and `labels` filters,
-    deterministic tie-breaking (newest update, then station ID), `median_price`, `price_spread`,
-    `stale_excluded_count`, `second_cheapest_price`, `savings_vs_average`, and the
-    `osservaprezzi_carburanti_cheapest_changed` bus event.
-  - Location and opening-hours entities add `distance_from_home_km`, `available_services`,
-    `osservaprezzi_url`, `is_holiday_today`, and `weekly_schedule`.
-- **Device automations and Assist guide:**
-  - New device triggers (`station_opened`, `station_closed`, `reached_30d_low`), device conditions
-    (`is_price_stale`, `has_fresh_prices`, `has_service`), and device action (`refresh_prices`).
-  - `osservaprezzi_carburanti_price_changed` adds `is_30d_low` and `vs_avg_30d_pct`.
-  - Added Italian [Assist and voice guide](./docs/assist.md).
-- **Config flow, subentry, and options UX:**
-  - Multi-station selection in `StationSubentryFlow`, multi-ID and Osservaprezzi URL paste in the
-    station ID step, validated payload reuse on initial setup, optional `custom_name`,
-    `reset_to_hub_defaults`, search refinement & confirmation steps, optional `municipality`,
-    province dropdown, `person`/`device_tracker` support in zone search, collapsible
-    `advanced_filters` and `market_summary` sections, 3-run custom cron preview, 120 h / 336 h
-    staleness presets, `mimit_smart` refresh preset (08:45, 13:45, 19:45), configurable
-    30/60/90-day history window, vehicle profile defaults, custom `MM-DD` holidays, and nearby
-    station lookup in the 404 repair flow.
-- **9 Italian-first blueprints, dashboards, translations, and visual assets:**
-  - Expanded to 9 Italian blueprints in `blueprints/automation/osservaprezzi_carburanti/` with
-    9 English counterparts in `en/`, `source_url`, My HA import badges, quiet hours, cooldown,
-    custom `title`, and `maps_url` support.
-  - Modern Italian-first [dashboards guide](./docs/dashboards.md) (`docs/dashboards.en.md` in
-    English), Italian-first `README.md` (`README.en.md`), `docs/migration-v3.md`
-    (`docs/migration-v3.en.md`), `CONTRIBUTING.md`, `SECURITY.md`, Italian GitHub issue templates,
-    and German (`de.json`) + French (`fr.json`) UI translations.
-  - 14 Italian dark/light Home Assistant screenshots (`docs/images/`), reproducible capture
-    script (`scripts/capture_readme_screenshots.py`), lossless PNG optimization, and `1600x512`
-    `@2x` brand logos.
+- **Confronti con costo di deviazione, filtri e nuove azioni:**
+  - `compare_stations` supporta `brands`/`exclude_brands`, `fuel_family`, `station_type`, `required_services`, `exclude_suspect`, `open_for_minutes`, `station_ids`, `limit` (1–100), `origin_entity` (zona, persona o device tracker), `consumption_per_100km`, `round_trip`, `use_vehicle_profile`, `detour_cost_eur`, `net_total_eur`, `net_savings_eur`, `sort_by` (`price`, `distance`, `net_cost`, `vs_avg_30d`, `freshness`), metadati arricchiti per riga (coordinate, URL di navigazione, `is_open`, `price_delta`, `price_direction`, `is_30d_low`, `vs_avg_30d_pct`, `self_served_spread_eur`) e un blocco riepilogativo `summary`.
+  - `search_registry` aggiunge `brands`/`exclude_brands`, `origin_entity`, ricerca lungo corridoio (`origin`, `destination`, `corridor_width_km`), `exclude_configured`, coordinate, `google_maps_url`, `osservaprezzi_url`, `total_matches` e `truncated`.
+  - `refresh_prices` aggiunge `continue_on_error` con restituzione di `failed_station_ids` e `failed_count`.
+  - Nuove azioni: `preview_station`, `get_price_history` e `clear_station_cache` (riservata agli amministratori).
+- **Nuove entità diagnostiche e attributi arricchiti:**
+  - Sensori diagnostici sull'Hub (`registry_station_count`, `stale_prices_count`, `last_refresh`) e sensore binario (`csv_registry_stale`); sensore `next_refresh` e sensore binario `using_cached_data` per ciascuna stazione.
+  - I sensori prezzo espongono `history_days`, `is_30d_high`, `price_delta_pct`, `avg_7d`, `vs_avg_7d_pct`, `delta_7d`, `best_weekday_30d`, `price_is_suspect` e statistiche opzionali a 60/90 giorni (`min_60d`/`max_60d`/`avg_60d`, `min_90d`/`max_90d`/`avg_90d`).
+  - Il Riepilogo di mercato supporta i filtri `only_open`, `station_type`, `areas` e `labels`, tie-breaker deterministico (aggiornamento più recente, poi ID stazione), `median_price`, `price_spread`, `stale_excluded_count`, `second_cheapest_price`, `savings_vs_average` e l'evento `osservaprezzi_carburanti_cheapest_changed`.
+  - Le entità di posizione e orari di apertura aggiungono `distance_from_home_km`, `available_services`, `osservaprezzi_url`, `is_holiday_today` e `weekly_schedule`.
+- **Automazioni di dispositivo e guida Assist:**
+  - Nuovi trigger di dispositivo (`station_opened`, `station_closed`, `reached_30d_low`), condizioni di dispositivo (`is_price_stale`, `has_fresh_prices`, `has_service`) e azione di dispositivo (`refresh_prices`).
+  - `osservaprezzi_carburanti_price_changed` aggiunge `is_30d_low` e `vs_avg_30d_pct`.
+  - Aggiunta la [guida Assist e annunci vocali](./docs/assist.md) in italiano.
+- **UX di configurazione, subentry e opzioni:**
+  - Selezione multipla in `StationSubentryFlow`, inserimento multi-ID e incolla di URL Osservaprezzi nello step ID stazione, riuso del payload validato al setup iniziale, `custom_name` opzionale, `reset_to_hub_defaults`, step di rifinitura ricerca e conferma, `municipality` opzionale, menu a tendina per la provincia, supporto `person`/`device_tracker` nella ricerca per zona, sezioni richiudibili `advanced_filters` e `market_summary`, anteprima delle prossime 3 esecuzioni cron, preset di obsolescenza da 120 h / 336 h, preset di aggiornamento `mimit_smart` (08:45, 13:45, 19:45), finestra storico configurabile a 30/60/90 giorni, profilo veicolo predefinito, festività personalizzate `MM-DD` e ricerca stazioni vicine nel flusso di riparazione 404.
+- **9 blueprint in italiano di default, dashboard, traduzioni e asset visivi:**
+  - Ampliati a 9 blueprint in italiano in `blueprints/automation/osservaprezzi_carburanti/` con 9 equivalenti in inglese in `en/`, `source_url`, badge di importazione My HA, fasce silenziose, cooldown, `title` personalizzato e supporto `maps_url`.
+  - [Guida dashboard](./docs/dashboards.md) moderna in italiano (`docs/dashboards.en.md` in inglese), `README.md` in italiano (`README.en.md`), `docs/migration-v3.md` (`docs/migration-v3.en.md`), `CONTRIBUTING.md`, `SECURITY.md`, template delle issue GitHub in italiano e traduzioni UI in tedesco (`de.json`) e francese (`fr.json`).
+  - 14 screenshot italiani dark/light di Home Assistant (`docs/images/`), script riproducibile di acquisizione (`scripts/capture_readme_screenshots.py`), ottimizzazione PNG lossless e loghi brand `@2x` `1600x512`.
 
-### Changed
+### Modificato
 
-- **Italian-first default docs and blueprints:** `README.md`, `docs/dashboards.md`,
-  `docs/migration-v3.md`, primary blueprints, and GitHub issue templates are now in Italian by
-  default, with English equivalents at `README.en.md`, `docs/dashboards.en.md`,
-  `docs/migration-v3.en.md`, and `blueprints/automation/osservaprezzi_carburanti/en/`.
-  `README.it.md` has been replaced by `README.md`.
-- **Gaseous fuel units (`€/kg`):** `GNC` and hydrogen (`H2`, `idrogeno`, `hydrogen`) now use
-  `€/kg` alongside `Metano`, `Biometano`, `L-GNC`, `GNL`, `LNG`, and `CNG`.
-- **30-day low/high threshold:** `is_30d_low` and `is_30d_high` now return `None` until at least
-  2 distinct days of price history are recorded.
-- **Custom cron guardrail:** The UI rejects custom cron expressions with consecutive runs less
-  than 15 minutes apart.
-- **Reliability, performance, and internal architecture:**
-  - Deterministic cron stagger and retry jitter, CSV download size cap (50 MiB) and 120 s timeout,
-    UTF-8-SIG / CP1252 decoding with dynamic header detection and tolerant malformed-row skipping,
-    `410 Gone` handling, province index for registry search, coalesced `MarketSummaryState`
-    refreshes, UTC DST-safe staleness deadlines, and holiday `flagNonComunicato` fallback fix.
-  - Modularized internal layout (`migrations.py`, `csv_cache.py`, `market_summary.py`,
-    `options_helpers.py`, `schema.py`), expanded fuel acronyms, version metadata in diagnostics
-    (`integration_version`, `ha_version`, `python_version`), stricter Ruff lint rules (`C90`,
-    `DTZ`, `PIE`, `RET`, `TC`), and dual `v2.8.0`/`v3.0.0` Docker upgrade + release draft CI.
+- **Documentazione e blueprint in italiano di default:** `README.md`, `docs/dashboards.md`, `docs/migration-v3.md`, i blueprint principali e i template delle issue GitHub sono ora in italiano di default, con controparti in inglese in `README.en.md`, `docs/dashboards.en.md`, `docs/migration-v3.en.md` e `blueprints/automation/osservaprezzi_carburanti/en/`. `README.it.md` è stato sostituito da `README.md`.
+- **Unità dei carburanti gassosi (`€/kg`):** `GNC` e idrogeno (`H2`, `idrogeno`, `hydrogen`) usano ora `€/kg` insieme a `Metano`, `Biometano`, `L-GNC`, `GNL`, `LNG` e `CNG`.
+- **Soglia minimo/massimo 30 giorni:** `is_30d_low` e `is_30d_high` restituiscono ora `None` finché non sono registrati almeno 2 giorni distinti di storico prezzi.
+- **Guardrail cron personalizzato:** l'interfaccia rifiuta espressioni cron personalizzate con esecuzioni consecutive distanti meno di 15 minuti.
+- **Affidabilità, prestazioni e architettura interna:**
+  - Stagger cron deterministico e jitter sui retry, limite dimensione download CSV (50 MiB) e timeout a 120 s, decodifica UTF-8-SIG / CP1252 con rilevamento dinamico dell'intestazione e salto tollerante delle righe malformate, gestione `410 Gone`, indice per provincia nella ricerca del registro, aggiornamenti coalescenti di `MarketSummaryState`, scadenze di obsolescenza UTC sicure rispetto all'ora legale e fix del fallback `flagNonComunicato` nei festivi.
+  - Struttura interna modularizzata (`migrations.py`, `csv_cache.py`, `market_summary.py`, `options_helpers.py`, `schema.py`), sigle carburanti ampliate, metadati di versione nella diagnostica (`integration_version`, `ha_version`, `python_version`), regole Ruff più stringenti (`C90`, `DTZ`, `PIE`, `RET`, `TC`) e CI con doppio upgrade Docker `v2.8.0`/`v3.0.0` + bozza automatica delle release.
 
 ## [3.0.0] - 2026-12-06
 
-Major general availability release consolidating all changes validated across `v3.0.0-beta.1`,
-`v3.0.0-beta.2`, and final pre-GA refinements on top of `v2.8.0`.
+Release stabile principale che consolida tutte le modifiche validate tra `v3.0.0-beta.1`, `v3.0.0-beta.2` e le rifiniture finali pre-GA rispetto a `v2.8.0`.
 
-### Breaking Changes since `v2.8.0`
+### Modifiche incompatibili rispetto a `v2.8.0`
 
-- **Hub + `ConfigSubentry` architecture (`VERSION = 3`):** Station entries are automatically
-  consolidated into a single **Osservaprezzi Carburanti** Hub with one `station` subentry per
-  station, preserving device IDs, entity IDs, cached payloads, and Recorder history.
-- **Units (`€/kg` for gaseous fuels):** Metano, GNL, CNG, and LNG use `€/kg` across sensors,
-  actions, and price-change events.
-- **Timestamp schedule sensor:** The next opening-hours change sensor uses
-  `SensorDeviceClass.TIMESTAMP` returning a UTC `datetime` (or `None`) instead of a formatted
-  string.
-- **Removed legacy sensors and attributes:** Removed duplicate static station sensors (display
-  name, ID, brand, legacy name) and redundant attributes (`is_self_service`, `price_age_minutes`,
-  `next_change_time`, `minutes_until_change`, `service_id`, `service_name`, `service_icon`).
-- **Action, event, and blueprint breaking changes:** `compare_stations` and `search_registry`
-  replace top-level `latitude`/`longitude` with `location`/`zone`; `compare_stations` replaces
-  `liters` with `quantity` and `servito` with `served`, uses `subentry_id` in rankings, and
-  requires an origin for `sort_by: distance`; `osservaprezzi_carburanti_price_changed` uses
-  `service_mode` (`self`/`served`) instead of `is_self`; `station_id` is always `str`;
-  `clear_cache` and `force_csv_update` require administrator privileges; service validation errors
-  raise translated `ServiceValidationError`.
+- **Architettura Hub + `ConfigSubentry` (`VERSION = 3`):** le voci delle singole stazioni vengono consolidate automaticamente in un unico Hub **Osservaprezzi Carburanti** con un subentry `station` per stazione, preservando ID dispositivo, entity ID, payload in cache e storico Recorder.
+- **Unità (`€/kg` per i carburanti gassosi):** Metano, GNL, CNG e LNG usano `€/kg` su sensori, azioni ed eventi di variazione prezzo.
+- **Sensore orari con timestamp:** il sensore del prossimo cambio di apertura/chiusura usa `SensorDeviceClass.TIMESTAMP` e restituisce un `datetime` UTC (o `None`) invece di una stringa formattata.
+- **Rimozione di sensori e attributi legacy:** rimossi i sensori statici duplicati della stazione (nome visualizzato, ID, marchio, nome legacy) e gli attributi ridondanti (`is_self_service`, `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name`, `service_icon`).
+- **Modifiche incompatibili ad azioni, eventi e blueprint:** `compare_stations` e `search_registry` sostituiscono `latitude`/`longitude` di primo livello con `location`/`zone`; `compare_stations` sostituisce `liters` con `quantity` e `servito` con `served`, usa `subentry_id` nelle classifiche e richiede un'origine per `sort_by: distance`; `osservaprezzi_carburanti_price_changed` usa `service_mode` (`self`/`served`) al posto di `is_self`; `station_id` è sempre `str`; `clear_cache` e `force_csv_update` richiedono privilegi di amministratore; gli errori di validazione dei servizi sollevano `ServiceValidationError` tradotti.
 
-### Highlights & Final Refinements
+### Punti salienti e rifiniture finali
 
-- **Native Hub Device & Market Summary:** Native Hub device with registry freshness/monitored
-  station diagnostics, Hub-level defaults (schedule presets, cron, staleness, tracked fuels/modes),
-  configurable Market Summary cheapest/average sensors (including custom fuels like HVO/GNL), and
-  **Refresh all prices** / **Update station registry** buttons.
-- **Native Automations & Blueprints:** Per-station **Price change** event entity, native device
-  triggers (`price_changed`, `price_decreased`, `price_increased`) and device conditions
-  (`is_open`, `is_closed`), plus updated blueprints (**Market Summary alert**, **Station price
-  change alert**, **Fuel price drop alert**, **Cheapest station digest**).
-- **Default Staleness & Formatting:** Default price staleness threshold set to 168 hours (7 days),
-  Market Summary **Exclude stale prices** off by default, and `HVOlution` casing preserved.
-- **Home Assistant 2026.12+ Compatibility:** Avoid unpacking `DeviceInfo` dataclass instances when
-  registering the Hub device (`hub_device_kwargs()`) and pass `via_device_id` directly to
-  `DeviceInfo(...)`, preventing HA 2026.12 deprecation warnings.
+- **Dispositivo Hub nativo e Riepilogo di mercato:** dispositivo Hub nativo con diagnostica sullo stato del registro e sul conteggio stazioni, impostazioni predefinite a livello di Hub (preset pianificazione, cron, obsolescenza, carburanti/modalità monitorati), sensori configurabili di minimo/media del Riepilogo di mercato (inclusi carburanti speciali come HVO/GNL) e pulsanti **Aggiorna tutti i prezzi** / **Aggiorna registro stazioni**.
+- **Automazioni native e blueprint:** entità evento **Variazione del prezzo** per stazione, trigger di dispositivo nativi (`price_changed`, `price_decreased`, `price_increased`) e condizioni di dispositivo (`is_open`, `is_closed`), più blueprint aggiornati (**Avviso Riepilogo di mercato**, **Avviso variazione prezzo stazione**, **Avviso calo prezzo carburante**, **Riepilogo stazione più economica**).
+- **Obsolescenza predefinita e formattazione:** soglia predefinita di obsolescenza impostata a 168 ore (7 giorni), opzione **Escludi prezzi obsoleti** del Riepilogo di mercato disattivata di default e maiuscole di `HVOlution` preservate.
+- **Compatibilità Home Assistant 2026.12+:** evitato l'unpacking delle dataclass `DeviceInfo` alla registrazione del dispositivo Hub (`hub_device_kwargs()`) e passato `via_device_id` direttamente a `DeviceInfo(...)`, eliminando i warning di deprecazione di HA 2026.12.
 
 ## [3.0.0-beta.2] - 2026-12-01
 
-### Breaking Changes
+### Modifiche incompatibili
 
-- Metano, GNL, CNG and LNG prices use `€/kg` across sensors, action responses and price-change events. Update templates and thresholds that assume `€/L`.
-- Remove the remaining legacy station name sensor and the `is_self_service`, `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name` and `service_icon` attributes. Use `service_mode` (`self` or `served`), station metadata, `last_update` or `price_is_stale`, and the schedule sensor's timestamp state as applicable.
-- Comparison rankings use `subentry_id` in place of `entry_id`.
-- `station_id` is always a string (`str`), including in actions, events, and Market Summary attributes.
-- The `osservaprezzi_carburanti_price_changed` event and `compare_stations` results no longer include `is_self`. Use `service_mode` (`self` or `served`).
-- In `compare_stations`, replace `liters` with `quantity` (liters or kilograms depending on the fuel) and use `served` in place of `servito` for `service_mode`. The total `savings_eur` now uses the highest price in the ranking with the same price unit (`€/L` or `€/kg`) as its reference.
-- In `compare_stations` and `search_registry`, replace the top-level `latitude` and `longitude` fields with `location` or `zone`.
-- In `compare_stations`, `sort_by: distance` requires `location` or `zone`. Omitting both raises `distance_sort_requires_origin`.
-- Restrict `clear_cache` and `force_csv_update` to Home Assistant administrators (automations running in system context continue to work unchanged).
-- Update automations based on `cheapest_station_digest.yaml` to use the `quantity` input in place of `liters`.
+- I prezzi di Metano, GNL, CNG e LNG usano `€/kg` su sensori, risposte delle azioni ed eventi di variazione prezzo. Aggiornare template e soglie che assumono `€/L`.
+- Rimossi il sensore legacy rimanente del nome stazione e gli attributi `is_self_service`, `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name` e `service_icon`. Usare `service_mode` (`self` o `served`), i metadati della stazione, `last_update` o `price_is_stale`, e lo stato timestamp del sensore orari.
+- Le classifiche di confronto usano `subentry_id` al posto di `entry_id`.
+- `station_id` è sempre una stringa (`str`), anche in azioni, eventi e attributi del Riepilogo di mercato.
+- L'evento `osservaprezzi_carburanti_price_changed` e i risultati di `compare_stations` non includono più `is_self`. Usare `service_mode` (`self` o `served`).
+- In `compare_stations`, sostituito `liters` con `quantity` (litri o chilogrammi a seconda del carburante) e `servito` con `served` per `service_mode`. Il risparmio totale `savings_eur` usa ora come riferimento il prezzo più alto in classifica con la stessa unità di prezzo (`€/L` o `€/kg`).
+- In `compare_stations` e `search_registry`, sostituiti i campi di primo livello `latitude` e `longitude` con `location` o `zone`.
+- In `compare_stations`, `sort_by: distance` richiede `location` o `zone`. Ometterli entrambi solleva `distance_sort_requires_origin`.
+- Limitati `clear_cache` e `force_csv_update` agli amministratori di Home Assistant (le automazioni eseguite nel contesto di sistema continuano a funzionare senza modifiche).
+- Aggiornare le automazioni basate su `cheapest_station_digest.yaml` per usare l'input `quantity` al posto di `liters`.
 
-### Added
+### Aggiunto
 
-- Register a native Hub device with registry freshness and monitored-station diagnostics, plus **Refresh all prices** and **Update station registry** buttons.
-- Add Hub defaults for refresh schedules, staleness and tracked fuels and service modes. Make Market Summary configurable by fuel, service mode and staleness, with an on/off option.
-- Offer the same refresh schedule presets, custom five-field cron and next-run preview (`next_run`) in Hub options and **Configure station**. Hub fuel selectors include fuels reported by configured stations.
-- Support special and custom fuels such as HVO and GNL in Market Summary. Use translation placeholders for their sensor names and preserve the four standard fuels' unique IDs.
-- Add per-device diagnostic downloads for the Hub and each station.
-- Accept a `location` map selection in comparison and registry search actions. Search for replacement stations directly from the station-not-found repair.
-- Select the location and search radius up to 200 km directly on the interactive map during coordinate discovery.
-- Add a per-station **Price change** event entity (including `fuel_key`), native station device triggers (`price_changed`, `price_decreased`, `price_increased`) and device conditions (`is_open`, `is_closed`), and the **Market Summary alert** and **Station price change alert** automation blueprints.
-- Add `service_mode` to fuel price sensors. Translate the `price_direction` and `service_mode` state attributes on fuel price sensors, and `service_mode` on the Market Summary cheapest sensor and the **Price change** event entity.
-- Set each station device's `DeviceInfo.serial_number` to its Osservaprezzi station ID.
-- Bundle local integration brand images (`brand/`) for Home Assistant 2026.3+ and Marketplace.
+- Registrato un dispositivo Hub nativo con diagnostica di freschezza del registro e stazioni monitorate, più i pulsanti **Aggiorna tutti i prezzi** e **Aggiorna registro stazioni**.
+- Aggiunte impostazioni predefinite sull'Hub per pianificazioni, obsolescenza, carburanti e modalità di servizio monitorati. Reso il Riepilogo di mercato configurabile per carburante, modalità di servizio e obsolescenza, con opzione di attivazione/disattivazione.
+- Offerti gli stessi preset di pianificazione, cron personalizzato a cinque campi e anteprima della prossima esecuzione (`next_run`) sia nelle opzioni dell'Hub sia in **Configura stazione**. I selettori carburante dell'Hub includono i carburanti comunicati dalle stazioni configurate.
+- Supportati carburanti speciali e personalizzati come HVO e GNL nel Riepilogo di mercato, con placeholder di traduzione nei nomi dei sensori e preservazione degli unique ID dei quattro carburanti standard.
+- Aggiunto il download della diagnostica per singolo dispositivo, sia per l'Hub sia per ciascuna stazione.
+- Accettata la selezione su mappa `location` nelle azioni di confronto e ricerca nel registro. Aggiunta la ricerca di stazioni sostitutive direttamente dal flusso di riparazione per stazione non trovata.
+- Selezione di posizione e raggio fino a 200 km direttamente sulla mappa interattiva durante la ricerca per coordinate.
+- Aggiunti l'entità evento **Variazione del prezzo** per stazione (incluso `fuel_key`), i trigger di dispositivo nativi (`price_changed`, `price_decreased`, `price_increased`), le condizioni di dispositivo (`is_open`, `is_closed`) e i blueprint **Avviso Riepilogo di mercato** e **Avviso variazione prezzo stazione**.
+- Aggiunto `service_mode` ai sensori prezzo carburante. Tradotti gli attributi di stato `price_direction` e `service_mode` sui sensori prezzo, e `service_mode` sul sensore più economico del Riepilogo di mercato e sull'entità evento **Variazione del prezzo**.
+- Impostato `DeviceInfo.serial_number` di ogni dispositivo stazione al relativo ID stazione Osservaprezzi.
+- Incluse le immagini brand locali dell'integrazione (`brand/`) per Home Assistant 2026.3+ e il Marketplace.
 
-### Changed
+### Modificato
 
-- Use typed station subentries throughout setup, platforms and actions. Share local discovery across setup, reconfiguration and Repairs, and reuse opening-hours logic across entities and actions.
-- Use Home Assistant targets (including `exclude`, `all`, and `none` in HA 2026.11+) in comparison and refresh actions, and include the canonical `service_mode` in comparison results.
-- Include `subentry_id`, `service_mode` and `fuel_name` in price-change bus events and respect the station's effective fuel and service-mode filters. The **Price change** event entity exposes a public subset of station, fuel (`fuel_key`), service mode and price attributes, with icons for `price_up` and `price_down`.
-- Localize fuel price entity names and today's schedule status. Use entity descriptions for platform metadata and remove obsolete translation keys.
-- Store the CSV station cache as compact rows in format `3.0`, migrate existing `2.0` caches in-place on load (supporting offline upgrades), cache misses for stations absent from the CSV, and persist `station_types` metadata.
-- Refresh `today_schedule` and `today_schedule_status` at local midnight, including across daylight saving time changes.
-- When `radius_km` is omitted, `search_registry` uses a valid `location.radius` if supplied, with a 5 km fallback.
-- Use typed `HassKey` entries for domain storage and `EntityDescription` for `StationInfoSensor` metadata. Keep action descriptions in `strings.json` and remove their duplicates from `services.yaml`.
-- Filter price drops by station and fuel name. In `cheapest_station_digest.yaml`, use `target_stations` to limit the ranking, `quantity` to estimate refuel costs and savings, and `zone` or `location` for distance calculation and sorting. Blueprint notifications display fuel or sensor names and format prices to three decimal places.
-- Reduce Recorder writes from volatile attributes (including Market Summary sensors), disable unnecessary polling on `MarketSummarySensor`, and omit long-term statistics (`state_class`) on the `Monitored stations` diagnostic sensor. Release the shared registry from RAM after five idle minutes and skip the initial fetch when a restored station cache is at most 15 minutes old.
-- Wake an in-flight scheduled retry backoff immediately when a manual station refresh is requested or the coordinator shuts down.
-- Move Market Summary sensors from their virtual device to the Hub device while preserving registered entity IDs.
-- Use `via_device_id`, `new_config_entry_id`/`new_config_subentry_id`, `async_remove_device`, and `DeviceEntry.config_entry_id` on Home Assistant 2026.8–2026.11+, while keeping compatibility with Home Assistant 2026.3+.
-- Complete the Home Assistant Quality Scale requirements through Platinum. Log when station updates become unavailable and recover, provide icon translations for five fuel categories, support device removal via `async_remove_config_entry_device` and enforce strict mypy checks.
+- Utilizzati subentry tipizzati per le stazioni in setup, piattaforme e azioni. Condivisa la ricerca locale tra setup, riconfigurazione e Riparazioni, e riutilizzata la logica degli orari di apertura tra entità e azioni.
+- Utilizzati i target nativi di Home Assistant (inclusi `exclude`, `all` e `none` su HA 2026.11+) nelle azioni di confronto e aggiornamento, includendo il `service_mode` canonico nei risultati del confronto.
+- Inclusi `subentry_id`, `service_mode` e `fuel_name` negli eventi bus di variazione prezzo rispettando i filtri effettivi di carburante e modalità di servizio della stazione. L'entità evento **Variazione del prezzo** espone un sottoinsieme pubblico di attributi di stazione, carburante (`fuel_key`), modalità di servizio e prezzo, con icone per `price_up` e `price_down`.
+- Localizzati i nomi delle entità prezzo carburante e lo stato dell'orario odierno. Adottate le entity description per i metadati delle piattaforme e rimosse le chiavi di traduzione obsolete.
+- Salvata la cache CSV delle stazioni come righe compatte in formato `3.0`, con migrazione in-place delle cache `2.0` al caricamento (supportando upgrade offline), memorizzazione dei miss per stazioni assenti dal CSV e persistenza dei metadati `station_types`.
+- Aggiornati `today_schedule` e `today_schedule_status` alla mezzanotte locale, anche nei cambi d'ora legale.
+- Quando `radius_km` è omesso, `search_registry` usa un `location.radius` valido se fornito, con fallback a 5 km.
+- Utilizzate chiavi `HassKey` tipizzate per lo storage di dominio ed `EntityDescription` per i metadati di `StationInfoSensor`. Mantenute le descrizioni delle azioni in `strings.json` rimuovendo i duplicati da `services.yaml`.
+- Filtrati i cali di prezzo per stazione e nome carburante. In `cheapest_station_digest.yaml`, usati `target_stations` per limitare la classifica, `quantity` per stimare costo rifornimento e risparmio, e `zone` o `location` per distanza e ordinamento. Le notifiche dei blueprint mostrano il nome del carburante o del sensore e formattano i prezzi a tre decimali.
+- Ridotte le scritture sul Recorder da attributi volatili (inclusi i sensori del Riepilogo di mercato), disabilitato il polling superfluo su `MarketSummarySensor` e omesso `state_class` sul sensore diagnostico `Stazioni monitorate`. Rilasciato il registro condiviso dalla RAM dopo cinque minuti di inattività e saltato il fetch iniziale se la cache ripristinata ha al massimo 15 minuti.
+- Risvegliato subito un backoff di retry programmato in corso quando viene richiesto un aggiornamento manuale o allo spegnimento del coordinator.
+- Spostati i sensori del Riepilogo di mercato dal dispositivo virtuale al dispositivo Hub preservando gli entity ID registrati.
+- Adottati `via_device_id`, `new_config_entry_id`/`new_config_subentry_id`, `async_remove_device` e `DeviceEntry.config_entry_id` su Home Assistant 2026.8–2026.11+, mantenendo la compatibilità con Home Assistant 2026.3+.
+- Completati i requisiti della Home Assistant Quality Scale fino a Platinum: log su indisponibilità e ripristino degli aggiornamenti stazione, traduzioni icone per cinque categorie di carburante, supporto alla rimozione dispositivo tramite `async_remove_config_entry_device` e controlli mypy in modalità strict.
 
-### Fixed
+### Corretto
 
-- Fix station subentry reconfiguration on loaded Hubs (`async_update_and_abort` instead of `async_update_reload_and_abort`) and clear obsolete `station_not_found` repair issues when replacing a station.
-- Restore station subentry reconfiguration and apply Hub option inheritance consistently across entities, actions and diagnostics.
-- Clean up persisted station caches and station repair issues when their subentries or the Hub are removed.
-- Remove excluded fuel price and Market Summary sensors from the entity registry on reload, and avoid auto-discovering permanently unavailable Market Summary sensors for non-matching service modes or non-positive prices.
-- Harden `CronSimError` and `StopIteration` handling in diagnostics and Hub station scheduling, and report configured `station_count` consistently when the Hub is unloaded.
-- Apply `municipality` and `province` filters in `search_registry` proximity searches using `location` or `zone`.
-- Share HTTP 429 backoff across all station coordinators and honor the server's `Retry-After` delay when present.
-- Limit interactive requests to a 10-second maximum wait (`max_wait`) during HTTP 429 backoff.
-- Keep selected custom Market Summary fuels available at startup and sanitize custom fuel inputs.
-- Ignore non-positive prices in `compare_stations`, `price_history`, and price-change bus events (`EVENT_PRICE_CHANGED`).
-- Set the `quantity` selector to `step: any` and the `radius_km` selector to 0.1–200 km in `services.yaml`. Report `invalid_radius` for invalid map picker radii.
-- Preserve one line per station in digest notifications and show `distance_km` when available. Display prices to three decimal places and title-case `service_mode` in both the digest and price-drop alert. A `minimum_drop` of 0 allows any price drop.
-- Return diagnostics for unloaded Hubs, reset `_in_outage_fallback` on HTTP 404, and strip station options that match defaults during v2-to-v3 migration.
-- Preserve selected fuels and service modes in Hub options, and compare station filter overrides with Hub defaults using normalized values.
-- Resolve Hub device and entity targets to all stations under that Hub. Clear stale registry repair issues after a successful manual registry update or cache reset.
-- Restore station registry freshness metadata on Hub startup and discard pinned stations that disappear from the registry.
-- Update fuel price staleness at the configured deadline. Show the station name and ID in the station-not-found repair menu and removal confirmation.
-- Preserve cached station prices during the upgrade to subentries and normalize legacy service-mode options.
-- Preserve automatic migration of valid v1 station entries to v3, convert legacy update times to daily schedules and remove retired station entities during migration. Continue moving the legacy root registry cache into Home Assistant storage when needed.
+- Corretta la riconfigurazione dei subentry stazione su Hub già caricati (`async_update_and_abort` invece di `async_update_reload_and_abort`) e rimossi gli avvisi `station_not_found` obsoleti alla sostituzione di una stazione.
+- Ripristinata la riconfigurazione dei subentry stazione e applicata in modo coerente l'ereditarietà delle opzioni Hub su entità, azioni e diagnostica.
+- Ripulite le cache persistenti delle stazioni e le relative issue di riparazione alla rimozione dei subentry o dell'Hub.
+- Rimossi dall'entity registry al reload i sensori prezzo e del Riepilogo di mercato esclusi, evitando di creare automaticamente sensori del Riepilogo di mercato permanentemente non disponibili per modalità non corrispondenti o prezzi non positivi.
+- Rafforzata la gestione di `CronSimError` e `StopIteration` nella diagnostica e nella pianificazione delle stazioni Hub, riportando `station_count` in modo coerente anche con Hub scaricato.
+- Applicati i filtri `municipality` e `province` nelle ricerche di prossimità di `search_registry` con `location` o `zone`.
+- Condiviso il backoff HTTP 429 tra tutti i coordinator stazione e rispettato l'header `Retry-After` del server quando presente.
+- Limitata l'attesa massima delle richieste interattive a 10 secondi (`max_wait`) durante il backoff HTTP 429.
+- Mantenuti disponibili all'avvio i carburanti personalizzati selezionati per il Riepilogo di mercato e sanitizzati gli input personalizzati.
+- Ignorati i prezzi non positivi in `compare_stations`, `price_history` e negli eventi bus di variazione prezzo (`EVENT_PRICE_CHANGED`).
+- Impostati il selettore `quantity` con `step: any` e `radius_km` tra 0,1 e 200 km in `services.yaml`. Segnalato `invalid_radius` per raggi non validi dal selettore mappa.
+- Mantenuta una riga per stazione nelle notifiche del riepilogo mostrando `distance_km` quando disponibile, prezzi a tre decimali e `service_mode` formattato in entrambi i blueprint. Un `minimum_drop` pari a 0 consente qualsiasi calo di prezzo.
+- Restituita la diagnostica anche per Hub non caricati, azzerato `_in_outage_fallback` su HTTP 404 e rimosse le opzioni stazione identiche ai default durante la migrazione da v2 a v3.
+- Preservati i carburanti e le modalità selezionati nelle opzioni Hub, confrontando gli override delle stazioni con i default Hub tramite valori normalizzati.
+- Risolti i target di dispositivo ed entità dell'Hub su tutte le stazioni dell'Hub. Rimosse le issue di registro obsoleto dopo un aggiornamento manuale o un reset della cache riusciti.
+- Ripristinati i metadati di freschezza del registro all'avvio dell'Hub e scartate le stazioni fissate che scompaiono dal registro.
+- Aggiornata l'obsolescenza del prezzo alla scadenza configurata. Mostrati nome e ID stazione nel menu di riparazione per stazione non trovata e nella conferma di rimozione.
+- Preservati i prezzi in cache durante l'aggiornamento ai subentry e normalizzate le opzioni legacy di modalità di servizio.
+- Preservata la migrazione automatica delle voci v1 valide verso v3, convertiti gli orari legacy in pianificazioni giornaliere e rimosse le entità ritirate durante la migrazione. Mantenuto lo spostamento della cache legacy dalla root nello storage di Home Assistant quando necessario.
 
 ## [3.0.0-beta.1] - 2026-11-28
 
-### Breaking Changes
+### Modifiche incompatibili
 
-- Consolidate station entries into a version 3 Hub with one `station` ConfigSubentry per station. Automatic v2 migration preserves device IDs, entity IDs, and Recorder history.
-- The next opening-hours change sensor now uses the timestamp device class and returns a UTC datetime or `None` instead of a formatted string.
-- Remove the duplicate station display name, ID, and brand diagnostic sensors, with automatic cleanup of their legacy entity registry entries.
-- Service input validation failures now raise translated `ServiceValidationError` exceptions instead of generic `HomeAssistantError` exceptions.
-- Clean up additional service metadata by removing external GIF URLs and mixed descriptions.
+- Consolidate le voci stazione in un Hub versione 3 con un `ConfigSubentry` `station` per stazione. La migrazione automatica da v2 preserva ID dispositivo, entity ID e storico Recorder.
+- Il sensore del prossimo cambio di orario usa ora la device class `timestamp` e restituisce un `datetime` UTC o `None` al posto di una stringa formattata.
+- Rimossi i sensori diagnostici duplicati di nome visualizzato, ID e marchio della stazione, con pulizia automatica delle voci legacy nell'entity registry.
+- Gli errori di validazione degli input dei servizi sollevano ora eccezioni `ServiceValidationError` tradotte invece di `HomeAssistantError` generici.
+- Ripuliti i metadati dei servizi aggiuntivi rimuovendo URL GIF esterni e descrizioni miste.
 
-### Added
+### Aggiunto
 
-- A Market Summary virtual device hosted on the Hub, with `OsservaprezziCheapestFuelSensor` and `OsservaprezziAverageFuelSensor` sensors for Benzina, Gasolio, GPL, and Metano.
-- `StationSubentryFlow` for adding and reconfiguring stations.
-- Entity and service icons in `icons.json`.
+- Dispositivo virtuale Riepilogo di mercato ospitato sull'Hub, con sensori `OsservaprezziCheapestFuelSensor` e `OsservaprezziAverageFuelSensor` per Benzina, Gasolio, GPL e Metano.
+- `StationSubentryFlow` per aggiungere e riconfigurare le stazioni.
+- Icone di entità e servizi in `icons.json`.
 
-### Changed
+### Modificato
 
-- Extend typed `entry.runtime_data` (`OsservaprezziRuntimeData` / `StationRuntimeData`) to manage all Hub station subentries.
-- Set `PARALLEL_UPDATES = 0` on sensor, binary sensor, and button platforms.
-- Consolidate the four station selection steps into `select_station` using description placeholders.
+- Esteso `entry.runtime_data` tipizzato (`OsservaprezziRuntimeData` / `StationRuntimeData`) per gestire tutti i subentry stazione dell'Hub.
+- Impostato `PARALLEL_UPDATES = 0` sulle piattaforme sensor, binary_sensor e button.
+- Unificati i quattro step di selezione stazione in `select_station` usando placeholder di descrizione.
 
 ## [2.8.0] - 2026-11-28
 
-General availability release promoting all changes validated across `v2.8.0-beta.1` through
-`v2.8.0-beta.4` after a 7-day zero-error soak period.
+Release stabile che promuove tutte le modifiche validate da `v2.8.0-beta.1` a `v2.8.0-beta.4` dopo un periodo di osservazione di 7 giorni a zero errori.
 
-### Highlights since `v2.7.0`
+### Punti salienti rispetto a `v2.7.0`
 
-- **Minimum Home Assistant version:** Requires Home Assistant `2026.3.0` or newer (Python 3.14).
-- **Interactive Map Picker, Zone Discovery & Reconfigure:** Search stations with Home Assistant's
-  `LocationSelector` map picker or near any configured Zone, including during station
-  reconfiguration.
-- **30-Day Rolling Price History & Trends:** Track up to 30 calendar days of daily prices per fuel
-  with `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, and `is_30d_low` attributes.
-- **Fuel & Service-Mode Filtering:** Limit created fuel sensors per station via `tracked_fuels` and
-  `tracked_service_modes` options.
-- **Price-Change Events & Blueprints:** Emit `osservaprezzi_carburanti_price_changed` events and
-  include two ready-to-use automation blueprints (`fuel_price_drop_alert.yaml` and
-  `cheapest_station_digest.yaml`).
-- **Enhanced Services:** Ranked `compare_stations` with filters, distance sorting, and refuel cost
-  calculator; nearby `search_registry`; `device_id`/`entity_id` selectors on `refresh_prices`;
-  entry-independent cache services.
-- **Guided Repairs & Real-Time Staleness:** Fixable repair flow for `404` stations, stale CSV
-  warning repair, opening-hours `self_service_available`/`servito_available` flags, and real-time
-  `price_is_stale` timer.
-- **Typed `entry.runtime_data` & Memory Optimizations:** Migrated runtime state to
-  `entry.runtime_data`, added idle full-registry RAM eviction, and direct `StationRecord` parsing.
+- **Versione minima di Home Assistant:** richiede Home Assistant `2026.3.0` o successivo (Python 3.14).
+- **Selettore mappa interattivo, ricerca per zona e riconfigurazione:** ricerca stazioni tramite il selettore mappa `LocationSelector` di Home Assistant o nei pressi di qualsiasi Zona configurata, anche durante la riconfigurazione.
+- **Storico prezzi mobile a 30 giorni e trend:** salvataggio fino a 30 giorni di calendario per carburante con attributi `min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct` e `is_30d_low`.
+- **Filtro per carburante e modalità di servizio:** limitazione dei sensori carburante creati per stazione tramite le opzioni `tracked_fuels` e `tracked_service_modes`.
+- **Eventi di variazione prezzo e blueprint:** emissione degli eventi `osservaprezzi_carburanti_price_changed` e inclusione di due blueprint pronti all'uso (`fuel_price_drop_alert.yaml` e `cheapest_station_digest.yaml`).
+- **Servizi potenziati:** `compare_stations` con classifica, filtri, ordinamento per distanza e calcolo del costo di rifornimento; `search_registry` per vicinanza; selettori `device_id`/`entity_id` su `refresh_prices`; servizi cache indipendenti dalle config entry attive.
+- **Riparazioni guidate e obsolescenza in tempo reale:** flusso di riparazione risolvibile per stazioni `404`, avviso di riparazione per CSV obsoleto, flag `self_service_available`/`servito_available` sugli orari e timer in tempo reale per `price_is_stale`.
+- **`entry.runtime_data` tipizzato e ottimizzazioni memoria:** migrazione dello stato runtime su `entry.runtime_data`, rimozione inattiva del registro completo dalla RAM e parsing diretto in `StationRecord`.
 
 ## [2.8.0-beta.4] - 2026-11-22
 
-### Changed
+### Modificato
 
-- **Minimum Home Assistant version (`2026.3.0+` / Python 3.14):** Declared `"homeassistant": "2026.3.0"`
-  in `hacs.json` and standardized the integration, tests, and CI workflows on Python 3.14.
-- **Typed `entry.runtime_data`:** Migrated per-entry runtime state from `hass.data[DOMAIN][entry_id]`
-  to typed `entry.runtime_data` (`OsservaprezziRuntimeData` / `OsservaprezziConfigEntry`) while
-  preserving existing setup, rollback, reload, service, and unload behavior.
-- **Translations & Blueprints:** Added 15 missing service field translations across `strings.json`,
-  `translations/en.json`, and `translations/it.json`, removed stale wording from
-  `fuel_price_drop_alert.yaml`, and rewrote `README.md` / `README.it.md` with 1:1 parity.
-- **Tooling & CI:** Hardened strict mypy against real Home Assistant types, expanded Ruff lint
-  checks, unified tests under `tests/unit/` and `tests/ha/` with architecture, translation-parity,
-  and blueprint contract tests, added automated `release.yml` and `security.yml` workflows, and
-  optimized CI execution (~5x faster PR runs).
+- **Versione minima di Home Assistant (`2026.3.0+` / Python 3.14):** dichiarato `"homeassistant": "2026.3.0"` in `hacs.json` e standardizzati integrazione, test e workflow CI su Python 3.14.
+- **`entry.runtime_data` tipizzato:** migrato lo stato runtime per entry da `hass.data[DOMAIN][entry_id]` a `entry.runtime_data` tipizzato (`OsservaprezziRuntimeData` / `OsservaprezziConfigEntry`) preservando il comportamento di setup, rollback, reload, servizi e unload.
+- **Traduzioni e blueprint:** aggiunte 15 traduzioni mancanti dei campi servizio in `strings.json`, `translations/en.json` e `translations/it.json`, rimossi testi obsoleti da `fuel_price_drop_alert.yaml` e riscritti `README.md` / `README.it.md` in parità 1:1.
+- **Strumenti e CI:** rafforzato mypy strict sui tipi reali di Home Assistant, ampliati i controlli Ruff, unificati i test in `tests/unit/` e `tests/ha/` con test di architettura, parità traduzioni e contratto blueprint, aggiunti i workflow automatici `release.yml` e `security.yml` e velocizzata la CI (~5x sulle PR).
 
-### Tests and validation
+### Test e validazione
 
-- 594 unit tests passed (7 optional-environment skips), 100% statement and branch coverage, 21 real
-  Home Assistant tests passed, Ruff, mypy, codespell, actionlint, Hassfest, and HACS validation
-  passed.
-- Full Home Assistant Docker regression (`upgrade`, `fresh`, `lived`, `outage`, `recovery`) and
-  release KPI guardrails passed with 0 correctness failures.
+- 594 test unitari passati (7 skip di ambienti opzionali), 100% di statement e branch coverage, 21 test reali Home Assistant passati, Ruff, mypy, codespell, actionlint, Hassfest e validazione HACS passati.
+- Regressione Docker completa su Home Assistant (`upgrade`, `fresh`, `lived`, `outage`, `recovery`) e guardrail KPI di release superati con 0 errori di correttezza.
 
 ## [2.8.0-beta.3] - 2026-11-21
 
-### Fixed
+### Corretto
 
-- Prune `price_history` entries older than 30 calendar days relative to the current date (instead
-  of retaining up to 30 arbitrary historical entries when updates are sporadic) and safely ignore
-  malformed date entries.
+- Eliminate da `price_history` le voci più vecchie di 30 giorni di calendario rispetto alla data corrente (invece di mantenere fino a 30 voci storiche arbitrarie in caso di aggiornamenti sporadici) e ignorate in sicurezza le date malformate.
 
-### Tests and validation
+### Test e validazione
 
-- 587 unit tests passed (7 optional-environment skips), 100% statement and branch coverage, 18
-  real Home Assistant tests passed, Ruff, mypy, and Hassfest passed (`Invalid integrations: 0`).
+- 587 test unitari passati (7 skip di ambienti opzionali), 100% di statement e branch coverage, 18 test reali Home Assistant passati, Ruff, mypy e Hassfest passati (`Invalid integrations: 0`).
 
 ## [2.8.0-beta.2] - 2026-11-21
 
-Consolidates all planned `v2.9` features into `v2.8.0-beta.2` ahead of the `v2.8.0` GA release.
+Consolida in `v2.8.0-beta.2` tutte le funzionalità pianificate per `v2.9` in vista della release GA `v2.8.0`.
 
-### Added
+### Aggiunto
 
-- **30-Day Rolling Price History & Trend Indicators:** Persist up to 30 daily prices per fuel
-  inside each station's `Store` and expose derived attributes (`min_30d`, `max_30d`, `avg_30d`,
-  `vs_avg_30d_pct`, `is_30d_low`, excluded from Recorder) on fuel price sensors.
-- **Fixable `RepairsFlow` & Stale CSV Warning:** Station-not-found (`404`) repair issues are now
-  fixable directly from the Home Assistant Repair card (replace station ID with validation or
-  remove the defunct entry). Added a `WARNING` repair issue (`csv_registry_stale`) when periodic
-  CSV updates fail and the cached registry is older than 7 days, cleared automatically on recovery.
-- **Reconfigure Flow with Discovery Menu:** Reconfiguring an existing station now offers the full
-  discovery menu (Home, Map Coordinates, Zone, Area, or Station ID) in single-select mode.
-- **Fuel-Type & Service-Mode Filtering in Options:** Added translated `tracked_fuels` and
-  `tracked_service_modes` options so users can limit which fuel sensors are created per station
-  (empty = all fuels tracked, preserving existing behavior).
-- **Idle Full-Registry RAM Eviction:** Added `CSVStationManager.async_evict_full_registry()` with
-  pinned station caching, cached station-type metadata, and transparent disk reload on
-  `async_ensure_registry()`.
+- **Storico prezzi mobile a 30 giorni e indicatori di trend:** salvataggio fino a 30 prezzi giornalieri per carburante nello `Store` di ogni stazione ed esposizione degli attributi derivati (`min_30d`, `max_30d`, `avg_30d`, `vs_avg_30d_pct`, `is_30d_low`, esclusi dal Recorder) sui sensori prezzo.
+- **`RepairsFlow` risolvibile e avviso CSV obsoleto:** le segnalazioni di stazione non trovata (`404`) sono ora risolvibili direttamente dalla scheda Riparazioni di Home Assistant (sostituzione dell'ID stazione con validazione o rimozione della voce). Aggiunta una segnalazione `WARNING` (`csv_registry_stale`) quando gli aggiornamenti periodici CSV falliscono e il registro in cache supera i 7 giorni, rimossa automaticamente al ripristino.
+- **Flusso di riconfigurazione con menu di ricerca:** la riconfigurazione di una stazione esistente offre ora l'intero menu di ricerca (Casa, Coordinate su mappa, Zona, Area o ID stazione) in modalità selezione singola.
+- **Filtri per tipo di carburante e modalità di servizio nelle opzioni:** aggiunte le opzioni tradotte `tracked_fuels` e `tracked_service_modes` per limitare i sensori carburante creati per stazione (vuoto = tutti i carburanti monitorati).
+- **Rimozione inattiva del registro completo dalla RAM:** aggiunto `CSVStationManager.async_evict_full_registry()` con cache delle stazioni fissate, metadati dei tipi di stazione in cache e ricaricamento trasparente da disco in `async_ensure_registry()`.
 
-### Changed
+### Modificato
 
-- Construct `StationRecord` instances directly in `_parse_csv_content_to_cache` without building
-  intermediate per-row dictionaries (reducing CSV parse time from 281.6 ms to 223.7 ms).
+- Costruite direttamente istanze `StationRecord` in `_parse_csv_content_to_cache` senza creare dizionari intermedi per riga (riducendo il tempo di parsing CSV da 281,6 ms a 223,7 ms).
 
-### Tests and validation
+### Test e validazione
 
-- 586 unit tests passed (7 optional-environment skips), 100% statement and branch coverage
-  (2,591 statements, 766 branches across 18 modules), 18 real Home Assistant tests passed, Ruff,
-  mypy, and Hassfest passed (`Invalid integrations: 0`).
-- Full Home Assistant Docker regression (`upgrade`, `fresh`, `lived`, `outage`, `recovery`) passed
-  with exit code 0.
-- Local KPI replay against `v2.7.0` passed with 0 correctness failures, 22/23 metrics within
-  guardrails (`process_lifetime_peak_mib` -12.5%, `rss_steady_mib` -11.1%, `rss_reload_growth_mib`
-  -50.4%, `recorder_rows_total` -57.5%, `database_bytes` -13.3%, `refresh_cpu_ms` -8.3%), and 1
-  provisional investigate flag on 24h CSV parse (`registry_parse_ms` 176.7 ms → 223.7 ms).
+- 586 test unitari passati (7 skip di ambienti opzionali), 100% di statement e branch coverage (2.591 statement, 766 branch su 18 moduli), 18 test reali Home Assistant passati, Ruff, mypy e Hassfest passati (`Invalid integrations: 0`).
+- Regressione Docker completa su Home Assistant (`upgrade`, `fresh`, `lived`, `outage`, `recovery`) superata con exit code 0.
+- Replay KPI locale rispetto a `v2.7.0` superato con 0 errori di correttezza, 22/23 metriche nei guardrail (`process_lifetime_peak_mib` -12,5%, `rss_steady_mib` -11,1%, `rss_reload_growth_mib` -50,4%, `recorder_rows_total` -57,5%, `database_bytes` -13,3%, `refresh_cpu_ms` -8,3%) e 1 flag provvisorio `investigate` sul parsing CSV ogni 24 h (`registry_parse_ms` 176,7 ms → 223,7 ms).
 
 ## [2.8.0-beta.1] - 2026-11-21
 
-### Added
+### Aggiunto
 
-- **Interactive Map Picker & Zone Discovery:** Coordinate search now uses Home Assistant's built-in
-  `LocationSelector` map pin picker (coordinates stay strictly local and unpersisted), and a new
-  *Zone* setup flow option lets users search near any configured Home Assistant Zone.
-- **Price-Change Event Bus & Automation Blueprints:** Emit `osservaprezzi_carburanti_price_changed`
-  events whenever a station's fuel price increases or decreases, and ship two ready-to-use
-  automation blueprints (`fuel_price_drop_alert.yaml` and `cheapest_station_digest.yaml`) plus
-  native Lovelace dashboard card examples in the READMEs.
-- **Smart `compare_stations` Ranking & Cost Calculator:** Add optional filters (`fuel_type`,
-  `service_mode`, `exclude_stale`, `only_open`), origin distance sorting (`sort_by`, `zone`,
-  `latitude`/`longitude`), refuel cost/savings calculation (`liters`), and a sorted `ranking` list
-  alongside the existing `stations` response.
-- **Nearby `search_registry` & Target Selectors on `refresh_prices`:** Support radius queries
-  (`latitude`, `longitude`, `radius_km`, `zone`) in `search_registry`, `device_id`/`entity_id`
-  selectors in `refresh_prices`, and allow `force_csv_update`/`clear_cache` without active entries.
-- **Opening-Hours Service Flags & Real-Time Staleness Timer:** Expose `self_service_available`
-  (`flagSelf`), `served_available` (`flagServito`), and `today_schedule` on the open/closed binary
-  sensor, and schedule a one-shot timer on fuel sensors to flip `price_is_stale` in real time.
-- **Canonical `strings.json` & Translated `price_stale_hours` Selector:** Add `strings.json` and
-  replace the raw numeric staleness list with a translated dropdown selector.
+- **Selettore mappa interattivo e ricerca per Zona:** la ricerca per coordinate usa ora il selettore mappa `LocationSelector` di Home Assistant (le coordinate restano strettamente locali e non vengono salvate), e una nuova opzione *Zona* permette di cercare nei pressi di qualsiasi Zona configurata.
+- **Event bus variazione prezzi e blueprint:** emissione di eventi `osservaprezzi_carburanti_price_changed` a ogni aumento o calo di prezzo, inclusione di due blueprint di automazione pronti all'uso (`fuel_price_drop_alert.yaml` e `cheapest_station_digest.yaml`) ed esempi di card Lovelace native nei README.
+- **Classifica intelligente e calcolatore costi in `compare_stations`:** aggiunti filtri opzionali (`fuel_type`, `service_mode`, `exclude_stale`, `only_open`), ordinamento per distanza dall'origine (`sort_by`, `zone`, `latitude`/`longitude`), calcolo del costo e risparmio di rifornimento (`liters`) e lista ordinata `ranking` accanto alla risposta `stations`.
+- **`search_registry` per vicinanza e selettori target su `refresh_prices`:** supporto a ricerche per raggio (`latitude`, `longitude`, `radius_km`, `zone`) in `search_registry`, selettori `device_id`/`entity_id` in `refresh_prices` e supporto a `force_csv_update`/`clear_cache` anche senza voci attive.
+- **Flag di servizio negli orari e timer di obsolescenza in tempo reale:** esposti `self_service_available` (`flagSelf`), `served_available` (`flagServito`) e `today_schedule` sul sensore binario aperto/chiuso, e timer one-shot sui sensori prezzo per aggiornare `price_is_stale` in tempo reale.
+- **`strings.json` canonico e selettore `price_stale_hours` tradotto:** aggiunto `strings.json` e sostituita la lista numerica grezza con un selettore a tendina tradotto.
 
-### Changed
+### Modificato
 
-- **Lower Memory & Cleaner New Installs:** Store the ~23.8k-station registry as immutable slotted
-  `StationRecord` dataclasses (eliminating snapshot dict copies; -6.6% steady RSS, -5.1% peak RSS),
-  disable redundant static diagnostic sensors and service binary sensors by default on new setups
-  (-57.4% Recorder rows, -14.5% database size; existing installations keep enabled entities intact),
-  remove confirmed-404 candidates during multi-station selection, and adopt typed
-  `SensorEntityDescription` and generic coordinator/entity typing.
+- **Minore consumo RAM e nuove installazioni più pulite:** memorizzazione del registro (~23,8k stazioni) come dataclass immutabili con slot `StationRecord` (eliminando copie di dizionari snapshot; -6,6% RSS a regime, -5,1% picco RSS), disabilitazione di default dei sensori diagnostici statici ridondanti e dei sensori binari di servizio sulle nuove installazioni (-57,4% righe Recorder, -14,5% dimensione database; le installazioni esistenti mantengono le entità abilitate), rimozione dei candidati con 404 confermato durante la selezione multipla e adozione di `SensorEntityDescription` e tipizzazione generica di coordinator/entità.
 
-### Tests and validation
+### Test e validazione
 
-- 574 unit tests passed (7 optional-environment skips), 100% statement and branch coverage
-  (2,469 statements, 728 branches), 18 real Home Assistant tests passed, Ruff, mypy, and Hassfest
-  passed.
-- Full Home Assistant Docker regression (`upgrade`, `fresh`, `lived`, `outage`, `recovery`) passed
-  with exit code 0.
-- Local KPI replay against `v2.7.0` passed with 0 correctness failures, 22/23 metrics within
-  guardrails (`rss_steady_mib` -6.6%, `recorder_rows_total` -57.4%, `database_bytes` -14.5%,
-  `registry_conditional_update_ms` 0.844 ms, `nearby_search_ms` 25.302 ms), and 1 provisional
-  investigate flag on 24h CSV parse (`registry_parse_ms` 183.5 ms → 281.6 ms in executor thread).
+- 574 test unitari passati (7 skip di ambienti opzionali), 100% di statement e branch coverage (2.469 statement, 728 branch), 18 test reali Home Assistant passati, Ruff, mypy e Hassfest passati.
+- Regressione Docker completa su Home Assistant (`upgrade`, `fresh`, `lived`, `outage`, `recovery`) superata con exit code 0.
+- Replay KPI locale rispetto a `v2.7.0` superato con 0 errori di correttezza, 22/23 metriche nei guardrail (`rss_steady_mib` -6,6%, `recorder_rows_total` -57,4%, `database_bytes` -14,5%, `registry_conditional_update_ms` 0,844 ms, `nearby_search_ms` 25,302 ms) e 1 flag provvisorio `investigate` sul parsing CSV ogni 24 h (`registry_parse_ms` 183,5 ms → 281,6 ms in executor thread).
 
 ## [2.7.0] - 2026-11-21
 
-Stable release consolidating all quality, performance, resilience, and Home Assistant compliance
-improvements validated across `v2.7.0-beta.1` through `v2.7.0-beta.4`. Existing entity IDs and
-config-entry data remain compatible with no breaking changes.
+Release stabile che consolida tutti i miglioramenti di qualità, prestazioni, resilienza e conformità Home Assistant validati da `v2.7.0-beta.1` a `v2.7.0-beta.4`. Entity ID e dati delle config entry esistenti restano compatibili senza modifiche incompatibili.
 
-### Highlights
+### Punti salienti
 
-- **Per-station refresh & fast-fail manual refresh:** Dedicated *Refresh prices* button entity per
-  station, schedule presets, and single-attempt fast-fail for interactive manual refreshes while
-  retaining retry backoff for scheduled updates.
-- **Drastically lower disk & Recorder overhead:** Exact one-shot `async_track_point_in_utc_time`
-  opening-hours scheduling (replacing 1-minute polling), `_unrecorded_attributes` for volatile and
-  static metadata, sidecar CSV metadata JSON for HTTP `304 Not Modified` (-99.8% conditional update
-  time), and skipped per-station `Store` writes when payloads are unchanged (-100% writes on
-  unchanged refreshes).
-- **Faster discovery & better concurrency:** Latitude/longitude bounding-box pre-filter in
-  `find_nearby_stations` (-48.7% median search time), per-Home-Assistant-instance API rate-limiter
-  releasing its lock before HTTP I/O, and eliminated duplicate CSV lookups.
-- **Stronger validation & reliability:** Explicit cache fallback reporting, strict payload/price/date
-  validation, `Retry-After` capping, safe setup cancellation rollback, consistent `super().available`
-  and discontinued-fuel checks, modernized `OptionsFlow`, and enriched privacy-safe diagnostics.
+- **Aggiornamento per singola stazione e fast-fail manuale:** pulsante dedicato *Aggiorna prezzi* per ogni stazione, preset di pianificazione e fast-fail a singolo tentativo per gli aggiornamenti manuali interattivi, mantenendo il retry con backoff per gli aggiornamenti pianificati.
+- **Carico su disco e Recorder drasticamente ridotto:** pianificazione one-shot esatta `async_track_point_in_utc_time` per gli orari di apertura (al posto del polling ogni minuto), `_unrecorded_attributes` per metadati volatili e statici, file JSON sidecar dei metadati CSV per HTTP `304 Not Modified` (-99,8% tempo di aggiornamento condizionale) e salto delle scritture `Store` per stazione quando il payload non cambia (-100% scritture sui refresh invariati).
+- **Ricerca più rapida e migliore concorrenza:** pre-filtro bounding box latitudine/longitudine in `find_nearby_stations` (-48,7% tempo mediano di ricerca), rate-limiter API per istanza Home Assistant che rilascia il lock prima dell'I/O HTTP ed eliminazione delle ricerche CSV duplicate.
+- **Validazione e affidabilità rafforzate:** segnalazione esplicita del fallback su cache, validazione rigorosa di payload/prezzi/date, tetto massimo a `Retry-After`, rollback sicuro in caso di cancellazione del setup, controlli coerenti su `super().available` e carburanti dismessi, `OptionsFlow` modernizzato e diagnostica arricchita rispettosa della privacy.
 
 ## [2.7.0-beta.4] - 2026-11-21
 
-### Changed
+### Modificato
 
-- Replace the 1-minute `ScheduleAwareEntity` polling timer with exact one-shot
-  `async_track_point_in_utc_time` scheduling at the next opening-hours transition, and exclude
-  volatile/static attributes (`minutes_until_change`, `price_age_minutes`, static station metadata)
-  from Home Assistant Recorder writes.
-- Split CSV registry cache metadata into a small sidecar JSON file so HTTP `304 Not Modified`
-  updates avoid rewriting the ~6.6 MB stations JSON (-99.8% conditional update time), and keep
-  conditional headers active on stale cache initialization.
-- Skip redundant per-station `Store` writes when the meaningful station payload (excluding
-  `last_update`) has not changed (-100% cache writes on unchanged refreshes).
-- Add a latitude/longitude bounding-box pre-filter to `find_nearby_stations` (-48.7% median nearby
-  search time).
-- Add a fast-fail single-attempt refresh path for interactive manual refreshes (refresh button and
-  `refresh_prices` service) while preserving full retry backoff for scheduled refreshes.
-- Scope the API request rate-limiter to each Home Assistant instance (`hass.data`) and release the
-  lock before awaiting HTTP I/O.
-- Migrate `OptionsFlowHandler` from deprecated `OptionsFlowWithConfigEntry` to `OptionsFlow`.
-- Enrich privacy-safe diagnostics with `last_refresh_from_cache`, `station_not_found`,
-  `data_last_update`, `stale_fuel_count`, and `next_scheduled_refresh`.
+- Sostituito il timer di polling al minuto di `ScheduleAwareEntity` con una pianificazione one-shot esatta `async_track_point_in_utc_time` alla prossima transizione d'orario, ed esclusi gli attributi volatili/statici (`minutes_until_change`, `price_age_minutes`, metadati statici della stazione) dalle scritture sul Recorder di Home Assistant.
+- Separati i metadati della cache del registro CSV in un piccolo file JSON sidecar così che gli aggiornamenti HTTP `304 Not Modified` evitino di riscrivere il JSON stazioni da ~6,6 MB (-99,8% tempo di aggiornamento condizionale), mantenendo attivi gli header condizionali anche all'inizializzazione da cache scaduta.
+- Saltate le scritture ridondanti sullo `Store` per stazione quando il payload significativo (escluso `last_update`) non è cambiato (-100% scritture cache sui refresh invariati).
+- Aggiunto un pre-filtro bounding box latitudine/longitudine a `find_nearby_stations` (-48,7% tempo mediano di ricerca nelle vicinanze).
+- Aggiunto un percorso fast-fail a singolo tentativo per gli aggiornamenti manuali interattivi (pulsante di aggiornamento e servizio `refresh_prices`) mantenendo il retry con backoff completo per gli aggiornamenti pianificati.
+- Circoscritto il rate-limiter delle richieste API a ciascuna istanza di Home Assistant (`hass.data`) rilasciando il lock prima dell'attesa sull'I/O HTTP.
+- Migrato `OptionsFlowHandler` dal deprecato `OptionsFlowWithConfigEntry` a `OptionsFlow`.
+- Arricchita la diagnostica rispettosa della privacy con `last_refresh_from_cache`, `station_not_found`, `data_last_update`, `stale_fuel_count` e `next_scheduled_refresh`.
 
-### Fixed
+### Corretto
 
-- Check `super().available` on location, opening-hours, and next-change entities, and mark fuel
-  sensors unavailable if a discontinued fuel disappears from coordinator data.
-- Cache `StationOpenClosedBinarySensor.is_on` on coordinator updates and scheduled transitions
-  instead of recomputing on every property read.
-- Remove the duplicate back-to-back `csv_manager.get_station_by_id()` lookup during station payload
-  processing, move fixed Italian holidays to a module-level `frozenset`, and prune the obsolete
-  `station_address` translation key and README entry.
+- Verificato `super().available` sulle entità posizione, orari di apertura e prossimo cambio, marcando non disponibili i sensori carburante se un carburante dismesso scompare dai dati del coordinator.
+- Memorizzato in cache `StationOpenClosedBinarySensor.is_on` sugli aggiornamenti del coordinator e sulle transizioni programmate invece di ricalcolarlo a ogni lettura della proprietà.
+- Rimossa la doppia chiamata consecutiva `csv_manager.get_station_by_id()` durante l'elaborazione del payload stazione, spostate le festività italiane fisse in un `frozenset` a livello di modulo e rimosse la chiave di traduzione obsoleta `station_address` e la relativa voce nel README.
 
-### Tests and validation
+### Test e validazione
 
-- 566 unit tests passed (7 optional-environment skips), 100% statement and branch coverage
-  (2,239 statements, 624 branches), 18 real Home Assistant tests passed, Ruff, mypy, and Hassfest
-  passed.
-- Full Home Assistant Docker regression (`upgrade`, `fresh`, `lived`, `outage`, `recovery`) passed
-  with exit code 0.
-- Local KPI replay against `v2.6.0` passed with 0 correctness failures, 23/23 performance metrics
-  within guardrails, and 49/49 shared entity IDs preserved (`registry_conditional_update_ms`
-  515.505 ms → 0.864 ms, `station_cache_writes` 40 → 0, `nearby_search_ms` 46.151 ms → 23.660 ms).
+- 566 test unitari passati (7 skip di ambienti opzionali), 100% di statement e branch coverage (2.239 statement, 624 branch), 18 test reali Home Assistant passati, Ruff, mypy e Hassfest passati.
+- Regressione Docker completa su Home Assistant (`upgrade`, `fresh`, `lived`, `outage`, `recovery`) superata con exit code 0.
+- Replay KPI locale rispetto a `v2.6.0` superato con 0 errori di correttezza, 23/23 metriche prestazionali nei guardrail e 49/49 entity ID condivisi preservati (`registry_conditional_update_ms` 515,505 ms → 0,864 ms, `station_cache_writes` 40 → 0, `nearby_search_ms` 46,151 ms → 23,660 ms).
 
 ## [2.7.0-beta.3] - 2026-11-21
 
-### Fixed
+### Corretto
 
-- Avoid treating cached fallback refreshes as live refreshes in initial-refresh and listener
-  issue-clearing checks, clean up orphaned devices on station reconfigure, and remove persisted
-  entry storage when a config entry is deleted.
-- URL-encode station IDs in API requests and convert malformed JSON station responses into
-  `InvalidStationPayloadError`.
-- Mark the CSV manager initialized after a successful update and handle `UnicodeDecodeError` when
-  decoding downloaded CSV data.
-- Cap `Retry-After` delays in the coordinator at 300 seconds.
-- Accept integer station IDs in `refresh_prices` service calls and distinguish omitted
-  `station_ids` from explicitly empty or blank lists.
-- Support `"24:00"` and single-digit hours in opening-hours time parsing, and schedule
-  `ScheduleAwareEntity` updates with `@callback` and `async_write_ha_state()`.
-- Compute the 7-day next-change horizon against the end of day +7 so closings on day +7 are not
-  reported as always open.
-- Handle `None` optional search filters in the config flow, guard `OptionsFlowHandler._save_schedule()`
-  when `_stale_hours` is unset, handle non-string falsy names in discovery, and add missing
-  `invalid_station` abort translations.
+- Evitato di trattare i refresh di fallback da cache come refresh live nei controlli di avvio iniziale e pulizia delle issue, ripuliti i dispositivi orfani alla riconfigurazione della stazione e rimosso lo storage persistente alla cancellazione di una config entry.
+- Applicato URL-encoding agli ID stazione nelle richieste API e convertite le risposte JSON malformate in `InvalidStationPayloadError`.
+- Marcato come inizializzato il gestore CSV dopo un aggiornamento riuscito e gestito `UnicodeDecodeError` nella decodifica dei dati CSV scaricati.
+- Limitati i ritardi `Retry-After` nel coordinator a un massimo di 300 secondi.
+- Accettati ID stazione interi nelle chiamate al servizio `refresh_prices`, distinguendo `station_ids` omesso da liste esplicitamente vuote o in bianco.
+- Supportati `"24:00"` e ore a cifra singola nel parsing degli orari di apertura, pianificando gli aggiornamenti di `ScheduleAwareEntity` con `@callback` e `async_write_ha_state()`.
+- Calcolato l'orizzonte a 7 giorni del prossimo cambio fino alla fine del giorno +7 così che le chiusure al giorno +7 non risultino come sempre aperto.
+- Gestiti filtri di ricerca opzionali `None` nel config flow, protetto `OptionsFlowHandler._save_schedule()` quando `_stale_hours` non è impostato, gestiti nomi falsy non-stringa nella discovery e aggiunte le traduzioni mancanti di abort `invalid_station`.
 
 ## [2.7.0-beta.2] - 2026-10-18
 
-### Fixed
+### Corretto
 
-- Finish config-entry setup rollback through repeated cancellation, unloading only newly created
-  platforms for the affected entry and releasing its listeners and timers before retry.
-- Preserve the shared CSV manager and update timer when another station is still restoring storage.
-  Pending entries remain unavailable to services until restoration finishes.
-- Reject non-string fuel names and non-finite nearby-search radii.
-- Keep derived price metadata finite and representable while preserving rounded-delta direction.
-- Reduce duplicate retry and terminal station API warnings while retaining useful failure context.
+- Completato il rollback del setup di una config entry anche in caso di cancellazioni ripetute, scaricando solo le piattaforme appena create per la voce interessata e rilasciando listener e timer prima del nuovo tentativo.
+- Preservati il gestore CSV condiviso e il relativo timer di aggiornamento mentre un'altra stazione sta ancora ripristinando lo storage; le voci in sospeso restano non disponibili ai servizi fino al termine del ripristino.
+- Rifiutati nomi di carburante non-stringa e raggi di ricerca non finiti.
+- Mantenuti finiti e rappresentabili i metadati derivati del prezzo preservando la direzione del delta arrotondato.
+- Ridotti i warning duplicati su retry ed errori terminali API mantenendo il contesto utile alla diagnosi.
 
-### Tests and validation
+### Test e validazione
 
-- Enforce 100% statement and branch coverage locally and in CI; preserve all existing test functions.
-- Add real Home Assistant regressions for partial platform setup cancellation, repeated cancellation,
-  concurrent cache restoration and service calls during restoration.
-- Require the initial listener/timer sample and one sample after each configured reload in KPI checks.
-- Keep live cache/entity migrations and remove only the obsolete geo-location test stubs.
-- The isolated audit checkout passes 544 unit tests (7 optional-environment skips), 18 real Home
-  Assistant tests, Ruff and mypy; all 2,101 statements and 592 branches are covered. Cron/config-flow
-  checks also pass with the real Core-managed cronsim package.
-- Upgrade, fresh, lived, outage and recovery Docker profiles pass locally with a clean runner exit.
-- The final local replay against v2.6.0 has no correctness failures, all 23 performance metrics within
-  guardrails, and no identity changes on 49 common entities. Nearby median of run medians is
-  38.824 ms baseline versus 38.573 ms candidate (-0.65%). This measures short replay behavior,
-  not long-running memory or live upstream latency. The measured integration predates only this
-  release version change.
-- Remote unit, HA contract, static, Hassfest and HACS checks pass. Remote Docker/KPI checks are
-  blocked by TCP connection timeouts to MIMIT before TLS or HTTP, confirmed with curl from hosted
-  runners. The audit merge was explicitly approved with these failures recorded.
+- Imposta 100% di statement e branch coverage in locale e in CI preservando tutte le funzioni di test esistenti.
+- Aggiunti test reali Home Assistant per cancellazione parziale del setup piattaforme, cancellazioni ripetute, ripristino concorrente della cache e chiamate ai servizi durante il ripristino.
+- Richiesto il campionamento iniziale di listener/timer e un campione dopo ogni reload configurato nei controlli KPI.
+- Mantenute le migrazioni live di cache/entità rimuovendo solo gli stub di test obsoleti di `geo_location`.
+- Il checkout di audit isolato supera 544 test unitari (7 skip di ambienti opzionali), 18 test reali Home Assistant, Ruff e mypy; tutti i 2.101 statement e 592 branch sono coperti. I controlli cron/config-flow passano anche con il pacchetto `cronsim` reale gestito dal Core.
+- I profili Docker `upgrade`, `fresh`, `lived`, `outage` e `recovery` passano in locale con uscita pulita del runner.
+- Il replay locale finale rispetto a `v2.6.0` non presenta errori di correttezza, ha tutte le 23 metriche nei guardrail e nessuna variazione di identità sulle 49 entità comuni. La mediana delle ricerche vicine è 38,824 ms baseline contro 38,573 ms candidate (-0,65%). Misura il comportamento su replay brevi, non memoria di lungo periodo o latenza live upstream.
+- I controlli remoti unit, HA contract, statici, Hassfest e HACS passano. I controlli remoti Docker/KPI risultano bloccati da timeout TCP verso MIMIT prima di TLS/HTTP, confermati con curl dai runner remoti; il merge dell'audit è stato approvato esplicitamente registrando tali limiti.
 
 ## [2.7.0-beta.1] - 2026-10-07
 
-This prerelease includes all 50 changes from the quality audit. It adds station-level refresh,
-useful schedule presets, clearer price freshness, stronger validation, and lower repeated work in
-entity reads. Existing entity IDs and config-entry data remain compatible, with no migration.
+Questa pre-release include tutte le 50 modifiche dell'audit di qualità: aggiunge aggiornamento per stazione, preset di pianificazione, stato di freschezza dei prezzi più chiaro, validazione rafforzata e minor lavoro ripetuto nelle letture delle entità. Entity ID e dati delle config entry esistenti restano compatibili senza migrazioni.
 
-### Complete change list
+### Elenco completo delle modifiche
 
-1. Services check the coordinator result after each refresh, so failed updates reach the caller.
-2. Cache fallback is explicit, and manual refresh reports when fresh data was not retrieved.
-3. Cache restore validates payload shape and station ID, preventing cross-station or malformed data.
-4. `allow_stale=False` rejects an initialized but expired registry cache.
-5. API prices must be numeric, finite, and non-negative.
-6. API `isSelf` values must be booleans.
-7. Invalid dates return `None` instead of interrupting coordinator work.
-8. Naive dates use the Home Assistant time zone.
-9. `Retry-After` accepts both delay seconds and HTTP dates.
-10. Selected station IDs are deduplicated while preserving selection order.
-11. Registry freshness and next-refresh times use readable local dates.
-12. Coordinate fields use numeric selectors with geographic bounds.
-13. Home Assistant's configured coordinates receive the same bounds validation.
-14. Station ID errors are attached to the relevant config field.
-15. Multi-station selection identifies which station could not be verified.
-16. Rate-limit responses have a dedicated config-flow message.
-17. Service errors have translatable messages.
-18. Service field names and descriptions are translated.
-19. Static entity names use translation keys.
-20. Fuel abbreviations preserve their expected uppercase spelling.
-21. Fuel prices suggest three decimal places in Home Assistant.
-22. Registry search reports when the result limit truncates its results.
-23. Registry station types are suggested while still allowing custom text.
-24. Station devices link to the public MIMIT station page.
-25. Station comparisons include price delta, direction, age, and stale state.
-26. Redundant API exception handlers that only re-raised exceptions were removed.
-27. Required fuel fields are defined once for consistent validation.
-28. Coordinate validation is shared across setup paths.
-29. Station-name selection is shared across entities and flows.
-30. Fuel display labels and service modes are prepared in entity constructors.
-31. Payload contracts use explicit `TypedDict` models.
-32. Service handlers are separated from integration lifecycle code.
-33. Service registration and removal use the same service list.
-34. Integration setup uses the shared registry factory.
-35. An unused opening-hours helper was removed.
-36. Registry cache loading indentation was corrected.
-37. Periodic registry refresh returns its actual result to callers.
-38. Coordinator retry delays are defined in one tuple.
-39. Config-flow state is initialized explicitly.
-40. Reconfiguration rejects duplicate station IDs before making an API request.
-41. Available station IDs are collected once per validation.
-42. Discovery filters are normalized once per search.
-43. Previously registered entities are not reconstructed during discovery.
-44. Immutable registry snapshots are reused until registry data changes.
-45. Next opening-hours changes are computed on refresh and timer ticks, not property reads.
-46. Cache fallback avoids rewriting the same station payload.
-47. Registry cache JSON is compact while writes remain atomic.
-48. CI runs the unit suite once under coverage instead of running it twice.
-49. Python CI jobs cache pip downloads.
-50. `make` provides local commands for tests and development checks.
+1. I servizi verificano l'esito del coordinator dopo ogni refresh, propagando gli errori al chiamante.
+2. Il fallback su cache è esplicito e il refresh manuale segnala quando non sono stati recuperati dati freschi.
+3. Il ripristino da cache valida struttura del payload e ID stazione, prevenendo dati corrotti o di altre stazioni.
+4. `allow_stale=False` rifiuta una cache registro inizializzata ma scaduta.
+5. I prezzi API devono essere numerici, finiti e non negativi.
+6. I valori API `isSelf` devono essere booleani.
+7. Date non valide restituiscono `None` invece di interrompere il coordinator.
+8. Le date naive usano il fuso orario di Home Assistant.
+9. `Retry-After` accetta sia ritardi in secondi sia date HTTP.
+10. Gli ID stazione selezionati vengono deduplicati preservando l'ordine di scelta.
+11. Freschezza del registro e orari del prossimo aggiornamento usano date locali leggibili.
+12. I campi coordinate usano selettori numerici con limiti geografici.
+13. Le coordinate configurate in Home Assistant ricevono la stessa validazione dei limiti.
+14. Gli errori sull'ID stazione sono collegati al relativo campo del modulo.
+15. La selezione multipla identifica quale stazione non è stato possibile verificare.
+16. Le risposte di rate-limit mostrano un messaggio dedicato nel config flow.
+17. Gli errori dei servizi dispongono di messaggi traducibili.
+18. Nomi e descrizioni dei campi dei servizi sono tradotti.
+19. I nomi statici delle entità usano chiavi di traduzione.
+20. Le sigle dei carburanti preservano le maiuscole attese.
+21. I prezzi carburante suggeriscono tre cifre decimali in Home Assistant.
+22. La ricerca nel registro segnala quando il limite risultati tronca l'elenco.
+23. I tipi di stazione del registro vengono suggeriti consentendo comunque testo libero.
+24. I dispositivi stazione includono il link alla pagina pubblica MIMIT dell'impianto.
+25. I confronti tra stazioni includono delta prezzo, direzione, età e stato obsoleto.
+26. Rimossi i gestori di eccezione API ridondanti che si limitavano a rilanciare l'eccezione.
+27. I campi carburante obbligatori sono definiti una sola volta per validazione coerente.
+28. La validazione delle coordinate è condivisa tra tutti i percorsi di setup.
+29. La selezione del nome stazione è condivisa tra entità e flussi di configurazione.
+30. Etichette carburante e modalità di servizio sono preparate nei costruttori delle entità.
+31. I contratti payload usano modelli `TypedDict` espliciti.
+32. I gestori dei servizi sono separati dal codice di ciclo di vita dell'integrazione.
+33. Registrazione e rimozione dei servizi usano lo stesso elenco di servizi.
+34. Il setup dell'integrazione usa la factory condivisa del registro.
+35. Rimossa una funzione helper inutilizzata sugli orari di apertura.
+36. Corretta l'indentazione nel caricamento della cache del registro.
+37. Il refresh periodico del registro restituisce il proprio esito effettivo ai chiamanti.
+38. I ritardi di retry del coordinator sono definiti in un'unica tupla.
+39. Lo stato del config flow viene inizializzato esplicitamente.
+40. La riconfigurazione rifiuta ID stazione duplicati prima di effettuare richieste API.
+41. Gli ID stazione disponibili vengono raccolti una sola volta per validazione.
+42. I filtri di discovery vengono normalizzati una sola volta per ricerca.
+43. Le entità già registrate non vengono ricostruite durante la discovery.
+44. Gli snapshot immutabili del registro vengono riutilizzati finché i dati non cambiano.
+45. I prossimi cambi di orario sono calcolati su refresh e tick del timer, non a ogni lettura della proprietà.
+46. Il fallback su cache evita di riscrivere lo stesso payload stazione.
+47. Il JSON della cache registro è compatto mantenendo scritture atomiche.
+48. La CI esegue la suite unitaria una sola volta sotto coverage invece di eseguirla due volte.
+49. I job CI Python mettono in cache i download pip.
+50. `make` fornisce comandi locali per test e controlli di sviluppo.
 
-### Benchmark and validation results
+### Risultati di benchmark e validazione
 
-- Compared with parent `96dbdd7`, unit tests increased from 389 to 481 passing (7 skipped in
-  both runs). Integration statement coverage remained at 100%, from 1,759 to 2,051 statements.
-- Real Home Assistant contract tests increased from 6 to 15 passing.
-- On 20,000 synthetic station records and 30 alternating samples, compact cache JSON used
-  4,155,632 bytes instead of 5,975,648 (30.5% less). Median serialization was 38.435 ms versus
-  40.779 ms. Both encodings decoded to the same data.
-- On 1,000 synthetic next-change property-read pairs and 30 alternating samples, cached reads
-  took a median 3.823 ms versus 103.258 ms when recomputing both properties (27.0x faster).
-- A repeatable real-Home-Assistant comparison against `v2.6.0` used two alternating runs per
-  version, the same HA image, four stations, and the same captured MIMIT responses. All price,
-  registry, request-count, listener, timer, task, reload, and upgrade guardrails passed; the
-  upgrade preserved all existing entity IDs. The candidate exposed 53 entities versus 49 because
-  this release adds entities.
-- In that short replay, the registry cache file fell from 8,821,562 to 6,658,828 bytes (-24.5%),
-  the search service median fell from 78.207 to 56.285 ms (-28.0%), and 1,000 cached next-change
-  reads fell from 149.966 to 6.362 ms (-95.8%). Full refresh and reload medians were effectively
-  unchanged (8,002.313 vs 8,002.665 ms; 2,001.832 vs 2,002.058 ms). No metric crossed the
-  provisional regression guardrails; the registry parse median rose 10.4%, still within its
-  guardrail. Two runs are directional evidence, not a statistical confidence interval.
-- The live MIMIT payload contract passed. The Home Assistant Docker regression passed `fresh`,
-  `lived`, `upgrade`, `outage`, and `recovery`, including upgrade from `v2.6.0-beta.1`.
-- Ruff, mypy, and hassfest passed locally. The release comparison procedure is documented in
-  [docs/release-validation.md](https://github.com/casungo/osservaprezzi-carburanti-ha/blob/v2.7.0-beta.1/docs/release-validation.md); raw samples accompanied the
-  `v2.7.0-beta.1` release.
-- Add `make soak` for a separately supervised duration comparison of the two versions. It
-  records cron timing, reload behavior, controlled outage and recovery, RSS, and Recorder growth.
-  An eight-minute replay with two planned HTTP 503 outages passed for both versions. Each kept
-  prices valid on all four stations during the outage and recovered with four successful station
-  responses in about eight seconds after service returned. Both observed eight cron callbacks,
-  three reloads, and no leftover timers, listeners or named tasks. This run is too short to
-  estimate memory slope; no 24-hour result is claimed. See
-  [docs/release-validation.md](https://github.com/casungo/osservaprezzi-carburanti-ha/blob/v2.7.0-beta.1/docs/release-validation.md).
+- Rispetto al parent `96dbdd7`, i test unitari sono saliti da 389 a 481 passati (7 skip in entrambi i run). La statement coverage dell'integrazione è rimasta al 100%, da 1.759 a 2.051 statement.
+- I test reali di contratto Home Assistant sono saliti da 6 a 15 passati.
+- Su 20.000 record sintetici di stazioni e 30 campioni alternati, il JSON compatto della cache ha usato 4.155.632 byte contro 5.975.648 (-30,5%). La serializzazione mediana è stata 38,435 ms contro 40,779 ms, con decodifica identica.
+- Su 1.000 coppie sintetiche di letture della proprietà next-change e 30 campioni alternati, le letture in cache hanno impiegato una mediana di 3,823 ms contro 103,258 ms ricalcolando entrambe le proprietà (27,0x più veloce).
+- Il confronto ripetibile su Home Assistant reale rispetto a `v2.6.0` ha usato due run alternati per versione, la stessa immagine HA, quattro stazioni e le stesse risposte MIMIT catturate. Tutti i guardrail di prezzi, registro, conteggio richieste, listener, timer, task, reload e upgrade sono passati preservando tutti gli entity ID esistenti (53 entità candidate contro 49 per le nuove entità introdotte).
+- In quel replay breve, la cache registro su disco è scesa da 8.821.562 a 6.658.828 byte (-24,5%), la mediana del servizio di ricerca da 78,207 a 56,285 ms (-28,0%) e 1.000 letture next-change in cache da 149,966 a 6,362 ms (-95,8%). Refresh completo e reload sono rimasti sostanzialmente invariati (8.002,313 vs 8.002,665 ms; 2.001,832 vs 2.002,058 ms). Nessuna metrica ha superato i guardrail provvisori; la mediana del parsing registro è salita del 10,4%, restando nei limiti.
+- Contratto live MIMIT passato. Regressione Docker Home Assistant passata su `fresh`, `lived`, `upgrade`, `outage` e `recovery`, incluso l'upgrade da `v2.6.0-beta.1`.
+- Ruff, mypy e hassfest passati in locale. La procedura di confronto release è documentata in [docs/release-validation.md](https://github.com/casungo/osservaprezzi-carburanti-ha/blob/v2.7.0-beta.1/docs/release-validation.md); i campioni grezzi accompagnavano la release `v2.7.0-beta.1`.
+- Aggiunto `make soak` per un confronto supervisionato di durata tra due versioni (cron, reload, outage e recovery controllati, RSS e crescita Recorder). Un replay di otto minuti con due outage HTTP 503 pianificati è passato per entrambe le versioni, mantenendo validi i prezzi sulle quattro stazioni durante l'outage e ripristinandoli in circa otto secondi al ritorno del servizio, con zero timer, listener o task residui. La durata è troppo breve per stimare pendenze di memoria a 24 ore. Vedere [docs/release-validation.md](https://github.com/casungo/osservaprezzi-carburanti-ha/blob/v2.7.0-beta.1/docs/release-validation.md).
 
-The performance numbers are synthetic microbenchmarks, not end-to-end startup or MIMIT latency
-measurements.
+I valori prestazionali sono microbenchmark sintetici e non misure end-to-end di avvio o latenza MIMIT.
 
 ## [2.6.0] - 2026-10-03
 
-### Added
-- Add multi-station setup from Home location, coordinates, and municipality/province searches
-- Add configurable nearby-search radius and result limit controls
-- Report missing stations through Home Assistant Repairs
-- Restore cached station data after restarts and during temporary upstream outages
-- Add real Home Assistant regression checks for fresh profiles, persisted history, upgrades, outages, and recovery
+### Aggiunto
 
-### Changed
-- Run initial station refreshes in the background without blocking Home Assistant startup
-- Skip already configured stations in batch setup
-- Retry transient initial-refresh failures and clean up background tasks on unload and reload
-- Add release checks for version, branch, target commit, and tag consistency
-- Update the hassfest validation action
+- Configurazione multi-stazione da posizione Casa, coordinate e ricerca per comune/provincia.
+- Controlli configurabili per raggio di ricerca e limite risultati.
+- Segnalazione delle stazioni mancanti tramite Home Assistant Repairs.
+- Ripristino dei dati stazione in cache dopo i riavvii e durante interruzioni temporanee del servizio upstream.
+- Controlli di regressione su Home Assistant reale per profili nuovi, storico persistito, upgrade, outage e ripristino.
+
+### Modificato
+
+- Aggiornamenti iniziali delle stazioni eseguiti in background senza bloccare l'avvio di Home Assistant.
+- Salto automatico delle stazioni già configurate nell'aggiunta multipla.
+- Retry sugli errori transitori dell'aggiornamento iniziale e pulizia dei task in background su unload e reload.
+- Controlli di release su coerenza di versione, branch, commit target e tag.
+- Aggiornata l'action di validazione hassfest.
 
 ## [2.6.0-beta.3] - 2026-09-08
 
-### Added
-- Restore the last successful station payload before entity setup so cached station data survives restarts and temporary upstream outages
-- Add a real Home Assistant Docker regression for lived profiles, upgrades, outages, and recovery
+### Aggiunto
 
-### Changed
-- Make the Docker upgrade regression fetch release tags in CI
+- Ripristino dell'ultimo payload stazione valido prima del setup delle entità così che i dati in cache sopravvivano ai riavvii e agli outage temporanei upstream.
+- Regressione Docker su Home Assistant reale per profili vissuti, upgrade, outage e ripristino.
+
+### Modificato
+
+- La regressione Docker di upgrade recupera ora i tag di release in CI.
 
 ## [2.6.0-beta.2] - 2026-09-07
 
-### Added
-- Add multi-station setup from Home location, coordinates, and municipality/province searches while keeping direct station-ID setup available
-- Add configurable nearby-search radius and result limit controls
-- Report 404 stations through a translated Home Assistant Repairs issue
-- Add a developer testing guide covering both test lanes, validators, and the Docker smoke regression
+### Aggiunto
 
-### Changed
-- Keep the initial station refresh in the background so Home Assistant startup is not blocked
-- Skip stations already configured when adding a batch
-- Retry transient initial-refresh failures every 30 minutes
-- Clean up and restart initial-refresh tasks safely across unload and reload
-- Add release checks for version, branch, target commit, and tag consistency
-- Rework the English and Italian READMEs with HACS pre-release testing instructions, a troubleshooting section, and a slimmed development pointer
+- Configurazione multi-stazione da posizione Casa, coordinate e ricerca per comune/provincia, mantenendo disponibile l'inserimento diretto per ID stazione.
+- Controlli configurabili di raggio di ricerca e limite risultati.
+- Segnalazione delle stazioni 404 tramite issue Home Assistant Repairs tradotta.
+- Guida ai test per sviluppatori su entrambe le lane di test, validatori e regressione smoke Docker.
+
+### Modificato
+
+- Aggiornamento iniziale della stazione eseguito in background per non bloccare l'avvio di Home Assistant.
+- Salto automatico delle stazioni già configurate nell'aggiunta in blocco.
+- Retry ogni 30 minuti per gli errori transitori dell'aggiornamento iniziale.
+- Pulizia e riavvio sicuro dei task di aggiornamento iniziale durante unload e reload.
+- Controlli di release su versione, branch, commit target e tag.
+- Riscritti i README inglese e italiano con istruzioni di test pre-release HACS, sezione risoluzione problemi e riferimenti di sviluppo snelliti.
 
 ## [2.5.1] - 2026-09-01
 
-### Changed
-- Allow custom search radii and result limits instead of fixed presets
+### Modificato
+
+- Consentiti raggi di ricerca e limiti risultati personalizzati invece dei soli preset fissi.
 
 ## [2.5.0] - 2026-08-29
 
-### Added
-- Add multi-select station setup from Home location, coordinates, and area searches
+### Aggiunto
 
-### Changed
-- Skip stations already configured when adding a batch, while creating the remaining selections
+- Configurazione a selezione multipla da posizione Casa, coordinate e ricerca per area.
 
-### Fixed
-- Keep long station labels inside the multi-select view
+### Modificato
+
+- Salto automatico delle stazioni già configurate nell'aggiunta multipla creando comunque le rimanenti selezioni.
+
+### Corretto
+
+- Mantenute all'interno della vista a selezione multipla le etichette lunghe delle stazioni.
 
 ## [2.4.0] - 2026-07-31
 
-### Added
-- Add four setup methods: Home location, manual coordinates, municipality/province registry search, and direct station ID
-- Add local text and station-type filters, configurable result limits, and accent-insensitive matching to station discovery
-- Add in-place station reconfiguration from the integration settings
-- Add a preview of the next cron execution and a configurable stale-price threshold
-- Add `refresh_prices` with optional station selection and the response-only `search_registry` service
-- Add privacy-safe config-entry diagnostics with coordinator and shared-registry health
-- Add price delta, direction, age, and stale-state attributes to fuel sensors
-- Add municipality, province, station type, operator, and coordinate source to the location sensor
+### Aggiunto
 
-### Changed
-- Keep manual station-ID setup available alongside local registry discovery
+- Quattro metodi di configurazione: posizione Casa, coordinate manuali, ricerca nel registro per comune/provincia e ID stazione diretto.
+- Filtri locali su testo e tipo di stazione, limite risultati configurabile e corrispondenza insensibile agli accenti nella discovery.
+- Riconfigurazione in-place della stazione dalle impostazioni dell'integrazione.
+- Anteprima della prossima esecuzione cron e soglia configurabile di prezzo obsoleto.
+- Servizio `refresh_prices` con selezione opzionale delle stazioni e servizio `search_registry` con sola risposta.
+- Diagnostica della config entry rispettosa della privacy con stato del coordinator e del registro condiviso.
+- Attributi di variazione prezzo, direzione, età e stato obsoleto sui sensori carburante.
+- Comune, provincia, tipo di stazione, gestore e sorgente coordinate sul sensore di posizione.
 
-### Fixed
-- Reject non-finite and out-of-range coordinates from the station registry before they reach Home Assistant
+### Modificato
+
+- Mantenuta disponibile la configurazione manuale per ID stazione accanto alla ricerca locale nel registro.
+
+### Corretto
+
+- Rifiutate coordinate non finite o fuori intervallo dal registro stazioni prima che raggiungano Home Assistant.
 
 ## [2.3.0] - 2026-07-19
 
-### Added
-- Discover newly available station, opening-hours, and service entities after coordinator refreshes without requiring an integration reload
-- Add lifecycle contract tests against Home Assistant and regression coverage for reloads, dynamic entity discovery, shared cache behavior, and service responses
-- Add design documents for nearby-station discovery and ranked station comparisons
+### Aggiunto
 
-### Changed
-- Share one station registry and cache state across all configured entries instead of loading and maintaining a separate copy for every station
-- Validate station API payloads before publishing coordinator data and reduce verbose logging of raw upstream responses
-- Write cache metadata atomically and stop retaining the redundant raw station record in coordinator data
-- Pin GitHub Actions dependencies, add Dependabot updates, run the live upstream contract check daily, and run the Home Assistant Docker regression twice monthly
-- Expand the English and Italian documentation for global services, local validation, and release checks
+- Scoperta dinamica di nuove entità stazione, orari di apertura e servizi dopo gli aggiornamenti del coordinator senza richiedere il reload dell'integrazione.
+- Test di contratto sul ciclo di vita su Home Assistant e copertura di regressione per reload, discovery dinamica, cache condivisa e risposte dei servizi.
+- Documenti di design per la ricerca di stazioni vicine e il confronto con classifica.
 
-### Fixed
-- Prevent an unloaded config entry from rearming its scheduled refresh while an update is still in progress
-- Preserve previous fuel prices and price-change timestamps across refreshes when prices do not change
-- Reject malformed or truncated CSV downloads without replacing the last valid station registry
-- Report cache update and clear failures as Home Assistant service errors instead of returning error fields
-- Handle opening-hours ranges that cross midnight and calculate their next state change correctly
-- Keep the Docker regression import check aligned with the current entity helper module
+### Modificato
 
-### Removed
-- Remove superseded scheduling helpers and the redundant raw station cache
+- Condivisi un unico registro stazioni e stato di cache tra tutte le voci configurate invece di mantenere una copia separata per ogni stazione.
+- Validati i payload API della stazione prima di pubblicare i dati del coordinator e ridotti i log verbosi delle risposte grezze upstream.
+- Scrittura atomica dei metadati di cache e rimozione del record stazione grezzo ridondante dai dati del coordinator.
+- Dipendenze GitHub Actions fissate, aggiornamenti Dependabot, controllo giornaliero del contratto live upstream e regressione Docker Home Assistant bimensile.
+- Ampliata la documentazione inglese e italiana per servizi globali, validazione locale e controlli di release.
+
+### Corretto
+
+- Impedito a una config entry scaricata di riarmare l'aggiornamento programmato mentre un update è ancora in corso.
+- Preservati i prezzi precedenti e i timestamp di variazione tra un refresh e l'altro quando i prezzi non cambiano.
+- Rifiutati download CSV malformati o troncati senza sovrascrivere l'ultimo registro stazioni valido.
+- Segnalati gli errori di aggiornamento e pulizia cache come errori di servizio Home Assistant invece di restituire campi di errore.
+- Gestite correttamente le fasce orarie che attraversano la mezzanotte e il calcolo del relativo cambio di stato.
+- Allineato il controllo import della regressione Docker al modulo helper entità corrente.
+
+### Rimosso
+
+- Rimossi gli helper di pianificazione superati e la cache grezza ridondante delle stazioni.
 
 ## [2.2.0] - 2026-06-08
 
-### Added
-- Add Battery State Card dashboard examples for displaying and grouping fuel prices
-- Add a Docker-based smoke regression against a real Home Assistant runtime and a documented release-validation checklist
-- Add broader regression coverage for API, config flow, coordinator, CSV cache, entity, and live upstream behavior
+### Aggiunto
 
-### Changed
-- Move opening-hours and station-service entities to dedicated shared entity and binary-sensor implementations with translated diagnostic names
-- Strengthen shared CSV cache update and clear operations across all configured station entries
-- Refresh time-sensitive opening-hours entity state independently of price polling
+- Esempi di dashboard con Battery State Card per visualizzare e raggruppare i prezzi carburante.
+- Regressione smoke basata su Docker su un runtime Home Assistant reale e checklist documentata di validazione release.
+- Copertura di regressione ampliata per API, config flow, coordinator, cache CSV, entità e comportamento live upstream.
 
-### Removed
-- Remove legacy service sensor registry entries superseded by service binary sensors
+### Modificato
+
+- Spostate le entità di orari di apertura e servizi stazione su implementazioni condivise dedicate di entità e sensori binari con nomi diagnostici tradotti.
+- Rafforzate le operazioni di aggiornamento e pulizia della cache CSV condivisa su tutte le voci stazione configurate.
+- Aggiornato lo stato delle entità orari in modo indipendente dal polling dei prezzi.
+
+### Rimosso
+
+- Rimosse le voci legacy nell'entity registry dei vecchi sensori servizi sostituiti dai sensori binari di servizio.
 
 ## [2.1.6] - 2026-04-30
 
-### Fixed
-- Keep opening-hours entities fresh during the day instead of only updating them on price refresh
-- Normalize service payload handling so binary service sensors are created for mixed API formats
-- Compute H24 opening-hours next changes from the current schedule instead of any H24 day in the payload
-- Parse quoted CSV fields correctly when a station field contains the detected separator
+### Corretto
 
-### Changed
-- Refactor sensor entities around shared station helpers and translated diagnostic entity names
-- Tighten exception handling in config flow, cron helpers, setup scheduling, and CSV cache management
-- Remove unused geolocation platform code, unused translation keys, and debug-only CSV helper methods
-- Deduplicate service coordinator iteration during service handling
+- Mantenute aggiornate le entità degli orari di apertura durante la giornata invece di aggiornarle solo al refresh dei prezzi.
+- Normalizzata la gestione del payload servizi per creare i sensori binari di servizio anche con formati API misti.
+- Calcolato il prossimo cambio per orari H24 a partire dalla pianificazione corrente invece che da un qualsiasi giorno H24 del payload.
+- Gestito correttamente il parsing di campi CSV tra virgolette contenenti il separatore rilevato.
+
+### Modificato
+
+- Refactoring dei sensori attorno ad helper condivisi e nomi diagnostici tradotti.
+- Resa più rigorosa la gestione delle eccezioni in config flow, helper cron, pianificazione setup e gestione cache CSV.
+- Rimossi il codice inutilizzato della piattaforma geolocation, le chiavi di traduzione inutilizzate e i metodi helper CSV di solo debug.
+- Deduplicata l'iterazione dei coordinator durante l'esecuzione dei servizi.
 
 ## [2.1.5] - 2026-03-22
 
-### Added
-- HA services: `force_csv_update` and `clear_cache` for manual CSV data management
-- `geo_location` platform: stations appear on the HA map panel
-- Price change detection: `previous_price` and `price_changed_at` attributes on fuel sensors
-- Multi-station comparison service: `compare_stations` returns price data for all configured stations
-- Retry with exponential backoff (3 retries: 30s, 60s, 120s) for transient API failures
+### Aggiunto
 
-### Changed
-- Improved error resilience in API and coordinator
+- Servizi HA: `force_csv_update` e `clear_cache` per la gestione manuale dei dati CSV.
+- Piattaforma `geo_location`: le stazioni compaiono nel pannello mappa di Home Assistant.
+- Rilevamento variazioni di prezzo: attributi `previous_price` e `price_changed_at` sui sensori carburante.
+- Servizio di confronto multi-stazione: `compare_stations` restituisce i dati prezzo di tutte le stazioni configurate.
+- Retry con backoff esponenziale (3 tentativi: 30 s, 60 s, 120 s) per errori API transitori.
+
+### Modificato
+
+- Migliorata la resilienza agli errori in API e coordinator.
 
 ## [2.1.4] - 2025-01-18
 
-### Fixed
-- Fix indentation in CSV cache loader
-- Fix resilient dict parsing and KeyError avoidance in service sensors
-- Fix TypeError when subtracting naive datetimes loaded from storage
+### Corretto
 
-### Changed
-- Replace aiofiles with `asyncio.to_thread` file I/O (remove external dependency)
-- Remove cronsim requirement from manifest (soft dependency)
-- Require cronsim and use HA dt_util for timezone handling
-- Normalize git line endings for translation mappings
-- Extract HTTP communication and error handling to `api.py`
+- Corretta l'indentazione nel caricatore della cache CSV.
+- Migliorata la resilienza del parsing dizionari evitando `KeyError` nei sensori servizi.
+- Corretto `TypeError` nella sottrazione di datetime naive caricati dallo storage.
+
+### Modificato
+
+- Sostituito `aiofiles` con I/O su file via `asyncio.to_thread` (rimossa dipendenza esterna).
+- Rimossa la dipendenza `cronsim` dal manifest (dipendenza soft).
+- Richiesto `cronsim` e adottato `dt_util` di Home Assistant per la gestione dei fusi orari.
+- Normalizzati i fine riga Git per le mappe di traduzione.
+- Estratte comunicazione HTTP e gestione errori in `api.py`.
 
 ## [2.1.3] - 2025-01-12
 
-### Added
-- Migrate CSV and cache files to Home Assistant `.storage` directory with legacy file migration support
+### Aggiunto
 
-### Changed
-- Auto-detect CSV separator (pipe `|` or semicolon `;`) and bump cache version to 2.0
+- Migrati i file CSV e di cache nella directory `.storage` di Home Assistant con supporto alla migrazione dei file legacy.
+
+### Modificato
+
+- Rilevamento automatico del separatore CSV (pipe `|` o punto e virgola `;`) e aggiornamento versione cache a 2.0.
 
 ## [2.1.0] - 2024-12-XX
 
-### Added
-- Map integration with station location sensor and GPS coordinates
-- Flexible cron-based update scheduling via options flow
+### Aggiunto
 
-### Changed
-- Remove zone search functionality and hardcoded fuel type mapping
-- Remove FUEL_TYPES mapping; use dynamic fuel names from API
+- Integrazione mappa con sensore di posizione della stazione e coordinate GPS.
+- Pianificazione flessibile degli aggiornamenti basata su cron tramite options flow.
+
+### Modificato
+
+- Rimosse la ricerca per zona e la mappatura fissa dei tipi di carburante.
+- Rimossa la mappatura `FUEL_TYPES`, utilizzando i nomi dinamici dei carburanti forniti dall'API.
 
 ## [2.0.0] - 2024-11-XX
 
-### Added
-- Station opening hours sensors (open/closed status, next schedule change)
-- Binary sensors for station additional services (food, workshop, Wi-Fi, EV charging, etc.)
-- Italian holiday detection for opening hours
+### Aggiunto
 
-### Changed
-- Refactor integration to `osservaprezzi_carburanti` domain
-- Refactor update scheduling and options flow
+- Sensori sugli orari di apertura della stazione (stato aperto/chiuso, prossimo cambio di orario).
+- Sensori binari per i servizi aggiuntivi della stazione (ristoro, officina, Wi-Fi, ricarica EV, ecc.).
+- Rilevamento delle festività italiane per gli orari di apertura.
+
+### Modificato
+
+- Refactoring dell'integrazione sul dominio `osservaprezzi_carburanti`.
+- Refactoring della pianificazione aggiornamenti e dell'options flow.
 
 ## [1.0.0] - 2024-10-XX
 
-### Added
-- Initial release
-- Fuel price sensors for Italian gas stations via MISE Osservaprezzi API
-- Station information sensors (name, address, brand, contact info)
-- Config flow with station ID input
-- HACS integration support
-- Italian and English translations
+### Aggiunto
+
+- Prima release.
+- Sensori prezzo carburante per i distributori italiani tramite API MISE Osservaprezzi.
+- Sensori informativi della stazione (nome, indirizzo, marchio, contatti).
+- Config flow con inserimento ID stazione.
+- Supporto integrazione HACS.
+- Traduzioni in italiano e inglese.

@@ -8,3 +8,4 @@
 - Do not include internal code identifiers (classes, functions, modules, file paths), test/coverage numbers, linter/CI changes, or benchmark metrics.
 - If a change is purely internal or technical with no user-facing effect, omit it from `CHANGELOG.md` and release notes.
 - Keep version headings in `## [<version>] - YYYY-MM-DD` format so `scripts/release_guard.py` and `.github/workflows/release.yml` continue to match them.
+- Do not include the version number or tag in the GitHub release title (it is already displayed by GitHub and Home Assistant).

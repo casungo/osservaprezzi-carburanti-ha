@@ -6,163 +6,103 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e i
 
 ## [3.1.0-beta.2] - 2026-12-18
 
-Seconda pre-release beta della serie `3.1.0`, dedicata alle prestazioni di ricerca, al rilascio della memoria durante i reload, alla copertura dei test e agli screenshot aggiornati del README in vista della release stabile `3.1.0`.
+Seconda beta della serie 3.1.0, dedicata a velocità di ricerca, uso della memoria e documentazione aggiornata in vista della versione stabile.
 
-### Modificato
+### Miglioramenti
 
-- **Ricerca stazioni vicine e registro più veloci:** `find_nearby_stations` valida ora le coordinate e applica il bounding box latitudine/longitudine (e i limiti di latitudine per la ricerca lungo corridoio) prima di eseguire i filtri su testo, marchio e tipo di impianto, con fast-path ASCII in `normalize_search_text` e accesso diretto agli slot di `StationRecord`. La mediana di `nearby_search_ms` scende da `37,6 ms` (`v3.0.0`) a `9,7 ms` (`-74,3%`), e `search_service_ms` scende da `54,8 ms` a `10,4 ms` (`-81,0%`).
-- **Screenshot del README aggiornati:** rigenerati tutti i 14 screenshot italiani in tema scuro e chiaro in `docs/images/` sull'interfaccia `3.1.0` (sezioni richiudibili nelle opzioni, entità evento e nuovi sensori diagnostici) con compressione lossless `oxipng` (`-25,1%`), e aggiornato `scripts/capture_readme_screenshots.py` per gestire lo step `confirm_stations` e i suffissi `-light.png` con `--theme light`.
-- **Copertura dei test ampliata:** tutti i moduli dell'integrazione superano ora il 92% di branch coverage combinata (97% complessivo), con nuovi test mirati per `cron_helper`, `runtime`, `csv_cache`, `repairs`, `device_condition`, `device_action`, `config_flow`, `discovery` e pulizia ai reload.
-
-### Corretto
-
-- **Rilascio immediato della memoria al reload/unload dell'Hub:** `CSVStationManager.async_close()` svuota subito tutte le cache in memoria, gli snapshot, gli indici e i listener; `MarketSummaryState.async_stop()` spezza il ciclo di riferimenti tra entità e coordinator; `_async_release_stations()` azzera i riferimenti a listener e task. La crescita RSS durante la sequenza di reload scende del `60,3%` rispetto a `v3.0.0` (`105,0 MiB` → `41,7 MiB`), con un picco di processo inferiore del `22,4%`.
+- **Ricerca stazioni molto più rapida:** la ricerca dei distributori vicini e nel registro è ora sensibilmente più veloce.
+- **Meno memoria occupata ai ricaricamenti:** quando l'integrazione viene ricaricata o riavviata, la memoria precedente viene liberata subito.
+- **Documentazione aggiornata:** tutte le schermate del README sono state aggiornate alla nuova interfaccia 3.1.0 (tema scuro e chiaro).
 
 ## [3.1.0-beta.1] - 2026-12-16
 
-Prima pre-release beta della serie `3.1.0`, che integra miglioramenti su funzionalità di prodotto, entità diagnostiche, UX di configurazione, azioni/eventi/Assist, blueprint e dashboard, affidabilità, architettura interna, documentazione e traduzioni in italiano di default, asset visivi e CI.
+Prima beta della serie 3.1.0: esperienza in italiano di default, nuovi calcoli sul costo di deviazione, nuovi sensori diagnostici, 9 blueprint pronti all'uso e configurazione più semplice.
 
-### Aggiunto
+### Novità
 
-- **Confronti con costo di deviazione, filtri e nuove azioni:**
-  - `compare_stations` supporta `brands`/`exclude_brands`, `fuel_family`, `station_type`, `required_services`, `exclude_suspect`, `open_for_minutes`, `station_ids`, `limit` (1–100), `origin_entity` (zona, persona o device tracker), `consumption_per_100km`, `round_trip`, `use_vehicle_profile`, `detour_cost_eur`, `net_total_eur`, `net_savings_eur`, `sort_by` (`price`, `distance`, `net_cost`, `vs_avg_30d`, `freshness`), metadati arricchiti per riga (coordinate, URL di navigazione, `is_open`, `price_delta`, `price_direction`, `is_30d_low`, `vs_avg_30d_pct`, `self_served_spread_eur`) e un blocco riepilogativo `summary`.
-  - `search_registry` aggiunge `brands`/`exclude_brands`, `origin_entity`, ricerca lungo corridoio (`origin`, `destination`, `corridor_width_km`), `exclude_configured`, coordinate, `google_maps_url`, `osservaprezzi_url`, `total_matches` e `truncated`.
-  - `refresh_prices` aggiunge `continue_on_error` con restituzione di `failed_station_ids` e `failed_count`.
-  - Nuove azioni: `preview_station`, `get_price_history` e `clear_station_cache` (riservata agli amministratori).
-- **Nuove entità diagnostiche e attributi arricchiti:**
-  - Sensori diagnostici sull'Hub (`registry_station_count`, `stale_prices_count`, `last_refresh`) e sensore binario (`csv_registry_stale`); sensore `next_refresh` e sensore binario `using_cached_data` per ciascuna stazione.
-  - I sensori prezzo espongono `history_days`, `is_30d_high`, `price_delta_pct`, `avg_7d`, `vs_avg_7d_pct`, `delta_7d`, `best_weekday_30d`, `price_is_suspect` e statistiche opzionali a 60/90 giorni (`min_60d`/`max_60d`/`avg_60d`, `min_90d`/`max_90d`/`avg_90d`).
-  - Il Riepilogo di mercato supporta i filtri `only_open`, `station_type`, `areas` e `labels`, tie-breaker deterministico (aggiornamento più recente, poi ID stazione), `median_price`, `price_spread`, `stale_excluded_count`, `second_cheapest_price`, `savings_vs_average` e l'evento `osservaprezzi_carburanti_cheapest_changed`.
-  - Le entità di posizione e orari di apertura aggiungono `distance_from_home_km`, `available_services`, `osservaprezzi_url`, `is_holiday_today` e `weekly_schedule`.
+- **Confronto prezzi più intelligente e nuove azioni:**
+  - Il confronto tra stazioni calcola ora il costo effettivo della deviazione, il totale netto e il risparmio reale usando il consumo del tuo veicolo (anche andata e ritorno), con filtri per marchio, famiglia di carburante, tipo di impianto, servizi disponibili, prezzi anomali e orario di apertura, più un riepilogo completo.
+  - La ricerca nel registro supporta la ricerca lungo un percorso (da un punto di partenza a una destinazione), i filtri per marchio, l'esclusione delle stazioni già aggiunte e i link diretti a Google Maps e Osservaprezzi.
+  - Nuove azioni per visualizzare in anteprima i prezzi di una stazione prima di aggiungerla, consultare lo storico prezzi salvato e ripulire la cache di una stazione; l'aggiornamento prezzi può continuare anche se una singola stazione non risponde.
+- **Nuovi sensori e informazioni più ricche:**
+  - Nuovi sensori diagnostici sull'Hub (stazioni nel registro, prezzi obsoleti, ultimo aggiornamento live, stato del registro) e su ogni stazione (prossimo aggiornamento programmato, uso di dati in cache).
+  - I sensori prezzo mostrano ora la media a 7 giorni, la variazione percentuale, il giorno della settimana più conveniente degli ultimi 30 giorni, la segnalazione di prezzi anomali e statistiche opzionali a 60 o 90 giorni.
+  - Il Riepilogo di mercato può filtrare per stazioni aperte, tipo di impianto, aree ed etichette di Home Assistant, mostra mediana, differenza tra minimo e massimo e risparmio rispetto alla media, e genera un evento quando cambia la stazione più economica.
+  - Posizione e orari includono distanza da casa, servizi disponibili, link diretto al portale MIMIT, indicazione dei festivi e orario settimanale completo.
 - **Automazioni di dispositivo e guida Assist:**
-  - Nuovi trigger di dispositivo (`station_opened`, `station_closed`, `reached_30d_low`), condizioni di dispositivo (`is_price_stale`, `has_fresh_prices`, `has_service`) e azione di dispositivo (`refresh_prices`).
-  - `osservaprezzi_carburanti_price_changed` aggiunge `is_30d_low` e `vs_avg_30d_pct`.
-  - Aggiunta la [guida Assist e annunci vocali](./docs/assist.md) in italiano.
-- **UX di configurazione, subentry e opzioni:**
-  - Selezione multipla in `StationSubentryFlow`, inserimento multi-ID e incolla di URL Osservaprezzi nello step ID stazione, riuso del payload validato al setup iniziale, `custom_name` opzionale, `reset_to_hub_defaults`, step di rifinitura ricerca e conferma, `municipality` opzionale, menu a tendina per la provincia, supporto `person`/`device_tracker` nella ricerca per zona, sezioni richiudibili `advanced_filters` e `market_summary`, anteprima delle prossime 3 esecuzioni cron, preset di obsolescenza da 120 h / 336 h, preset di aggiornamento `mimit_smart` (08:45, 13:45, 19:45), finestra storico configurabile a 30/60/90 giorni, profilo veicolo predefinito, festività personalizzate `MM-DD` e ricerca stazioni vicine nel flusso di riparazione 404.
-- **9 blueprint in italiano di default, dashboard, traduzioni e asset visivi:**
-  - Ampliati a 9 blueprint in italiano in `blueprints/automation/osservaprezzi_carburanti/` con 9 equivalenti in inglese in `en/`, `source_url`, badge di importazione My HA, fasce silenziose, cooldown, `title` personalizzato e supporto `maps_url`.
-  - [Guida dashboard](./docs/dashboards.md) moderna in italiano (`docs/dashboards.en.md` in inglese), `README.md` in italiano (`README.en.md`), `docs/migration-v3.md` (`docs/migration-v3.en.md`), `CONTRIBUTING.md`, `SECURITY.md`, template delle issue GitHub in italiano e traduzioni UI in tedesco (`de.json`) e francese (`fr.json`).
-  - 14 screenshot italiani dark/light di Home Assistant (`docs/images/`), script riproducibile di acquisizione (`scripts/capture_readme_screenshots.py`), ottimizzazione PNG lossless e loghi brand `@2x` `1600x512`.
+  - Nuovi trigger di dispositivo (apertura/chiusura stazione, nuovo minimo degli ultimi 30 giorni), condizioni (prezzi aggiornati o obsoleti, servizio disponibile) e azione rapida di aggiornamento prezzi.
+  - Nuova [guida Assist e annunci vocali](./docs/assist.md) in italiano.
+- **Configurazione e opzioni più comode:**
+  - Aggiunta multipla di stazioni anche dopo la configurazione iniziale, possibilità di incollare più ID o link diretti di Osservaprezzi, nome personalizzato per stazione, ripristino rapido ai valori dell'Hub, menu a tendina per la provincia, sezioni richiudibili nelle opzioni, anteprima delle prossime 3 esecuzioni per gli orari personalizzati, nuovo preset di aggiornamento smart (08:45, 13:45, 19:45), profilo veicolo predefinito, festività personalizzate e ricerca di stazioni vicine quando un distributore non è più attivo.
+- **9 blueprint, dashboard moderne e nuove lingue:**
+  - 9 blueprint in italiano (con equivalenti in inglese), importazione con un clic tramite My Home Assistant, fasce silenziose, pausa tra notifiche e link alla mappa.
+  - Nuova [guida alle dashboard](./docs/dashboards.md), documentazione principale in italiano, nuove schermate dark/light e traduzioni complete dell'interfaccia in tedesco e francese.
 
-### Modificato
+### Modifiche
 
-- **Documentazione e blueprint in italiano di default:** `README.md`, `docs/dashboards.md`, `docs/migration-v3.md`, i blueprint principali e i template delle issue GitHub sono ora in italiano di default, con controparti in inglese in `README.en.md`, `docs/dashboards.en.md`, `docs/migration-v3.en.md` e `blueprints/automation/osservaprezzi_carburanti/en/`. `README.it.md` è stato sostituito da `README.md`.
-- **Unità dei carburanti gassosi (`€/kg`):** `GNC` e idrogeno (`H2`, `idrogeno`, `hydrogen`) usano ora `€/kg` insieme a `Metano`, `Biometano`, `L-GNC`, `GNL`, `LNG` e `CNG`.
-- **Soglia minimo/massimo 30 giorni:** `is_30d_low` e `is_30d_high` restituiscono ora `None` finché non sono registrati almeno 2 giorni distinti di storico prezzi.
-- **Guardrail cron personalizzato:** l'interfaccia rifiuta espressioni cron personalizzate con esecuzioni consecutive distanti meno di 15 minuti.
-- **Affidabilità, prestazioni e architettura interna:**
-  - Stagger cron deterministico e jitter sui retry, limite dimensione download CSV (50 MiB) e timeout a 120 s, decodifica UTF-8-SIG / CP1252 con rilevamento dinamico dell'intestazione e salto tollerante delle righe malformate, gestione `410 Gone`, indice per provincia nella ricerca del registro, aggiornamenti coalescenti di `MarketSummaryState`, scadenze di obsolescenza UTC sicure rispetto all'ora legale e fix del fallback `flagNonComunicato` nei festivi.
-  - Struttura interna modularizzata (`migrations.py`, `csv_cache.py`, `market_summary.py`, `options_helpers.py`, `schema.py`), sigle carburanti ampliate, metadati di versione nella diagnostica (`integration_version`, `ha_version`, `python_version`), regole Ruff più stringenti (`C90`, `DTZ`, `PIE`, `RET`, `TC`) e CI con doppio upgrade Docker `v2.8.0`/`v3.0.0` + bozza automatica delle release.
+- **Italiano come lingua principale della documentazione:** README, guide e blueprint principali sono ora in italiano di default, con le versioni in inglese affiancate.
+- **Prezzi al kg per altri carburanti gassosi:** anche GNC e idrogeno usano ora `€/kg` come Metano, Biometano, GNL e CNG.
+- **Minimo e massimo a 30 giorni più affidabili:** vengono mostrati solo dopo almeno 2 giorni distinti di prezzi raccolti.
+- **Protezione sugli orari personalizzati:** non sono più ammesse pianificazioni con aggiornamenti più frequenti di ogni 15 minuti.
+- **Maggiore stabilità:** download del registro MIMIT più resistente a connessioni lente e righe irregolari, gestione più precisa dei cambi d'ora legale e dei giorni festivi.
 
 ## [3.0.0] - 2026-12-06
 
-Release stabile principale che consolida tutte le modifiche validate tra `v3.0.0-beta.1`, `v3.0.0-beta.2` e le rifiniture finali pre-GA rispetto a `v2.8.0`.
+Versione stabile che introduce la nuova architettura ad Hub unico con tutte le novità validate nelle beta della serie 3.0.0.
 
-### Modifiche incompatibili rispetto a `v2.8.0`
+### Cose da sapere se aggiorni dalla 2.8.0
 
-- **Architettura Hub + `ConfigSubentry` (`VERSION = 3`):** le voci delle singole stazioni vengono consolidate automaticamente in un unico Hub **Osservaprezzi Carburanti** con un subentry `station` per stazione, preservando ID dispositivo, entity ID, payload in cache e storico Recorder.
-- **Unità (`€/kg` per i carburanti gassosi):** Metano, GNL, CNG e LNG usano `€/kg` su sensori, azioni ed eventi di variazione prezzo.
-- **Sensore orari con timestamp:** il sensore del prossimo cambio di apertura/chiusura usa `SensorDeviceClass.TIMESTAMP` e restituisce un `datetime` UTC (o `None`) invece di una stringa formattata.
-- **Rimozione di sensori e attributi legacy:** rimossi i sensori statici duplicati della stazione (nome visualizzato, ID, marchio, nome legacy) e gli attributi ridondanti (`is_self_service`, `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name`, `service_icon`).
-- **Modifiche incompatibili ad azioni, eventi e blueprint:** `compare_stations` e `search_registry` sostituiscono `latitude`/`longitude` di primo livello con `location`/`zone`; `compare_stations` sostituisce `liters` con `quantity` e `servito` con `served`, usa `subentry_id` nelle classifiche e richiede un'origine per `sort_by: distance`; `osservaprezzi_carburanti_price_changed` usa `service_mode` (`self`/`served`) al posto di `is_self`; `station_id` è sempre `str`; `clear_cache` e `force_csv_update` richiedono privilegi di amministratore; gli errori di validazione dei servizi sollevano `ServiceValidationError` tradotti.
+- **Un unico Hub per tutte le stazioni:** le stazioni già configurate vengono raggruppate automaticamente sotto un solo Hub **Osservaprezzi Carburanti**, mantenendo entità, dispositivi e storico dei prezzi.
+- **Carburanti gassosi in `€/kg`:** Metano, GNL, CNG e LNG usano ora `€/kg` invece di `€/L`; aggiorna eventuali automazioni o soglie basate su `€/L`.
+- **Sensore prossimo cambio orario:** ora è un vero sensore di data/ora invece di un testo.
+- **Pulizia di sensori e attributi duplicati:** rimossi i vecchi sensori statici ridondanti (nome, ID, marchio) e alcuni attributi duplicati; usa modalità di servizio (`self`/`served`), ultimo aggiornamento e lo stato del sensore orari.
+- **Aggiornamenti ad azioni e blueprint:** nelle azioni di confronto e ricerca si usano posizione su mappa o zona al posto di latitudine/longitudine separate; la quantità sostituisce i litri e la modalità servito usa `served`. Le azioni di reset cache e aggiornamento forzato del registro sono riservate agli amministratori.
 
-### Punti salienti e rifiniture finali
+### Novità principali
 
-- **Dispositivo Hub nativo e Riepilogo di mercato:** dispositivo Hub nativo con diagnostica sullo stato del registro e sul conteggio stazioni, impostazioni predefinite a livello di Hub (preset pianificazione, cron, obsolescenza, carburanti/modalità monitorati), sensori configurabili di minimo/media del Riepilogo di mercato (inclusi carburanti speciali come HVO/GNL) e pulsanti **Aggiorna tutti i prezzi** / **Aggiorna registro stazioni**.
-- **Automazioni native e blueprint:** entità evento **Variazione del prezzo** per stazione, trigger di dispositivo nativi (`price_changed`, `price_decreased`, `price_increased`) e condizioni di dispositivo (`is_open`, `is_closed`), più blueprint aggiornati (**Avviso Riepilogo di mercato**, **Avviso variazione prezzo stazione**, **Avviso calo prezzo carburante**, **Riepilogo stazione più economica**).
-- **Obsolescenza predefinita e formattazione:** soglia predefinita di obsolescenza impostata a 168 ore (7 giorni), opzione **Escludi prezzi obsoleti** del Riepilogo di mercato disattivata di default e maiuscole di `HVOlution` preservate.
-- **Compatibilità Home Assistant 2026.12+:** evitato l'unpacking delle dataclass `DeviceInfo` alla registrazione del dispositivo Hub (`hub_device_kwargs()`) e passato `via_device_id` direttamente a `DeviceInfo(...)`, eliminando i warning di deprecazione di HA 2026.12.
+- **Dispositivo Hub e Riepilogo di mercato:** un dispositivo centrale con pulsanti per aggiornare tutte le stazioni o il registro, impostazioni condivise di default e sensori del Riepilogo di mercato (prezzo più basso e medio) configurabili anche per carburanti speciali come HVO e GNL.
+- **Automazioni native e blueprint:** nuova entità evento **Variazione del prezzo** per ogni stazione, trigger e condizioni di dispositivo nativi (variazione prezzo, aperto/chiuso) e blueprint aggiornati.
+- **Impostazioni predefinite più pratiche:** soglia di obsolescenza prezzi impostata a 7 giorni (168 ore) e opzione di esclusione prezzi obsoleti nel Riepilogo di mercato disattivata di default.
+- **Compatibilità Home Assistant 2026.12+:** piena compatibilità con le versioni più recenti di Home Assistant senza avvisi nei log.
 
 ## [3.0.0-beta.2] - 2026-12-01
 
-### Modifiche incompatibili
+### Modifiche importanti per automazioni esistenti
 
-- I prezzi di Metano, GNL, CNG e LNG usano `€/kg` su sensori, risposte delle azioni ed eventi di variazione prezzo. Aggiornare template e soglie che assumono `€/L`.
-- Rimossi il sensore legacy rimanente del nome stazione e gli attributi `is_self_service`, `price_age_minutes`, `next_change_time`, `minutes_until_change`, `service_id`, `service_name` e `service_icon`. Usare `service_mode` (`self` o `served`), i metadati della stazione, `last_update` o `price_is_stale`, e lo stato timestamp del sensore orari.
-- Le classifiche di confronto usano `subentry_id` al posto di `entry_id`.
-- `station_id` è sempre una stringa (`str`), anche in azioni, eventi e attributi del Riepilogo di mercato.
-- L'evento `osservaprezzi_carburanti_price_changed` e i risultati di `compare_stations` non includono più `is_self`. Usare `service_mode` (`self` o `served`).
-- In `compare_stations`, sostituito `liters` con `quantity` (litri o chilogrammi a seconda del carburante) e `servito` con `served` per `service_mode`. Il risparmio totale `savings_eur` usa ora come riferimento il prezzo più alto in classifica con la stessa unità di prezzo (`€/L` o `€/kg`).
-- In `compare_stations` e `search_registry`, sostituiti i campi di primo livello `latitude` e `longitude` con `location` o `zone`.
-- In `compare_stations`, `sort_by: distance` richiede `location` o `zone`. Ometterli entrambi solleva `distance_sort_requires_origin`.
-- Limitati `clear_cache` e `force_csv_update` agli amministratori di Home Assistant (le automazioni eseguite nel contesto di sistema continuano a funzionare senza modifiche).
-- Aggiornare le automazioni basate su `cheapest_station_digest.yaml` per usare l'input `quantity` al posto di `liters`.
+- Metano, GNL, CNG e LNG usano `€/kg` su sensori, azioni ed eventi.
+- Rimossi i vecchi sensori e attributi duplicati (nome legacy, `is_self_service`, `price_age_minutes`, ecc.).
+- Nelle azioni di confronto e ricerca si usano posizione su mappa o zona; la quantità sostituisce `liters` e `served` sostituisce `servito`.
+- Le azioni di pulizia cache e aggiornamento forzato del registro sono riservate agli amministratori (le automazioni continuano a funzionare).
 
-### Aggiunto
+### Novità
 
-- Registrato un dispositivo Hub nativo con diagnostica di freschezza del registro e stazioni monitorate, più i pulsanti **Aggiorna tutti i prezzi** e **Aggiorna registro stazioni**.
-- Aggiunte impostazioni predefinite sull'Hub per pianificazioni, obsolescenza, carburanti e modalità di servizio monitorati. Reso il Riepilogo di mercato configurabile per carburante, modalità di servizio e obsolescenza, con opzione di attivazione/disattivazione.
-- Offerti gli stessi preset di pianificazione, cron personalizzato a cinque campi e anteprima della prossima esecuzione (`next_run`) sia nelle opzioni dell'Hub sia in **Configura stazione**. I selettori carburante dell'Hub includono i carburanti comunicati dalle stazioni configurate.
-- Supportati carburanti speciali e personalizzati come HVO e GNL nel Riepilogo di mercato, con placeholder di traduzione nei nomi dei sensori e preservazione degli unique ID dei quattro carburanti standard.
-- Aggiunto il download della diagnostica per singolo dispositivo, sia per l'Hub sia per ciascuna stazione.
-- Accettata la selezione su mappa `location` nelle azioni di confronto e ricerca nel registro. Aggiunta la ricerca di stazioni sostitutive direttamente dal flusso di riparazione per stazione non trovata.
-- Selezione di posizione e raggio fino a 200 km direttamente sulla mappa interattiva durante la ricerca per coordinate.
-- Aggiunti l'entità evento **Variazione del prezzo** per stazione (incluso `fuel_key`), i trigger di dispositivo nativi (`price_changed`, `price_decreased`, `price_increased`), le condizioni di dispositivo (`is_open`, `is_closed`) e i blueprint **Avviso Riepilogo di mercato** e **Avviso variazione prezzo stazione**.
-- Aggiunto `service_mode` ai sensori prezzo carburante. Tradotti gli attributi di stato `price_direction` e `service_mode` sui sensori prezzo, e `service_mode` sul sensore più economico del Riepilogo di mercato e sull'entità evento **Variazione del prezzo**.
-- Impostato `DeviceInfo.serial_number` di ogni dispositivo stazione al relativo ID stazione Osservaprezzi.
-- Incluse le immagini brand locali dell'integrazione (`brand/`) per Home Assistant 2026.3+ e il Marketplace.
+- Dispositivo Hub nativo con diagnostica del registro, contatore stazioni monitorate e pulsanti **Aggiorna tutti i prezzi** e **Aggiorna registro stazioni**.
+- Impostazioni condivise sull'Hub per pianificazioni, obsolescenza e filtri carburante, e Riepilogo di mercato completamente configurabile (anche per carburanti speciali come HVO e GNL).
+- Selezione della posizione e del raggio fino a 200 km direttamente sulla mappa interattiva, anche nelle azioni e nella riparazione di una stazione non trovata.
+- Entità evento **Variazione del prezzo** per ogni stazione, trigger e condizioni di dispositivo nativi, e nuovi blueprint per gli avvisi di variazione prezzo e Riepilogo di mercato.
+- Download della diagnostica separato per Hub e singola stazione, e loghi dell'integrazione inclusi direttamente per Home Assistant 2026.3+.
 
-### Modificato
+### Miglioramenti e correzioni
 
-- Utilizzati subentry tipizzati per le stazioni in setup, piattaforme e azioni. Condivisa la ricerca locale tra setup, riconfigurazione e Riparazioni, e riutilizzata la logica degli orari di apertura tra entità e azioni.
-- Utilizzati i target nativi di Home Assistant (inclusi `exclude`, `all` e `none` su HA 2026.11+) nelle azioni di confronto e aggiornamento, includendo il `service_mode` canonico nei risultati del confronto.
-- Inclusi `subentry_id`, `service_mode` e `fuel_name` negli eventi bus di variazione prezzo rispettando i filtri effettivi di carburante e modalità di servizio della stazione. L'entità evento **Variazione del prezzo** espone un sottoinsieme pubblico di attributi di stazione, carburante (`fuel_key`), modalità di servizio e prezzo, con icone per `price_up` e `price_down`.
-- Localizzati i nomi delle entità prezzo carburante e lo stato dell'orario odierno. Adottate le entity description per i metadati delle piattaforme e rimosse le chiavi di traduzione obsolete.
-- Salvata la cache CSV delle stazioni come righe compatte in formato `3.0`, con migrazione in-place delle cache `2.0` al caricamento (supportando upgrade offline), memorizzazione dei miss per stazioni assenti dal CSV e persistenza dei metadati `station_types`.
-- Aggiornati `today_schedule` e `today_schedule_status` alla mezzanotte locale, anche nei cambi d'ora legale.
-- Quando `radius_km` è omesso, `search_registry` usa un `location.radius` valido se fornito, con fallback a 5 km.
-- Utilizzate chiavi `HassKey` tipizzate per lo storage di dominio ed `EntityDescription` per i metadati di `StationInfoSensor`. Mantenute le descrizioni delle azioni in `strings.json` rimuovendo i duplicati da `services.yaml`.
-- Filtrati i cali di prezzo per stazione e nome carburante. In `cheapest_station_digest.yaml`, usati `target_stations` per limitare la classifica, `quantity` per stimare costo rifornimento e risparmio, e `zone` o `location` per distanza e ordinamento. Le notifiche dei blueprint mostrano il nome del carburante o del sensore e formattano i prezzi a tre decimali.
-- Ridotte le scritture sul Recorder da attributi volatili (inclusi i sensori del Riepilogo di mercato), disabilitato il polling superfluo su `MarketSummarySensor` e omesso `state_class` sul sensore diagnostico `Stazioni monitorate`. Rilasciato il registro condiviso dalla RAM dopo cinque minuti di inattività e saltato il fetch iniziale se la cache ripristinata ha al massimo 15 minuti.
-- Risvegliato subito un backoff di retry programmato in corso quando viene richiesto un aggiornamento manuale o allo spegnimento del coordinator.
-- Spostati i sensori del Riepilogo di mercato dal dispositivo virtuale al dispositivo Hub preservando gli entity ID registrati.
-- Adottati `via_device_id`, `new_config_entry_id`/`new_config_subentry_id`, `async_remove_device` e `DeviceEntry.config_entry_id` su Home Assistant 2026.8–2026.11+, mantenendo la compatibilità con Home Assistant 2026.3+.
-- Completati i requisiti della Home Assistant Quality Scale fino a Platinum: log su indisponibilità e ripristino degli aggiornamenti stazione, traduzioni icone per cinque categorie di carburante, supporto alla rimozione dispositivo tramite `async_remove_config_entry_device` e controlli mypy in modalità strict.
-
-### Corretto
-
-- Corretta la riconfigurazione dei subentry stazione su Hub già caricati (`async_update_and_abort` invece di `async_update_reload_and_abort`) e rimossi gli avvisi `station_not_found` obsoleti alla sostituzione di una stazione.
-- Ripristinata la riconfigurazione dei subentry stazione e applicata in modo coerente l'ereditarietà delle opzioni Hub su entità, azioni e diagnostica.
-- Ripulite le cache persistenti delle stazioni e le relative issue di riparazione alla rimozione dei subentry o dell'Hub.
-- Rimossi dall'entity registry al reload i sensori prezzo e del Riepilogo di mercato esclusi, evitando di creare automaticamente sensori del Riepilogo di mercato permanentemente non disponibili per modalità non corrispondenti o prezzi non positivi.
-- Rafforzata la gestione di `CronSimError` e `StopIteration` nella diagnostica e nella pianificazione delle stazioni Hub, riportando `station_count` in modo coerente anche con Hub scaricato.
-- Applicati i filtri `municipality` e `province` nelle ricerche di prossimità di `search_registry` con `location` o `zone`.
-- Condiviso il backoff HTTP 429 tra tutti i coordinator stazione e rispettato l'header `Retry-After` del server quando presente.
-- Limitata l'attesa massima delle richieste interattive a 10 secondi (`max_wait`) durante il backoff HTTP 429.
-- Mantenuti disponibili all'avvio i carburanti personalizzati selezionati per il Riepilogo di mercato e sanitizzati gli input personalizzati.
-- Ignorati i prezzi non positivi in `compare_stations`, `price_history` e negli eventi bus di variazione prezzo (`EVENT_PRICE_CHANGED`).
-- Impostati il selettore `quantity` con `step: any` e `radius_km` tra 0,1 e 200 km in `services.yaml`. Segnalato `invalid_radius` per raggi non validi dal selettore mappa.
-- Mantenuta una riga per stazione nelle notifiche del riepilogo mostrando `distance_km` quando disponibile, prezzi a tre decimali e `service_mode` formattato in entrambi i blueprint. Un `minimum_drop` pari a 0 consente qualsiasi calo di prezzo.
-- Restituita la diagnostica anche per Hub non caricati, azzerato `_in_outage_fallback` su HTTP 404 e rimosse le opzioni stazione identiche ai default durante la migrazione da v2 a v3.
-- Preservati i carburanti e le modalità selezionati nelle opzioni Hub, confrontando gli override delle stazioni con i default Hub tramite valori normalizzati.
-- Risolti i target di dispositivo ed entità dell'Hub su tutte le stazioni dell'Hub. Rimosse le issue di registro obsoleto dopo un aggiornamento manuale o un reset della cache riusciti.
-- Ripristinati i metadati di freschezza del registro all'avvio dell'Hub e scartate le stazioni fissate che scompaiono dal registro.
-- Aggiornata l'obsolescenza del prezzo alla scadenza configurata. Mostrati nome e ID stazione nel menu di riparazione per stazione non trovata e nella conferma di rimozione.
-- Preservati i prezzi in cache durante l'aggiornamento ai subentry e normalizzate le opzioni legacy di modalità di servizio.
-- Preservata la migrazione automatica delle voci v1 valide verso v3, convertiti gli orari legacy in pianificazioni giornaliere e rimosse le entità ritirate durante la migrazione. Mantenuto lo spostamento della cache legacy dalla root nello storage di Home Assistant quando necessario.
+- Aggiornamenti degli orari di apertura allineati alla mezzanotte locale, anche nei cambi d'ora legale.
+- Minore uso di memoria e meno scritture superflue nello storico di Home Assistant.
+- Gestione più affidabile dei limiti di richiesta del portale MIMIT, dei prezzi non validi e della riconfigurazione delle stazioni.
+- Pulizia automatica di cache, sensori esclusi e avvisi obsoleti quando una stazione viene rimossa o sostituita.
+- Migrazione fluida anche da installazioni molto vecchie mantenendo prezzi in cache e storico.
 
 ## [3.0.0-beta.1] - 2026-11-28
 
-### Modifiche incompatibili
+### Modifiche importanti
 
-- Consolidate le voci stazione in un Hub versione 3 con un `ConfigSubentry` `station` per stazione. La migrazione automatica da v2 preserva ID dispositivo, entity ID e storico Recorder.
-- Il sensore del prossimo cambio di orario usa ora la device class `timestamp` e restituisce un `datetime` UTC o `None` al posto di una stringa formattata.
-- Rimossi i sensori diagnostici duplicati di nome visualizzato, ID e marchio della stazione, con pulizia automatica delle voci legacy nell'entity registry.
-- Gli errori di validazione degli input dei servizi sollevano ora eccezioni `ServiceValidationError` tradotte invece di `HomeAssistantError` generici.
-- Ripuliti i metadati dei servizi aggiuntivi rimuovendo URL GIF esterni e descrizioni miste.
+- Tutte le stazioni sono ora raggruppate in un unico Hub **Osservaprezzi Carburanti** con migrazione automatica che preserva dispositivi, entità e storico.
+- Il sensore del prossimo cambio orario restituisce ora una data/ora standard di Home Assistant invece di un testo.
+- Rimossi i sensori diagnostici duplicati di nome, ID e marchio della stazione.
 
-### Aggiunto
+### Novità
 
-- Dispositivo virtuale Riepilogo di mercato ospitato sull'Hub, con sensori `OsservaprezziCheapestFuelSensor` e `OsservaprezziAverageFuelSensor` per Benzina, Gasolio, GPL e Metano.
-- `StationSubentryFlow` per aggiungere e riconfigurare le stazioni.
-- Icone di entità e servizi in `icons.json`.
-
-### Modificato
-
-- Esteso `entry.runtime_data` tipizzato (`OsservaprezziRuntimeData` / `StationRuntimeData`) per gestire tutti i subentry stazione dell'Hub.
-- Impostato `PARALLEL_UPDATES = 0` sulle piattaforme sensor, binary_sensor e button.
-- Unificati i quattro step di selezione stazione in `select_station` usando placeholder di descrizione.
+- Riepilogo di mercato con sensori del prezzo più basso e del prezzo medio per Benzina, Gasolio, GPL e Metano.
+- Flusso dedicato per aggiungere e riconfigurare le stazioni direttamente dall'Hub.
+- Nuove icone personalizzate per entità e azioni.
 
 ## [2.8.0] - 2026-11-28
 

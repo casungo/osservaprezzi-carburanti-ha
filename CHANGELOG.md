@@ -4,6 +4,16 @@ Tutte le modifiche rilevanti a questo progetto sono documentate in questo file.
 
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il progetto adotta il [Semantic Versioning](https://semver.org/lang/it/spec/v2.0.0.html).
 
+<!--
+Linee guida per chi aggiorna questo file e le release notes su GitHub:
+- Scrivi sempre in italiano semplice e chiaro: il testo viene mostrato agli utenti non tecnici di Home Assistant (HACS / Marketplace).
+- Descrivi solo novità, miglioramenti visibili, correzioni e modifiche che impattano automazioni o template.
+- Non includere nomi interni di codice (classi, funzioni, moduli, percorsi), numeri di test/coverage, lint/CI o benchmark.
+- Ometti le modifiche puramente tecniche senza effetto per l'utente finale.
+- Mantieni le intestazioni nel formato `## [<versione>] - YYYY-MM-DD`.
+- Nel titolo della release su GitHub non ripetere il numero di versione o il tag (sono già mostrati da GitHub e Home Assistant).
+-->
+
 ## [3.1.0-beta.2] - 2026-12-18
 
 Seconda beta della serie 3.1.0, dedicata a velocità di ricerca, uso della memoria e documentazione aggiornata in vista della versione stabile.

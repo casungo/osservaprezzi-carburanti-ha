@@ -14,6 +14,28 @@ Linee guida per chi aggiorna questo file e le release notes su GitHub:
 - Nel titolo della release su GitHub non ripetere il numero di versione o il tag (sono già mostrati da GitHub e Home Assistant).
 -->
 
+## [3.1.0] - 2026-12-21
+
+Versione stabile che consolida tutte le novità e i miglioramenti validati nelle beta della serie 3.1.0 rispetto alla 3.0.0. L'aggiornamento mantiene intatti dispositivi, entità e storico esistenti.
+
+### Novità principali
+
+- **Confronto prezzi più intelligente e ricerca lungo percorso:** il confronto tra stazioni calcola costo effettivo della deviazione, totale netto e risparmio reale in base al consumo del veicolo (anche andata e ritorno), con filtri per marchio, famiglia di carburante, tipo di impianto, servizi, prezzi anomali e orario di apertura. La ricerca nel registro supporta anche la ricerca lungo un percorso da partenza a destinazione e i link diretti a Google Maps e Osservaprezzi.
+- **Nuove azioni:** anteprima dei prezzi di una stazione prima di aggiungerla, consultazione dello storico prezzi salvato, pulizia cache di una singola stazione e opzione per continuare l'aggiornamento prezzi anche se un impianto non risponde.
+- **Nuovi sensori diagnostici e statistiche più ricche:** nuovi sensori sull'Hub (stazioni nel registro, prezzi obsoleti, ultimo aggiornamento live, stato del registro) e su ogni stazione (prossimo aggiornamento programmato, uso dati in cache). I sensori prezzo aggiungono media a 7 giorni, variazione percentuale, giorno della settimana più conveniente degli ultimi 30 giorni, segnalazione prezzi anomali e storico estendibile a 60 o 90 giorni.
+- **Riepilogo di mercato potenziato:** filtri per stazioni aperte, tipo di impianto, aree ed etichette di Home Assistant, mediana, differenza tra minimo e massimo, risparmio rispetto alla media e nuovo evento quando cambia la stazione più economica.
+- **Automazioni di dispositivo e guida Assist:** nuovi trigger (apertura/chiusura stazione, nuovo minimo a 30 giorni), condizioni (prezzi aggiornati/obsoleti, servizio disponibile), azione rapida di aggiornamento prezzi e [guida Assist e annunci vocali](./docs/assist.md) in italiano.
+- **Configurazione e opzioni più comode:** aggiunta multipla di stazioni anche dopo il primo avvio, incolla di più ID o link diretti di Osservaprezzi, nome personalizzato per stazione, menu a tendina per la provincia, sezioni richiudibili nelle opzioni, anteprima delle prossime 3 esecuzioni per gli orari personalizzati, preset smart (08:45, 13:45, 19:45), profilo veicolo predefinito, festività personalizzate e ricerca stazioni vicine quando un impianto non è più attivo.
+- **9 blueprint, dashboard moderne e nuove lingue:** 9 blueprint pronti all'uso in italiano (con equivalenti in inglese) importabili con un clic tramite My Home Assistant, nuova [guida alle dashboard](./docs/dashboards.md), documentazione e schermate dark/light aggiornate e traduzioni complete dell'interfaccia in tedesco e francese.
+
+### Miglioramenti e modifiche da conoscere
+
+- **Ricerca più veloce e meno memoria:** la ricerca di stazioni vicine e nel registro è sensibilmente più rapida e i ricaricamenti dell'integrazione liberano subito la memoria precedente.
+- **Prezzi al kg per altri carburanti gassosi:** anche GNC e idrogeno usano ora `€/kg` come Metano, Biometano, GNL e CNG.
+- **Minimo e massimo a 30 giorni più affidabili:** vengono mostrati solo dopo almeno 2 giorni distinti di prezzi raccolti.
+- **Protezione sugli orari personalizzati:** non sono ammesse pianificazioni con aggiornamenti più frequenti di ogni 15 minuti.
+- **Maggiore stabilità:** download del registro MIMIT più resistente a connessioni lente e righe irregolari, e gestione più precisa dei cambi d'ora legale e dei giorni festivi.
+
 ## [3.1.0-beta.2] - 2026-12-18
 
 Seconda beta della serie 3.1.0, dedicata a velocità di ricerca, uso della memoria e documentazione aggiornata in vista della versione stabile.

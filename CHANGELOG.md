@@ -14,6 +14,19 @@ Linee guida per chi aggiorna questo file e le release notes su GitHub:
 - Nel titolo della release su GitHub non ripetere il numero di versione o il tag (sono già mostrati da GitHub e Home Assistant).
 -->
 
+## [3.1.1] - 2026-12-26
+
+Aggiornamento di manutenzione dedicato ad accuratezza dei dati, pulizia delle informazioni delle stazioni e rapidità di ricerca.
+
+### Miglioramenti e correzioni
+
+- **Registro MIMIT più completo e dati più puliti:** recuperati i distributori che venivano saltati a causa di caratteri irregolari nel file ministeriale, corretti i testi con codifica o spaziature sporche, uniformato il nome "Pompe Bianche" e scartate le stazioni con coordinate palesemente errate o fuori dall'Italia.
+- **Prezzi, anomalie e storico più affidabili:** i controlli sui prezzi anomali tengono conto dell'unità di misura (benzina/gasolio/GPL in `€/L`, metano/GNL/GNC in `€/kg` e idrogeno), i prezzi nulli o a zero non sovrascrivono più il prezzo precedente né sporcano lo storico, i massimi e minimi giornalieri restano coerenti con l'andamento del giorno e i carburanti duplicati usano sempre il listino più recente.
+- **Nuova opzione nel Riepilogo di mercato:** aggiunta l'opzione per escludere automaticamente i prezzi anomali dal Riepilogo di mercato (attiva di default) e applicate anche le festività personalizzate nel calcolo delle stazioni aperte.
+- **Orari di apertura, festivi e self-service H24 più precisi:** corretta la gestione di orari segnaposto, giorni festivi con fallback alla domenica, self-service attivo 24 ore nei filtri di apertura, passaggio alla mezzanotte e cambi d'ora legale autunnali.
+- **Ricerche, confronti e avvio più rapidi:** velocizzate sensibilmente la ricerca di stazioni vicine, la ricerca lungo un percorso (con calcolo più preciso della distanza dal tragitto) e la validazione degli orari personalizzati; avvio più fluido con più stazioni e confronti prezzi più coerenti tra carburanti con unità diverse.
+- **Condizioni di dispositivo più coerenti:** il controllo sulla freschezza dei prezzi considera ora solo i carburanti e le modalità di servizio effettivamente monitorati dalla stazione.
+
 ## [3.1.0] - 2026-12-21
 
 Versione stabile che consolida tutte le novità e i miglioramenti validati nelle beta della serie 3.1.0 rispetto alla 3.0.0. L'aggiornamento mantiene intatti dispositivi, entità e storico esistenti.

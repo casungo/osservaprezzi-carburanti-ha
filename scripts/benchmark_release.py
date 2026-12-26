@@ -173,6 +173,7 @@ def input_quality(inputs: Path, captured_at: str) -> dict[str, Any]:
             ages[station_id].append((reference - published).total_seconds() / 3600)
     return {
         "registry_rows": len(rows),
+        "physical_data_rows": sum(1 for line in lines[header + 1 :] if line.strip()),
         "distinct_station_ids": len(ids),
         "duplicate_ids": sum(count - 1 for count in ids.values() if count > 1),
         "invalid_coordinate_or_id_rows": invalid,
@@ -504,6 +505,56 @@ def guardrails(
     return failures
 
 
+def registry_guardrails(
+    runs: list[dict[str, Any]],
+    upgraded: dict[str, Any],
+    quality: dict[str, Any],
+) -> tuple[list[str], dict[str, Any]]:
+    """Validate registry coverage and per-version decode consistency."""
+    failures: list[str] = []
+    usable_floor = int(quality["usable_station_ids"])
+    row_ceiling = max(
+        int(quality.get("physical_data_rows", quality["registry_rows"])), usable_floor
+    )
+    for measurement in [*runs, {"role": "upgrade", "result": upgraded}]:
+        count = measurement["result"]["registry_station_count"]
+        if not (usable_floor <= count <= row_ceiling):
+            failures.append("source_registry_coverage")
+
+    baseline_hashes = {
+        r["result"]["registry_content_sha256"] for r in runs if r["role"] == "baseline"
+    }
+    candidate_hashes = {
+        r["result"]["registry_content_sha256"] for r in runs if r["role"] == "candidate"
+    }
+    upgrade_hash = upgraded["registry_content_sha256"]
+    if (
+        len(baseline_hashes) != 1
+        or len(candidate_hashes) != 1
+        or upgrade_hash not in (baseline_hashes | candidate_hashes)
+    ):
+        failures.append("decoded_registry_inconsistent")
+
+    baseline_count = next(
+        (r["result"]["registry_station_count"] for r in runs if r["role"] == "baseline"), None
+    )
+    candidate_count = next(
+        (r["result"]["registry_station_count"] for r in runs if r["role"] == "candidate"), None
+    )
+    summary = {
+        "baseline_station_count": baseline_count,
+        "candidate_station_count": candidate_count,
+        "upgrade_station_count": upgraded["registry_station_count"],
+        "station_count_delta": (
+            candidate_count - baseline_count
+            if isinstance(baseline_count, int) and isinstance(candidate_count, int)
+            else None
+        ),
+        "content_changed_vs_baseline": bool(baseline_hashes != candidate_hashes),
+    }
+    return failures, summary
+
+
 BASELINE_CACHE_SCHEMA_VERSION = 1
 
 
@@ -639,6 +690,17 @@ def write_report(output: Path, report: dict[str, Any]) -> None:
             f"Input quality: {quality['registry_rows']} rows, {quality['usable_station_ids']} usable station IDs, "
             f"{quality['invalid_coordinate_or_id_rows']} rows without usable coordinates/ID. "
             f"{quality['source_prices_older_than_24h']}/{quality['fuel_count']} source prices already older than 24h at capture.",
+        ]
+    if isinstance(report.get("registry_comparison"), dict):
+        reg = report["registry_comparison"]
+        delta = reg.get("station_count_delta")
+        delta_str = f" ({delta:+d})" if isinstance(delta, int) and delta != 0 else ""
+        changed = "changed" if reg.get("content_changed_vs_baseline") else "identical"
+        lines += [
+            "",
+            f"Registry coverage: baseline {reg['baseline_station_count']}, "
+            f"candidate {reg['candidate_station_count']}{delta_str}, "
+            f"upgrade {reg['upgrade_station_count']} (decoded content {changed} vs baseline).",
         ]
     if "common_entity_count" in report:
         lines += [
@@ -866,17 +928,11 @@ def main() -> None:
     )
     if report["cross_version_identity_changes"]:
         report["guardrail_failures"]["upgrade"].append("cross_version_identity_changes")
-    for measurement in report["runs"] + [{"role": "upgrade", "result": upgraded}]:
-        if (
-            measurement["result"]["registry_station_count"]
-            != report["input_quality"]["usable_station_ids"]
-        ):
-            report["guardrail_failures"].setdefault("registry", []).append(
-                "source_registry_coverage"
-            )
-    hashes = {r["result"]["registry_content_sha256"] for r in report["runs"]}
-    if len(hashes) != 1 or upgraded["registry_content_sha256"] not in hashes:
-        report["guardrail_failures"].setdefault("registry", []).append("decoded_registry_changed")
+    registry_failures, report["registry_comparison"] = registry_guardrails(
+        report["runs"], upgraded, report["input_quality"]
+    )
+    if registry_failures:
+        report["guardrail_failures"]["registry"] = registry_failures
     add_entity_scope_metrics(report)
     report["comparison"] = compare(report["runs"])
     write_report(output, report)

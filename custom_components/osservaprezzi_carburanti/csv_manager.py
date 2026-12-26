@@ -46,9 +46,14 @@ from .csv_cache import (
 from .csv_cache import (
     _write_json_file_atomic_sync as _write_json_file_atomic_sync,
 )
-from .data_helpers import parse_coordinate
+from .csv_cache import (
+    encode_cache,
+    extract_cache_metadata,
+)
+from .data_helpers import _NULL_PLACEHOLDERS
 from .discovery import normalize_search_text
-from .models import _MISSING, _STATION_FIELD_NAMES, StationRecord
+from .models import _MISSING, StationRecord
+from .models import _STATION_FIELD_NAMES as _STATION_FIELD_NAMES
 from .runtime import get_domain_data
 
 if TYPE_CHECKING:
@@ -63,6 +68,12 @@ CSV_DOWNLOAD_TIMEOUT_SECONDS = 120
 CSV_IDLE_EVICTION_SECONDS = 300
 CSV_MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
 CSV_DOWNLOAD_CHUNK_BYTES = 64 * 1024
+CSV_MAX_MULTILINE_BUFFER = 20
+ITALY_LATITUDE_RANGE = (35.0, 47.5)
+ITALY_LONGITUDE_RANGE = (6.0, 19.0)
+_UTF8_MULTIBYTE_RE = re.compile(
+    rb"[\xc2-\xdf][\x80-\xbf]|\xe0[\xa0-\xbf][\x80-\xbf]|[\xe1-\xef][\x80-\xbf]{2}"
+)
 CSV_COLUMNS = {
     "idImpianto": "id",
     "Gestore": "operator",
@@ -89,6 +100,358 @@ class RegistrySnapshot:
     stations: tuple[StationRecord, ...]
     updated_at: datetime | None
     is_stale: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _ColumnIndices:
+    """Pre-resolved column offsets for fast CSV row parsing."""
+
+    id: int
+    operator: int
+    brand: int
+    station_type: int
+    name: int
+    address: int
+    municipality: int
+    province: int
+    latitude: int
+    longitude: int
+
+    @classmethod
+    def from_mapping(cls, col_indices: dict[str, int]) -> _ColumnIndices:
+        return cls(
+            id=col_indices.get("id", -1),
+            operator=col_indices.get("operator", -1),
+            brand=col_indices.get("brand", -1),
+            station_type=col_indices.get("station_type", -1),
+            name=col_indices.get("name", -1),
+            address=col_indices.get("address", -1),
+            municipality=col_indices.get("municipality", -1),
+            province=col_indices.get("province", -1),
+            latitude=col_indices.get("latitude", -1),
+            longitude=col_indices.get("longitude", -1),
+        )
+
+
+def _clean_unquoted_text(raw: str) -> str | None:
+    """Clean a single quote-free CSV text cell."""
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if "  " in cleaned or "\t" in cleaned:
+        return " ".join(cleaned.split())
+    if len(cleaned) <= 4 and cleaned.casefold() in _NULL_PLACEHOLDERS:
+        return None
+    return cleaned
+
+
+def _parse_italy_coords(raw_lat: str, raw_lon: str) -> tuple[float, float] | None:
+    """Parse quote-free latitude and longitude strings within Italy's bounding box."""
+    try:
+        latitude = float(raw_lat)
+    except ValueError:
+        if "," not in raw_lat:
+            return None
+        try:
+            latitude = float(raw_lat.replace(",", "."))
+        except ValueError:
+            return None
+    if not (ITALY_LATITUDE_RANGE[0] <= latitude <= ITALY_LATITUDE_RANGE[1]):
+        return None
+    try:
+        longitude = float(raw_lon)
+    except ValueError:
+        if "," not in raw_lon:
+            return None
+        try:
+            longitude = float(raw_lon.replace(",", "."))
+        except ValueError:
+            return None
+    if not (ITALY_LONGITUDE_RANGE[0] <= longitude <= ITALY_LONGITUDE_RANGE[1]):
+        return None
+    return latitude, longitude
+
+
+def _clean_cached_cell(
+    raw: str,
+    intern_pool: dict[str, str],
+    *,
+    is_brand: bool = False,
+) -> str | None:
+    """Clean and intern a quote-free CSV text cell for low-cardinality caches."""
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if "  " in cleaned or "\t" in cleaned:
+        cleaned = " ".join(cleaned.split())
+    if len(cleaned) <= 4 and cleaned.casefold() in _NULL_PLACEHOLDERS:
+        return None
+    if is_brand and len(cleaned) == 12 and cleaned.casefold() == "pompebianche":
+        cleaned = "Pompe Bianche"
+    return intern_pool.setdefault(cleaned, cleaned)
+
+
+def _read_station_text(
+    values: list[str],
+    num_values: int,
+    idx: int,
+    *,
+    unquote_cells: bool,
+    intern_pool: dict[str, str] | None = None,
+    is_brand: bool = False,
+) -> Any:
+    """Extract and normalize one optional CSV text cell."""
+    if idx < 0 or idx >= num_values:
+        return _MISSING
+    raw = values[idx]
+    if unquote_cells and '"' in raw:
+        raw = _clean_unquoted_cell(raw)
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if "  " in cleaned or "\t" in cleaned:
+        cleaned = " ".join(cleaned.split())
+    if len(cleaned) <= 4 and cleaned.casefold() in _NULL_PLACEHOLDERS:
+        return None
+    if is_brand and len(cleaned) == 12 and cleaned.casefold() == "pompebianche":
+        cleaned = "Pompe Bianche"
+    if intern_pool is not None:
+        return intern_pool.setdefault(cleaned, cleaned)
+    return cleaned
+
+
+def _parse_fast_coord(
+    raw: str, minimum: float, maximum: float, *, unquote_cells: bool
+) -> float | None:
+    """Parse a CSV coordinate string on the fast path."""
+    if unquote_cells and '"' in raw:
+        raw = _clean_unquoted_cell(raw)
+    if "," in raw:
+        raw = raw.replace(",", ".")
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return value if minimum <= value <= maximum else None
+
+
+@dataclass(frozen=True)
+class _LoadedCacheBundle:
+    """Decoded registry cache loaded synchronously in an executor thread."""
+
+    metadata: dict[str, Any]
+    cache_version: str
+    station_version: str | None
+    stations_cache: dict[str, StationRecord]
+    station_types: tuple[str, ...]
+    provinces: tuple[str, ...]
+    snapshot: tuple[StationRecord, ...]
+
+
+_KNOWN_STATION_TYPES = frozenset({"stradale", "autostradale"})
+
+
+def _recover_unquoted_extra_separators(
+    parts: list[str], separator: str, cols: _ColumnIndices, expected_cols: int
+) -> list[str] | None:
+    """Realign a standard MIMIT row split by unquoted separators in operator or station name."""
+    if (
+        expected_cols != 10
+        or len(parts) <= 10
+        or cols.id != 0
+        or cols.operator != 1
+        or cols.brand != 2
+        or cols.station_type != 3
+        or cols.name != 4
+        or cols.latitude != 8
+        or cols.longitude != 9
+    ):
+        return None
+    type_pos = next(
+        (
+            idx
+            for idx in range(3, len(parts) - 5)
+            if parts[idx].strip().casefold() in _KNOWN_STATION_TYPES
+        ),
+        None,
+    )
+    if type_pos is None or type_pos < 3:
+        return None
+    return [
+        parts[0],
+        separator.join(parts[1 : type_pos - 1]),
+        parts[type_pos - 1],
+        parts[type_pos],
+        separator.join(parts[type_pos + 1 : -5]),
+        *parts[-5:],
+    ]
+
+
+def _clean_unquoted_cell(raw_value: str) -> str:
+    """Strip surrounding quotes or a lone unbalanced quote from a fast-split CSV cell."""
+    value = raw_value.strip()
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        return value[1:-1].replace('""', '"')
+    if value.startswith('"') and value.count('"') == 1:
+        return value[1:].strip()
+    if value.endswith('"') and value.count('"') == 1:
+        return value[:-1].strip()
+    return value
+
+
+def _decode_mixed_utf8_cp1252(raw: bytes) -> str:
+    """Decode mostly UTF-8 bytes while recovering lone cp1252 bytes without mojibake."""
+    chunks: list[str] = []
+    position = 0
+    length = len(raw)
+    while position < length:
+        encoding = "utf-8-sig" if position == 0 else "utf-8"
+        try:
+            chunks.append(raw[position:].decode(encoding))
+            break
+        except UnicodeDecodeError as err:
+            if err.start:
+                chunks.append(raw[position : position + err.start].decode(encoding))
+            chunks.append(
+                raw[position + err.start : position + err.end].decode("cp1252", errors="replace")
+            )
+            position += err.end
+    return "".join(chunks)
+
+
+def _collect_station_choices(stations_cache: dict[str, StationRecord], key: str) -> tuple[str, ...]:
+    """Collect sorted distinct non-empty values for a station attribute."""
+    return tuple(
+        sorted(
+            {
+                value.strip()
+                for station in stations_cache.values()
+                if isinstance(value := station.get(key), str) and value.strip()
+            },
+            key=str.casefold,
+        )
+    )
+
+
+def _migrate_legacy_files_sync(
+    old_cache: str, cache_path: str, legacy_csv_paths: tuple[str, ...]
+) -> None:
+    """Migrate a legacy cache and remove raw CSV files in one executor call."""
+    if os.path.exists(old_cache) and not os.path.exists(cache_path):
+        try:
+            _move_legacy_cache_sync(old_cache, cache_path)
+            _LOGGER.info("Migrated legacy JSON station cache")
+        except OSError as err:
+            _LOGGER.warning("Failed to migrate legacy JSON station cache: %s", err)
+    _remove_legacy_csv_files_sync(legacy_csv_paths)
+
+
+def _remove_legacy_csv_files_sync(legacy_csv_paths: tuple[str, ...]) -> None:
+    """Best-effort remove raw CSV caches created by older releases."""
+    for file_path in legacy_csv_paths:
+        try:
+            if not os.path.exists(file_path):
+                continue
+            os.remove(file_path)
+            _LOGGER.info("Removed legacy raw station cache")
+        except OSError as err:
+            _LOGGER.warning("Failed to remove legacy raw station cache: %s", err)
+
+
+def _clear_cache_files_sync(
+    cache_paths: tuple[str, ...], legacy_csv_paths: tuple[str, ...]
+) -> bool:
+    """Remove cache JSON files and legacy CSV files in one executor call."""
+    success = True
+    try:
+        for path in cache_paths:
+            if os.path.exists(path):
+                os.remove(path)
+                _LOGGER.info("Removed JSON station cache file")
+    except OSError as err:
+        _LOGGER.error("Error clearing CSV cache: %s", err)
+        success = False
+    _remove_legacy_csv_files_sync(legacy_csv_paths)
+    return success
+
+
+def _load_metadata_sync(metadata_path: str, cache_path: str) -> dict[str, Any] | None:
+    """Load cache metadata and verify the registry file exists and is non-empty."""
+    metadata = _load_json_file_sync(metadata_path)
+    if metadata.get("version") not in (CACHE_VERSION, _LEGACY_CACHE_VERSION):
+        return None
+    if not os.path.getsize(cache_path):
+        return {}
+    return metadata
+
+
+def _load_cache_bundle_sync(cache_path: str, metadata_path: str) -> _LoadedCacheBundle | None:
+    """Load, validate, decode, and index a cached station registry off the event loop."""
+    cache_data: dict[str, Any] | None = None
+    try:
+        metadata = _load_json_file_sync(metadata_path)
+    except FileNotFoundError:
+        cache_data = _load_json_file_sync(cache_path)
+        metadata = cache_data
+    cache_version = metadata.get("version", "1.0")
+    if not isinstance(cache_version, str):
+        raise ValueError("Cache version must be a string")
+    if cache_version not in (CACHE_VERSION, _LEGACY_CACHE_VERSION):
+        _LOGGER.info(
+            "Cache version %s is outdated (expected %s), forcing update",
+            cache_version,
+            CACHE_VERSION,
+        )
+        return None
+
+    if cache_data is None:
+        cache_data = _load_json_file_sync(cache_path)
+    station_version = cache_data.get("version")
+    if station_version == _LEGACY_CACHE_VERSION:
+        stations_cache = _decode_v2_stations(cache_data)
+    elif station_version == CACHE_VERSION:
+        stations_cache = _decode_station_rows(cache_data)
+    else:
+        raise ValueError(f"Unsupported station cache version: {station_version!r}")
+
+    return _LoadedCacheBundle(
+        metadata=metadata,
+        cache_version=cache_version,
+        station_version=station_version,
+        stations_cache=stations_cache,
+        station_types=_collect_station_choices(stations_cache, "station_type"),
+        provinces=_collect_station_choices(stations_cache, "province"),
+        snapshot=_build_registry_snapshot(stations_cache),
+    )
+
+
+def _build_and_save_cache_sync(
+    *,
+    cache_path: str,
+    metadata_path: str,
+    stations_cache: dict[str, StationRecord],
+    last_update: datetime | None,
+    separator: str,
+    csv_etag: str | None,
+    csv_last_modified: str | None,
+    csv_extraction_date: str | None = None,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[StationRecord, ...]]:
+    """Build cache payload and persist both cache and metadata atomically off the event loop."""
+    station_types = _collect_station_choices(stations_cache, "station_type")
+    provinces = _collect_station_choices(stations_cache, "province")
+    data = encode_cache(
+        stations_cache=stations_cache,
+        last_update=last_update,
+        separator=separator,
+        csv_etag=csv_etag,
+        csv_last_modified=csv_last_modified,
+        station_types=station_types,
+        provinces=provinces,
+        csv_extraction_date=csv_extraction_date,
+    )
+    _write_json_file_atomic_sync(cache_path, data)
+    _write_json_file_atomic_sync(metadata_path, extract_cache_metadata(data))
+    return station_types, provinces, _build_registry_snapshot(stations_cache)
 
 
 def _move_legacy_cache_sync(source: str, destination: str) -> None:
@@ -190,31 +553,15 @@ class CSVStationManager:
     async def _async_migrate_legacy_files(self) -> None:
         """Migrate the legacy JSON cache and remove obsolete raw CSV files."""
         old_cache = self.hass.config.path("osservaprezzi_cache.json")
-        old_exists = await self.hass.async_add_executor_job(os.path.exists, old_cache)
-        if old_exists:
-            new_exists = await self.hass.async_add_executor_job(os.path.exists, self._cache_path)
-            if not new_exists:
-                try:
-                    await self.hass.async_add_executor_job(
-                        _move_legacy_cache_sync, old_cache, self._cache_path
-                    )
-                    _LOGGER.info("Migrated legacy JSON station cache")
-                except OSError as err:
-                    _LOGGER.warning("Failed to migrate legacy JSON station cache: %s", err)
-
-        await self._async_remove_legacy_csv_files()
+        await self.hass.async_add_executor_job(
+            _migrate_legacy_files_sync, old_cache, self._cache_path, self._legacy_csv_paths
+        )
 
     async def _async_remove_legacy_csv_files(self) -> None:
         """Best-effort remove raw CSV caches created by released versions."""
-        for file_path in self._legacy_csv_paths:
-            try:
-                exists = await self.hass.async_add_executor_job(os.path.exists, file_path)
-                if not exists:
-                    continue
-                await self.hass.async_add_executor_job(os.remove, file_path)
-                _LOGGER.info("Removed legacy raw station cache")
-            except OSError as err:
-                _LOGGER.warning("Failed to remove legacy raw station cache: %s", err)
+        await self.hass.async_add_executor_job(
+            _remove_legacy_csv_files_sync, self._legacy_csv_paths
+        )
 
     @property
     def last_update(self) -> datetime | None:
@@ -290,8 +637,13 @@ class CSVStationManager:
                         "csv_separator": self._detected_separator,
                         "csv_etag": self._csv_etag,
                         "csv_last_modified": self._csv_last_modified,
-                        "csv_extraction_date": self._csv_extraction_date,
                         "station_types": list(self._station_types),
+                        **({"provinces": list(self._provinces)} if self._provinces else {}),
+                        **(
+                            {"csv_extraction_date": self._csv_extraction_date}
+                            if self._csv_extraction_date
+                            else {}
+                        ),
                     }
                     if not await self._async_save_metadata(metadata):
                         _LOGGER.error("Failed to persist CSV 304 refresh metadata")
@@ -331,16 +683,18 @@ class CSVStationManager:
                 _LOGGER.info("Discarding downloaded CSV because cache was cleared")
                 return False
 
-            data = self._build_cache_data(
-                stations_cache=stations_cache,
-                last_update=now,
-                separator=separator,
-                csv_etag=csv_etag,
-                csv_last_modified=csv_last_modified,
-                csv_extraction_date=extraction_date,
-            )
-            if not await self._async_save_cache_data(data):
-                _LOGGER.error("Failed to persist downloaded CSV station data")
+            try:
+                station_types, provinces, snapshot = await self.hass.async_add_executor_job(
+                    self._build_and_save_cache,
+                    stations_cache,
+                    now,
+                    separator,
+                    csv_etag,
+                    csv_last_modified,
+                    extraction_date,
+                )
+            except (OSError, TypeError, ValueError) as err:
+                _LOGGER.error("Failed to persist downloaded CSV station data: %s", err)
                 return False
             self._csv_etag = csv_etag
             self._csv_last_modified = csv_last_modified
@@ -350,10 +704,10 @@ class CSVStationManager:
             self._cached_station_count = len(stations_cache)
             self._absent_station_ids.clear()
             self._refresh_pinned_stations()
-            self._station_types = tuple(data["station_types"])
-            self._provinces = self._collect_choices(stations_cache, "province")
-            self._snapshot_cache = None
-            self._snapshot_source = None
+            self._station_types = station_types
+            self._provinces = provinces
+            self._snapshot_cache = snapshot
+            self._snapshot_source = stations_cache
             self._province_index = None
             self._last_failed_init_at = None
             self._initialized = True
@@ -395,50 +749,95 @@ class CSVStationManager:
     def _parse_station_values(
         self,
         values: list[str],
-        col_indices: dict[str, int],
+        col_indices: dict[str, int] | _ColumnIndices,
+        *,
+        intern_pool: dict[str, str] | None = None,
+        unquote_cells: bool = False,
     ) -> tuple[str, StationRecord] | None:
         """Parse CSV station fields into the station cache structure."""
         if not values:
             return None
 
-        def field(name: str) -> Any:
-            idx = col_indices[name]
-            if idx < 0 or idx >= len(values):
-                return _MISSING
-            return values[idx].strip() or None
-
-        station_id = field("id")
-        latitude_value = field("latitude")
-        longitude_value = field("longitude")
-        latitude = (
-            parse_coordinate(latitude_value or "", -90, 90)
-            if latitude_value is not _MISSING
-            else None
+        cols = (
+            col_indices
+            if isinstance(col_indices, _ColumnIndices)
+            else _ColumnIndices.from_mapping(col_indices)
         )
-        longitude = (
-            parse_coordinate(longitude_value or "", -180, 180)
-            if longitude_value is not _MISSING
-            else None
+        num_values = len(values)
+        if (
+            cols.id < 0
+            or cols.id >= num_values
+            or cols.latitude < 0
+            or cols.latitude >= num_values
+            or cols.longitude < 0
+            or cols.longitude >= num_values
+        ):
+            return None
+
+        raw_id = values[cols.id]
+        station_id = (
+            _clean_unquoted_cell(raw_id) if unquote_cells and '"' in raw_id else raw_id.strip()
+        )
+        if not station_id:
+            return None
+
+        latitude = _parse_fast_coord(
+            values[cols.latitude], -90.0, 90.0, unquote_cells=unquote_cells
+        )
+        longitude = _parse_fast_coord(
+            values[cols.longitude], -180.0, 180.0, unquote_cells=unquote_cells
         )
         if (
-            station_id is not _MISSING
-            and station_id
-            and latitude is not None
-            and longitude is not None
-        ):
-            return station_id, StationRecord(
-                id=station_id,
-                operator=field("operator"),
-                brand=field("brand"),
-                station_type=field("station_type"),
-                name=field("name"),
-                address=field("address"),
-                municipality=field("municipality"),
-                province=field("province"),
-                latitude=latitude,
-                longitude=longitude,
+            latitude is None
+            or longitude is None
+            or not (
+                ITALY_LATITUDE_RANGE[0] <= latitude <= ITALY_LATITUDE_RANGE[1]
+                and ITALY_LONGITUDE_RANGE[0] <= longitude <= ITALY_LONGITUDE_RANGE[1]
             )
-        return None
+        ):
+            return None
+
+        return station_id, StationRecord(
+            id=station_id,
+            operator=_read_station_text(
+                values, num_values, cols.operator, unquote_cells=unquote_cells
+            ),
+            brand=_read_station_text(
+                values,
+                num_values,
+                cols.brand,
+                unquote_cells=unquote_cells,
+                intern_pool=intern_pool,
+                is_brand=True,
+            ),
+            station_type=_read_station_text(
+                values,
+                num_values,
+                cols.station_type,
+                unquote_cells=unquote_cells,
+                intern_pool=intern_pool,
+            ),
+            name=_read_station_text(values, num_values, cols.name, unquote_cells=unquote_cells),
+            address=_read_station_text(
+                values, num_values, cols.address, unquote_cells=unquote_cells
+            ),
+            municipality=_read_station_text(
+                values,
+                num_values,
+                cols.municipality,
+                unquote_cells=unquote_cells,
+                intern_pool=intern_pool,
+            ),
+            province=_read_station_text(
+                values,
+                num_values,
+                cols.province,
+                unquote_cells=unquote_cells,
+                intern_pool=intern_pool,
+            ),
+            latitude=latitude,
+            longitude=longitude,
+        )
 
     def _parse_csv_download(
         self, content: io.BytesIO
@@ -453,6 +852,10 @@ class CSVStationManager:
                 pass
             finally:
                 stream.detach()
+            raw = content.getvalue()
+            if _UTF8_MULTIBYTE_RE.search(raw):
+                decoded = _decode_mixed_utf8_cp1252(raw)
+                return self._parse_csv_content_to_cache(io.StringIO(decoded))
             content.seek(0)
             with io.TextIOWrapper(content, encoding="cp1252", newline="") as fallback:
                 return self._parse_csv_content_to_cache(fallback)
@@ -463,6 +866,7 @@ class CSVStationManager:
     ) -> tuple[bool, str, dict[str, StationRecord], str | None]:
         """Parse CSV text into a station cache without mutating manager state."""
         extraction_date = None
+        separator = self._detected_separator
         for header_line_num in range(1, 6):
             header_line = text_stream.readline()
             if not header_line:
@@ -488,32 +892,211 @@ class CSVStationManager:
         if missing_required:
             _LOGGER.error("CSV is missing required columns: %s", ", ".join(missing_required))
             return False, separator, {}, None
-        stations_cache: dict[str, StationRecord] = {}
 
-        reader = csv.reader(text_stream, delimiter=separator)
+        expected_cols = len(header_line.rstrip("\r\n").split(separator))
+        stations_cache = self._parse_csv_rows(text_stream, separator, col_indices, expected_cols)
+        _LOGGER.info("Parsed %d stations from CSV", len(stations_cache))
+        if not stations_cache:
+            _LOGGER.error("CSV contains no valid stations")
+            return False, separator, {}, None
+        return True, separator, stations_cache, extraction_date
+
+    def _parse_csv_rows(
+        self,
+        text_stream: io.TextIOBase,
+        separator: str,
+        col_indices: dict[str, int],
+        expected_cols: int,
+    ) -> dict[str, StationRecord]:
+        """Parse station rows line-first so unescaped quotes cannot swallow later rows."""
+        stations_cache: dict[str, StationRecord] = {}
+        intern_pool: dict[str, str] = {}
+        cols = _ColumnIndices.from_mapping(col_indices)
+        pending: list[str] = []
+
+        id_idx = cols.id
+        op_idx = cols.operator
+        brand_idx = cols.brand
+        type_idx = cols.station_type
+        name_idx = cols.name
+        addr_idx = cols.address
+        mun_idx = cols.municipality
+        prov_idx = cols.province
+        lat_idx = cols.latitude
+        lon_idx = cols.longitude
+        all_cols_present = (
+            min(
+                id_idx,
+                op_idx,
+                brand_idx,
+                type_idx,
+                name_idx,
+                addr_idx,
+                mun_idx,
+                prov_idx,
+                lat_idx,
+                lon_idx,
+            )
+            >= 0
+        )
+        brand_cache: dict[str, str | None] = {}
+        type_cache: dict[str, str | None] = {}
+        mun_cache: dict[str, str | None] = {}
+        prov_cache: dict[str, str | None] = {}
+        record_cls = StationRecord
+        parse_coords = _parse_italy_coords
+        clean_text_cell = _clean_unquoted_text
+
+        def flush_pending() -> None:
+            if not pending:
+                return
+            joined = "".join(pending)
+            pending.clear()
+            for parsed in self._parse_quoted_buffer(joined, separator, cols, intern_pool):
+                stations_cache[parsed[0]] = parsed[1]
+
+        for raw_line in text_stream:
+            stripped = raw_line.rstrip("\r\n")
+            if not stripped and not pending:
+                continue
+
+            parts = stripped.split(separator)
+            if (
+                len(parts) == expected_cols
+                and all_cols_present
+                and not pending
+                and '"' not in stripped
+            ):
+                station_id = parts[id_idx].strip()
+                if not station_id:
+                    continue
+                coords = parse_coords(parts[lat_idx], parts[lon_idx])
+                if coords is None:
+                    continue
+
+                raw_brand = parts[brand_idx]
+                if raw_brand not in brand_cache:
+                    brand_cache[raw_brand] = _clean_cached_cell(
+                        raw_brand, intern_pool, is_brand=True
+                    )
+                raw_type = parts[type_idx]
+                if raw_type not in type_cache:
+                    type_cache[raw_type] = _clean_cached_cell(raw_type, intern_pool)
+                raw_mun = parts[mun_idx]
+                if raw_mun not in mun_cache:
+                    mun_cache[raw_mun] = _clean_cached_cell(raw_mun, intern_pool)
+                raw_prov = parts[prov_idx]
+                if raw_prov not in prov_cache:
+                    prov_cache[raw_prov] = _clean_cached_cell(raw_prov, intern_pool)
+
+                stations_cache[station_id] = record_cls(
+                    station_id,
+                    clean_text_cell(parts[op_idx]),
+                    brand_cache[raw_brand],
+                    type_cache[raw_type],
+                    clean_text_cell(parts[name_idx]),
+                    clean_text_cell(parts[addr_idx]),
+                    mun_cache[raw_mun],
+                    prov_cache[raw_prov],
+                    coords[0],
+                    coords[1],
+                )
+                continue
+
+            self._parse_non_fast_csv_line(
+                raw_line=raw_line,
+                stripped=stripped,
+                parts=parts,
+                separator=separator,
+                cols=cols,
+                expected_cols=expected_cols,
+                intern_pool=intern_pool,
+                pending=pending,
+                stations_cache=stations_cache,
+                flush_pending=flush_pending,
+            )
+
+        if pending:
+            flush_pending()
+        return stations_cache
+
+    def _parse_non_fast_csv_line(
+        self,
+        *,
+        raw_line: str,
+        stripped: str,
+        parts: list[str],
+        separator: str,
+        cols: _ColumnIndices,
+        expected_cols: int,
+        intern_pool: dict[str, str],
+        pending: list[str],
+        stations_cache: dict[str, StationRecord],
+        flush_pending: Callable[[], None],
+    ) -> None:
+        """Handle quoted, multiline, partial-column, or extra-separator CSV rows."""
+        if len(parts) == expected_cols:
+            parsed = self._parse_station_values(
+                parts, cols, intern_pool=intern_pool, unquote_cells=True
+            )
+            if parsed is not None:
+                if pending:
+                    flush_pending()
+                stations_cache[parsed[0]] = parsed[1]
+                return
+            if not pending:
+                return
+
+        if not pending and len(parts) > expected_cols:
+            quoted_results = self._parse_quoted_buffer(stripped, separator, cols, intern_pool)
+            if quoted_results:
+                for parsed in quoted_results:
+                    stations_cache[parsed[0]] = parsed[1]
+            elif (
+                realigned := _recover_unquoted_extra_separators(
+                    parts, separator, cols, expected_cols
+                )
+            ) is not None:
+                recovered = self._parse_station_values(
+                    realigned, cols, intern_pool=intern_pool, unquote_cells=True
+                )
+                if recovered is not None:
+                    stations_cache[recovered[0]] = recovered[1]
+            return
+
+        pending.append(raw_line)
+        combined = "".join(pending)
+        if combined.count('"') % 2 == 0 or len(pending) >= CSV_MAX_MULTILINE_BUFFER:
+            flush_pending()
+
+    def _parse_quoted_buffer(
+        self,
+        buffer: str,
+        separator: str,
+        cols: _ColumnIndices,
+        intern_pool: dict[str, str],
+    ) -> list[tuple[str, StationRecord]]:
+        """Parse buffered RFC 4180 quoted rows, skipping malformed entries."""
+        results: list[tuple[str, StationRecord]] = []
+        reader = csv.reader(io.StringIO(buffer), delimiter=separator)
         while True:
             try:
                 values = next(reader)
             except StopIteration:
                 break
             except csv.Error as err:
-                # The live MIMIT feed contains unescaped quotes; skip the row, not the download.
-                _LOGGER.warning("Skipping malformed CSV line %d: %s", reader.line_num, err)
+                _LOGGER.warning("Skipping malformed CSV row: %s", err)
                 continue
             try:
-                parsed_station = self._parse_station_values(values, col_indices)
-                if parsed_station is None:
-                    continue
-                station_id, station_data = parsed_station
-                stations_cache[station_id] = station_data
+                parsed = self._parse_station_values(
+                    values, cols, intern_pool=intern_pool, unquote_cells=False
+                )
             except (IndexError, TypeError, ValueError) as err:
-                _LOGGER.warning("Error parsing CSV line %d: %s", reader.line_num, err)
-
-        _LOGGER.info("Parsed %d stations from CSV", len(stations_cache))
-        if not stations_cache:
-            _LOGGER.error("CSV contains no valid stations")
-            return False, separator, {}, None
-        return True, separator, stations_cache, extraction_date
+                _LOGGER.warning("Error parsing CSV row: %s", err)
+                continue
+            if parsed is not None:
+                results.append(parsed)
+        return results
 
     @staticmethod
     def _get_separator(header_line: str) -> str:
@@ -540,11 +1123,11 @@ class CSVStationManager:
                 return True
             try:
                 metadata = await self.hass.async_add_executor_job(
-                    _load_json_file_sync, self._metadata_path
+                    _load_metadata_sync, self._metadata_path, self._cache_path
                 )
-                if metadata.get("version") not in (CACHE_VERSION, _LEGACY_CACHE_VERSION):
+                if metadata is None:
                     return False
-                if not await self.hass.async_add_executor_job(os.path.getsize, self._cache_path):
+                if not metadata:
                     await self._async_invalidate_cache_metadata()
                     return False
                 last_update = self._restore_cache_metadata(metadata, require_timestamp=True)
@@ -568,66 +1151,45 @@ class CSVStationManager:
         """Load cached station data while the operation lock is held."""
         try:
             _LOGGER.debug("Attempting to load cache from: %s", self._cache_path)
-            cache_data: dict[str, Any] | None = None
-            try:
-                metadata = await self.hass.async_add_executor_job(
-                    _load_json_file_sync, self._metadata_path
-                )
-            except FileNotFoundError:
-                cache_data = await self.hass.async_add_executor_job(
-                    _load_json_file_sync, self._cache_path
-                )
-                metadata = cache_data
-            cache_version = metadata.get("version", "1.0")
-            if not isinstance(cache_version, str):
-                raise ValueError("Cache version must be a string")
-            if cache_version not in (CACHE_VERSION, _LEGACY_CACHE_VERSION):
-                _LOGGER.info(
-                    "Cache version %s is outdated (expected %s), forcing update",
-                    cache_version,
-                    CACHE_VERSION,
-                )
+            bundle = await self.hass.async_add_executor_job(
+                _load_cache_bundle_sync, self._cache_path, self._metadata_path
+            )
+            if bundle is None:
                 return False
-
-            if cache_data is None:
-                cache_data = await self.hass.async_add_executor_job(
-                    _load_json_file_sync, self._cache_path
-                )
-            station_version = cache_data.get("version")
-            if station_version == _LEGACY_CACHE_VERSION:
-                stations_cache = _decode_v2_stations(cache_data)
-            elif station_version == CACHE_VERSION:
-                stations_cache = _decode_station_rows(cache_data)
-            else:
-                raise ValueError(f"Unsupported station cache version: {station_version!r}")
-            parsed_last_update = self._restore_cache_metadata(metadata, len(stations_cache))
-            self._stations_cache = stations_cache
+            parsed_last_update = self._restore_cache_metadata(
+                bundle.metadata, len(bundle.stations_cache)
+            )
+            self._stations_cache = bundle.stations_cache
             self._cache_reload_count += 1
-            self._absent_station_ids.difference_update(stations_cache)
+            self._absent_station_ids.difference_update(bundle.stations_cache)
             self._refresh_pinned_stations()
-            self._station_types = self._collect_choices(stations_cache, "station_type")
-            self._provinces = self._collect_choices(stations_cache, "province")
-            self._snapshot_cache = None
-            self._snapshot_source = None
+            self._station_types = bundle.station_types
+            self._provinces = bundle.provinces
+            self._snapshot_cache = bundle.snapshot
+            self._snapshot_source = bundle.stations_cache
             self._province_index = None
             self._async_set_last_update(parsed_last_update)
-            if _LEGACY_CACHE_VERSION in (station_version, cache_version):
-                data = self._build_cache_data(
-                    stations_cache=stations_cache,
-                    last_update=parsed_last_update,
-                    separator=self._detected_separator,
-                    csv_etag=self._csv_etag,
-                    csv_last_modified=self._csv_last_modified,
-                    csv_extraction_date=self._csv_extraction_date,
-                )
-                if not await self._async_save_cache_data(data):
+            if _LEGACY_CACHE_VERSION in (bundle.station_version, bundle.cache_version):
+                try:
+                    await self.hass.async_add_executor_job(
+                        self._build_and_save_cache,
+                        bundle.stations_cache,
+                        parsed_last_update,
+                        self._detected_separator,
+                        self._csv_etag,
+                        self._csv_last_modified,
+                        self._csv_extraction_date,
+                    )
+                except (OSError, TypeError, ValueError) as err:
                     _LOGGER.warning(
-                        "Could not rewrite v2 station cache to version %s", CACHE_VERSION
+                        "Could not rewrite v2 station cache to version %s: %s",
+                        CACHE_VERSION,
+                        err,
                     )
             _LOGGER.info(
                 "Loaded %d stations from cache (version %s, separator: %s)",
                 len(self._stations_cache),
-                cache_version,
+                bundle.cache_version,
                 self._detected_separator,
             )
             return True
@@ -651,6 +1213,7 @@ class CSVStationManager:
         self._csv_last_modified = None
         self._csv_extraction_date = None
         self._station_types = ()
+        self._provinces = ()
         if self._last_update is not None:
             self._async_set_last_update(None)
 
@@ -685,6 +1248,11 @@ class CSVStationManager:
             isinstance(value, str) for value in station_types
         ):
             raise ValueError("Cache station_types must be a list of strings")
+        provinces = metadata.get("provinces", [])
+        if not isinstance(provinces, list) or not all(
+            isinstance(value, str) for value in provinces
+        ):
+            raise ValueError("Cache provinces must be a list of strings")
         parsed_last_update = self._parse_cached_datetime(last_update, quiet=require_timestamp)
         if require_timestamp and parsed_last_update is None:
             raise ValueError("Cache metadata requires a timestamp")
@@ -694,6 +1262,7 @@ class CSVStationManager:
         self._csv_extraction_date = extraction_date
         self._cached_station_count = station_count or fallback_station_count
         self._station_types = tuple(value for item in station_types if (value := item.strip()))
+        self._provinces = tuple(value for item in provinces if (value := item.strip()))
         return parsed_last_update
 
     def _parse_cached_datetime(self, value: str | None, *, quiet: bool = False) -> datetime | None:
@@ -718,15 +1287,41 @@ class CSVStationManager:
     async def async_save_cached_data(self) -> bool:
         """Save station data to local cache file."""
         async with self._operation_lock:
-            data = self._build_cache_data(
-                stations_cache=self._stations_cache,
-                last_update=self._last_update,
-                separator=self._detected_separator,
-                csv_etag=self._csv_etag,
-                csv_last_modified=self._csv_last_modified,
-                csv_extraction_date=self._csv_extraction_date,
-            )
-            return await self._async_save_cache_data(data)
+            try:
+                await self.hass.async_add_executor_job(
+                    self._build_and_save_cache,
+                    self._stations_cache,
+                    self._last_update,
+                    self._detected_separator,
+                    self._csv_etag,
+                    self._csv_last_modified,
+                    self._csv_extraction_date,
+                )
+            except (OSError, TypeError, ValueError) as err:
+                _LOGGER.error("Error saving cached data: %s", err)
+                return False
+            return True
+
+    def _build_and_save_cache(
+        self,
+        stations_cache: dict[str, StationRecord],
+        last_update: datetime | None,
+        separator: str,
+        csv_etag: str | None,
+        csv_last_modified: str | None,
+        csv_extraction_date: str | None = None,
+    ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[StationRecord, ...]]:
+        """Encode and persist cache files synchronously inside an executor thread."""
+        return _build_and_save_cache_sync(
+            cache_path=self._cache_path,
+            metadata_path=self._metadata_path,
+            stations_cache=stations_cache,
+            last_update=last_update,
+            separator=separator,
+            csv_etag=csv_etag,
+            csv_last_modified=csv_last_modified,
+            csv_extraction_date=csv_extraction_date,
+        )
 
     def _build_cache_data(
         self,
@@ -739,44 +1334,21 @@ class CSVStationManager:
         csv_extraction_date: str | None = None,
     ) -> dict[str, Any]:
         """Build a complete cache document from staged values."""
-        extra_fields = dict.fromkeys(
-            field for station in stations_cache.values() for field, _ in station._extra
+        return encode_cache(
+            stations_cache=stations_cache,
+            last_update=last_update,
+            separator=separator,
+            csv_etag=csv_etag,
+            csv_last_modified=csv_last_modified,
+            station_types=_collect_station_choices(stations_cache, "station_type"),
+            provinces=_collect_station_choices(stations_cache, "province"),
+            csv_extraction_date=csv_extraction_date,
         )
-        fields = [*_STATION_FIELD_NAMES, *extra_fields]
-        rows: list[list[Any]] = []
-        missing_fields: dict[str, list[int]] = {}
-        for station in stations_cache.values():
-            row = [getattr(station, field) for field in _STATION_FIELD_NAMES]
-            row.extend(station.get(field, _MISSING) for field in extra_fields)
-            for index, value in enumerate(row):
-                if value is _MISSING:
-                    missing_fields.setdefault(station.id, []).append(index)
-                    row[index] = None
-            rows.append(row)
-
-        return {
-            "fields": fields,
-            "stations": rows,
-            # Absent CSV columns and empty cells both use null in the row.
-            **({"missing_fields": missing_fields} if missing_fields else {}),
-            "station_count": len(stations_cache),
-            "station_types": list(self._collect_choices(stations_cache, "station_type")),
-            "last_update": last_update.isoformat() if last_update else None,
-            "version": CACHE_VERSION,
-            "csv_separator": separator,
-            "csv_etag": csv_etag,
-            "csv_last_modified": csv_last_modified,
-            **({"csv_extraction_date": csv_extraction_date} if csv_extraction_date else {}),
-        }
 
     async def _async_save_metadata(self, data: dict[str, Any]) -> bool:
         """Persist cache metadata atomically."""
         try:
-            metadata = {
-                key: value
-                for key, value in data.items()
-                if key not in {"stations", "fields", "missing_fields"}
-            }
+            metadata = extract_cache_metadata(data)
             await self.hass.async_add_executor_job(
                 _write_json_file_atomic_sync, self._metadata_path, metadata
             )
@@ -883,11 +1455,16 @@ class CSVStationManager:
                 self._province_index = await self.hass.async_add_executor_job(
                     _build_province_index, snapshot.stations
                 )
-            positions = chain.from_iterable(
+            matched_lists = [
                 positions
                 for key, positions in self._province_index.items()
                 if province_filter in key
-            )
+            ]
+            if not matched_lists:
+                return ()
+            if len(matched_lists) == 1:
+                return tuple(snapshot.stations[index] for index in matched_lists[0])
+            positions = chain.from_iterable(matched_lists)
             return tuple(snapshot.stations[index] for index in sorted(positions))
 
     def registry_station_types(self) -> tuple[str, ...]:
@@ -900,16 +1477,7 @@ class CSVStationManager:
 
     @staticmethod
     def _collect_choices(stations_cache: dict[str, StationRecord], key: str) -> tuple[str, ...]:
-        return tuple(
-            sorted(
-                {
-                    value.strip()
-                    for station in stations_cache.values()
-                    if isinstance(value := station.get(key), str) and value.strip()
-                },
-                key=str.casefold,
-            )
-        )
+        return _collect_station_choices(stations_cache, key)
 
     async def async_initialize(self, *, station_id: str | None = None) -> bool:
         """Initialize the CSV manager."""
@@ -1015,18 +1583,11 @@ class CSVStationManager:
             self._csv_extraction_date = None
             self._async_set_last_update(None)
 
-            success = True
-            try:
-                for path in (self._cache_path, self._metadata_path):
-                    exists = await self.hass.async_add_executor_job(os.path.exists, path)
-                    if exists:
-                        await self.hass.async_add_executor_job(os.remove, path)
-                        _LOGGER.info("Removed JSON station cache file")
-            except OSError as err:
-                _LOGGER.error("Error clearing CSV cache: %s", err)
-                success = False
-
-            await self._async_remove_legacy_csv_files()
+            success = await self.hass.async_add_executor_job(
+                _clear_cache_files_sync,
+                (self._cache_path, self._metadata_path),
+                self._legacy_csv_paths,
+            )
             if success:
                 _LOGGER.info("CSV cache cleared successfully")
             return success

@@ -386,3 +386,39 @@ def test_baseline_cache_roundtrip_expiry_and_guardrail_skip(benchmark, tmp_path)
         benchmark.load_baseline_cache(cache_entry, max_age_days=7, station_ids=["54233"], rounds=1)
         is None
     )
+
+
+def test_registry_guardrails_allow_parser_recovery_and_reject_inconsistency(benchmark):
+    quality = {"registry_rows": 23995, "physical_data_rows": 24029, "usable_station_ids": 23875}
+    runs = [
+        {
+            "role": "baseline",
+            "result": {"registry_station_count": 23875, "registry_content_sha256": "base_sha"},
+        },
+        {
+            "role": "candidate",
+            "result": {"registry_station_count": 24025, "registry_content_sha256": "cand_sha"},
+        },
+    ]
+    upgraded = {"registry_station_count": 23875, "registry_content_sha256": "base_sha"}
+
+    failures, summary = benchmark.registry_guardrails(runs, upgraded, quality)
+    assert failures == []
+    assert summary["station_count_delta"] == 150
+    assert summary["content_changed_vs_baseline"] is True
+
+    # Dropping below usable_station_ids must still fail coverage.
+    dropped_runs = [
+        runs[0],
+        {
+            "role": "candidate",
+            "result": {"registry_station_count": 23800, "registry_content_sha256": "cand_sha"},
+        },
+    ]
+    dropped_failures, _ = benchmark.registry_guardrails(dropped_runs, upgraded, quality)
+    assert "source_registry_coverage" in dropped_failures
+
+    # An upgrade hash matching neither baseline nor candidate must fail consistency.
+    bad_upgrade = {"registry_station_count": 23875, "registry_content_sha256": "corrupt_sha"}
+    bad_failures, _ = benchmark.registry_guardrails(runs, bad_upgrade, quality)
+    assert "decoded_registry_inconsistent" in bad_failures

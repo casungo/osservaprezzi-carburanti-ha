@@ -128,7 +128,7 @@ class TestCSVParsing:
         assert stations_cache["33333"]["name"] == "Station\nNewline"
 
     def test_parse_live_feed_unterminated_quote(self, csv_manager):
-        """Rows copied from the live MIMIT feed with unterminated quotes must not abort the parse."""
+        """Rows copied from the live MIMIT feed with unterminated quotes must not corrupt neighbors."""
         fixture = Path(__file__).parent / "fixtures" / "anagrafica_dirty_quotes.csv"
         content = fixture.read_text(encoding="utf-8")
 
@@ -139,7 +139,14 @@ class TestCSVParsing:
         assert success is True
         assert separator == "|"
         assert extraction_date == "2026-12-14"
-        assert "24895" in stations_cache
+        assert set(stations_cache) == {"46593", "58601", "24895"}
+        assert stations_cache["46593"]["brand"] == "Q8"
+        assert stations_cache["46593"]["municipality"] == "CAMPOBELLO DI LICATA"
+        assert stations_cache["46593"]["latitude"] == pytest.approx(37.250159, abs=1e-5)
+        assert stations_cache["46593"]["operator"] == "MEGA SERVICE S.A.S. DI TERMINI MICHELE &C ."
+        assert stations_cache["58601"]["brand"] == "SEPA"
+        assert stations_cache["58601"]["municipality"] == "FAVARA"
+        assert stations_cache["58601"]["latitude"] == pytest.approx(37.309199, abs=1e-5)
         assert stations_cache["24895"]["province"] == "AN"
 
     def test_italian_decimal_format(self, csv_manager):
@@ -414,20 +421,23 @@ class TestCSVParsing:
         assert not Path(csv_manager._cache_path).exists()
         assert all(not Path(path).exists() for path in csv_manager._legacy_csv_paths)
 
-    def test_clear_cache_handles_remove_error(self, tmp_path):
-        async def raise_remove(func, *args):
-            if func is __import__("os").remove and args[0] == csv_manager._cache_path:
+    def test_clear_cache_handles_remove_error(self, tmp_path, monkeypatch):
+        real_remove = csv_module.os.remove
+
+        def raise_remove(path):
+            if path == csv_manager._cache_path:
                 raise OSError("nope")
-            return func(*args)
+            return real_remove(path)
 
         hass = MagicMock()
         hass.config.path.side_effect = lambda *parts: str(tmp_path.joinpath(*parts))
-        hass.async_add_executor_job.side_effect = raise_remove
+        hass.async_add_executor_job.side_effect = _run_in_executor
         (tmp_path / ".storage").mkdir()
         csv_manager = CSVStationManager(hass)
         Path(csv_manager._cache_path).write_text("{}", encoding="utf-8")
         for path in csv_manager._legacy_csv_paths:
             Path(path).write_text("csv", encoding="utf-8")
+        monkeypatch.setattr(csv_module.os, "remove", raise_remove)
 
         assert asyncio.run(csv_manager.async_clear_cache()) is False
         assert all(not Path(path).exists() for path in csv_manager._legacy_csv_paths)
@@ -1067,7 +1077,7 @@ def test_absent_station_survives_eviction_and_reload_until_cache_clear(
     [("1.0", "3.0"), ("3.0", "1.0"), ("3.0", "3.0")],
 )
 def test_metadata_version_is_checked_before_loading_registry(
-    csv_manager, tmp_path, version, cache_version
+    csv_manager, tmp_path, monkeypatch, version, cache_version
 ):
     metadata = tmp_path / "metadata.json"
     cache = tmp_path / "cache.json"
@@ -1075,15 +1085,18 @@ def test_metadata_version_is_checked_before_loading_registry(
     cache.write_text(json.dumps({"version": cache_version, "fields": ["id"], "stations": []}))
     csv_manager._metadata_path = str(metadata)
     csv_manager._cache_path = str(cache)
+    loaded_paths: list[str] = []
+    real_load = csv_module._load_json_file_sync
+
+    def spy_load(path: str):
+        loaded_paths.append(path)
+        return real_load(path)
+
+    monkeypatch.setattr(csv_module, "_load_json_file_sync", spy_load)
 
     compatible = version == cache_version == csv_module.CACHE_VERSION
     assert asyncio.run(csv_manager.async_load_cached_data()) is compatible
-    paths = [
-        call.args[1]
-        for call in csv_manager.hass.async_add_executor_job.call_args_list
-        if call.args[0] is csv_module._load_json_file_sync
-    ]
-    assert paths == ([str(metadata), str(cache)] if version == "3.0" else [str(metadata)])
+    assert loaded_paths == ([str(metadata), str(cache)] if version == "3.0" else [str(metadata)])
     assert csv_manager._csv_etag == ("metadata" if compatible else None)
 
 
@@ -1203,8 +1216,7 @@ def test_load_metadata_reads_only_sidecar(
     assert asyncio.run(csv_manager.async_load_metadata())
     assert asyncio.run(csv_manager.async_load_metadata())
     assert [call.args for call in csv_manager.hass.async_add_executor_job.call_args_list] == [
-        (csv_module._load_json_file_sync, str(metadata)),
-        (csv_module.os.path.getsize, str(cache)),
+        (csv_module._load_metadata_sync, str(metadata), str(cache)),
     ]
     assert csv_manager.last_update == now
     assert csv_manager.registry_status()["station_count"] == registry_metadata.get(
@@ -1511,3 +1523,55 @@ def test_province_index_is_reused_and_rebuilt_after_eviction(csv_manager, tmp_pa
         assert build_index.call_count == 2
 
     asyncio.run(exercise())
+
+
+def test_csv_parsing_cleans_strings_rejects_bad_coords_and_handles_mixed_encoding(csv_manager):
+    # Mixed UTF-8 ("Città") and stray cp1252 byte (0xe8 = 'è') in one file must avoid mojibake.
+    raw = (
+        b"Estrazione del 2026-12-20\n"
+        b"idImpianto|Gestore|Bandiera|Tipo Impianto|Nome Impianto|Indirizzo|Comune|Provincia|Latitudine|Longitudine\n"
+        b"100|Gestore  A|PompeBianche|Stradale|Stazione Citt\xc3\xa0|Via  Roma  1  |Roma|RM|41.90|12.50\n"
+        b"101|Localit\xe0  SRL|Q8|Stradale|Bar Localit\xe0|NULL|Milano|MI|45.46|9.19\n"
+        b"102|Null Island|Eni|Stradale|Zero|Via 0|Roma|RM|0.0|0.0\n"
+        b"103|Swapped|Eni|Stradale|Swapped|Via 1|Roma|RM|12.50|41.90\n"
+        b"40820|STOIL S.R.L.|Pompe Bianche|Stradale|STOIL SIMPLE | gestori.prezzibenzina.it|Via 82|ALESSANDRIA|AL|44.916|8.615\n"
+        b"54386|PRADELLI | gestori.prezzibenzina.it|Pompe Bianche|Stradale|PRADELLI | gestori.prezzibenzina.it|Via 255|ZOCCA|MO|44.379|11.004\n"
+    )
+    ok, separator, stations, extraction_date = csv_manager._parse_csv_download(io.BytesIO(raw))
+    assert ok is True
+    assert separator == "|"
+    assert extraction_date == "2026-12-20"
+    assert set(stations) == {"100", "101", "40820", "54386"}
+    assert stations["100"]["brand"] == "Pompe Bianche"
+    assert stations["100"]["address"] == "Via Roma 1"
+    assert stations["100"]["name"] == "Stazione Città"
+    assert stations["101"]["name"] == "Bar Località"
+    assert stations["101"]["address"] is None
+    assert stations["40820"]["name"] == "STOIL SIMPLE | gestori.prezzibenzina.it"
+    assert stations["40820"]["province"] == "AL"
+    assert stations["54386"]["operator"] == "PRADELLI | gestori.prezzibenzina.it"
+    assert stations["54386"]["name"] == "PRADELLI | gestori.prezzibenzina.it"
+    assert stations["54386"]["province"] == "MO"
+
+
+def test_metadata_sidecar_persists_and_invalidates_provinces(csv_manager, tmp_path):
+    csv_manager._cache_path = str(tmp_path / "cache.json")
+    csv_manager._metadata_path = str(tmp_path / "metadata.json")
+    csv_manager._stations_cache = {
+        "1": StationRecord(id="1", station_type="Stradale", province="RM"),
+        "2": StationRecord(id="2", station_type="Autostradale", province="MI"),
+    }
+    csv_manager._last_update = datetime(2026, 6, 1, 8, 30, tzinfo=UTC)
+    assert asyncio.run(csv_manager.async_save_cached_data()) is True
+
+    fresh = CSVStationManager(csv_manager.hass)
+    fresh._cache_path = csv_manager._cache_path
+    fresh._metadata_path = csv_manager._metadata_path
+    assert asyncio.run(fresh.async_load_metadata()) is True
+    assert fresh.registry_provinces() == ("MI", "RM")
+    assert fresh.registry_station_types() == ("Autostradale", "Stradale")
+    assert not fresh._stations_cache
+
+    asyncio.run(fresh._async_invalidate_cache_metadata())
+    assert fresh.registry_provinces() == ()
+    assert fresh.registry_station_types() == ()

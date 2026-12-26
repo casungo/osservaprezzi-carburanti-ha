@@ -370,15 +370,22 @@ async def _measure_registry(
     requests: list[dict[str, Any]],
     phase: dict[str, str],
     repeats: int,
+    *,
+    upgraded_cache: bool = False,
 ) -> tuple[list[float], list[float], list[dict[str, Any]]]:
     """Measure CSV parsing and conditional registry refreshes."""
     parse_times = []
     csv_content = (await hass.async_add_executor_job(_load_inputs))[0].decode("utf-8-sig")
     phase["value"] = "parse"
+    expected_count: int | None = None if upgraded_cache else registry_count
     for _ in range(repeats):
         started = time.perf_counter()
         success, parsed = await hass.async_add_executor_job(_parse_probe_csv, manager, csv_content)
-        if not success or len(parsed) != registry_count:
+        if not success or not parsed:
+            raise AssertionError("CSV parse was inconsistent")
+        if expected_count is None:
+            expected_count = len(parsed)
+        elif len(parsed) != expected_count:
             raise AssertionError("CSV parse was inconsistent")
         parse_times.append((time.perf_counter() - started) * 1000)
     phase["value"] = "registry"
@@ -593,7 +600,7 @@ async def _measure(
         )
         setup_requests = list(requests)
         parse_times, registry_times, csv_requests = await _measure_registry(
-            hass, manager, registry_count, requests, phase, repeats
+            hass, manager, registry_count, requests, phase, repeats, upgraded_cache=bool(before)
         )
         cache_bytes = await hass.async_add_executor_job(
             lambda: Path(manager._cache_path).stat().st_size

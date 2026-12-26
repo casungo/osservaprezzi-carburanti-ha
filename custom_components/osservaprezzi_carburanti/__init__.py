@@ -6,7 +6,6 @@ import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
-from zlib import crc32
 
 import homeassistant.helpers.config_validation as cv
 from homeassistant.config_entries import ConfigEntryState as ConfigEntryState
@@ -20,8 +19,8 @@ from homeassistant.helpers.event import async_track_point_in_utc_time, async_tra
 from homeassistant.helpers.storage import STORAGE_DIR, Store
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_CRON_EXPRESSION as CONF_CRON_EXPRESSION
 from .const import (
+    API_REQUEST_INTERVAL_SECONDS,
     CONF_MARKET_SUMMARY_ENABLED,
     CONF_MARKET_SUMMARY_FUELS,
     CONF_MIGRATED_TO_HUB,
@@ -38,6 +37,7 @@ from .const import (
     SUBENTRY_TYPE_STATION,
     ServiceMode,
 )
+from .const import CONF_CRON_EXPRESSION as CONF_CRON_EXPRESSION
 from .const import CONF_PRICE_STALE_HOURS as CONF_PRICE_STALE_HOURS
 from .const import CONF_TRACKED_FUELS as CONF_TRACKED_FUELS
 from .const import CONF_TRACKED_SERVICE_MODES as CONF_TRACKED_SERVICE_MODES
@@ -68,6 +68,7 @@ from .runtime import (
 )
 from .services import async_register_services as _async_register_services
 
+_DEFAULT_GET_NEXT_RUN_TIME = get_next_run_time
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
@@ -213,23 +214,31 @@ async def _async_setup_station(
     csv_manager: CSVStationManager,
     *,
     apply_jitter: bool = False,
+    station_index: int = 0,
+    coordinator: CarburantiDataUpdateCoordinator | None = None,
 ) -> None:
     """Restore a station and start its refresh schedule."""
     stations = entry.runtime_data.stations
     station_options = effective_station_options(entry, subentry)
-    coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, csv_manager)
+    if coordinator is None:
+        coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, csv_manager)
+        await coordinator.async_restore()
     station = StationRuntimeData(subentry.subentry_id, coordinator.station_id, coordinator)
     stations[subentry.subentry_id] = station
-    await coordinator.async_restore()
     cron = station_options.cron_expression
     stop_event = asyncio.Event()
-    offset = timedelta(seconds=crc32(station.station_id.encode()) % 30 if apply_jitter else 0)
+    offset = timedelta(seconds=station_index * API_REQUEST_INTERVAL_SECONDS if apply_jitter else 0)
 
-    def schedule() -> None:
+    def _compute_next_run(expr: str, base_time: datetime | None) -> datetime:
+        if base_time is not None and get_next_run_time is _DEFAULT_GET_NEXT_RUN_TIME:
+            return get_next_run_time(expr, base_time)
+        return get_next_run_time(expr)
+
+    def schedule(base_time: datetime | None = None) -> None:
         if subentry.subentry_id not in stations:
             return
         try:
-            next_run = get_next_run_time(cron)
+            next_run = _compute_next_run(cron, base_time)
         except CronSimError, StopIteration, TypeError, ValueError:
             _LOGGER.warning(
                 "Invalid cron expression %r for station %s; using default %r",
@@ -237,7 +246,7 @@ async def _async_setup_station(
                 station.station_id,
                 DEFAULT_CRON_EXPRESSION,
             )
-            next_run = get_next_run_time(DEFAULT_CRON_EXPRESSION)
+            next_run = _compute_next_run(DEFAULT_CRON_EXPRESSION, base_time)
         scheduled_at = dt_util.as_utc(next_run) + offset
         station.next_scheduled_refresh = scheduled_at
         station.next_refresh = scheduled_at
@@ -246,10 +255,17 @@ async def _async_setup_station(
             station.schedule_listener()
 
     async def refresh(now: datetime) -> None:
+        previous_target = station.next_scheduled_refresh
         try:
             await coordinator.async_request_refresh()
         finally:
-            schedule()
+            current = dt_util.now()
+            anchor = (
+                max(current, dt_util.as_local(previous_target))
+                if previous_target is not None
+                else current
+            )
+            schedule(anchor + timedelta(seconds=1))
 
     @callback
     def refresh_result() -> None:
@@ -316,12 +332,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsservaprezziConfigEntry
         await csv_manager.async_load_metadata()
         await _async_cleanup_orphaned_stations(hass)
         for subentry in station_subentries:
+            coordinator = CarburantiDataUpdateCoordinator(hass, entry, subentry, csv_manager)
+            stations[subentry.subentry_id] = StationRuntimeData(
+                subentry.subentry_id, coordinator.station_id, coordinator
+            )
+        if stations:
+            await asyncio.gather(
+                *(station.coordinator.async_restore() for station in stations.values())
+            )
+        for index, subentry in enumerate(station_subentries):
             await _async_setup_station(
                 hass,
                 entry,
                 subentry,
                 csv_manager,
                 apply_jitter=len(station_subentries) > 1,
+                station_index=index,
+                coordinator=stations[subentry.subentry_id].coordinator,
             )
         device_registry = dr.async_get(hass)
         hub_device = device_registry.async_get_or_create(

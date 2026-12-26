@@ -534,3 +534,68 @@ def test_find_nearby_stations_skips_filters_outside_bounding_box_and_radius(
     )
     assert [candidate.station_id for candidate in corridor] == ["inside_match"]
     assert seen_ids == ["inside_match", "inside_wrong_brand"]
+
+
+def test_corridor_spherical_accuracy_and_with_count_helpers() -> None:
+    from custom_components.osservaprezzi_carburanti.discovery import (
+        find_nearby_stations_with_count,
+        find_stations_by_area_with_count,
+    )
+    from custom_components.osservaprezzi_carburanti.models import StationRecord
+
+    # Long north-south corridor Bolzano (46.5, 11.35) -> Reggio Calabria (38.1, 15.65)
+    # Station ~4.9 km west of Bolzano: midpoint equirectangular would overstate as ~5.25 km (> 5 km),
+    # while true spherical distance is ~4.90 km and must be included.
+    bolzano_west = StationRecord(
+        id="bz",
+        name="Bolzano Ovest",
+        brand="Eni",
+        municipality="Bolzano",
+        province="BZ",
+        station_type="Stradale",
+        latitude=46.5,
+        longitude=11.286,
+    )
+    far_west = StationRecord(
+        id="to",
+        name="Torino",
+        brand="Eni",
+        municipality="Torino",
+        province="TO",
+        station_type="Stradale",
+        latitude=45.07,
+        longitude=7.68,
+    )
+    candidates, total = find_nearby_stations_with_count(
+        (bolzano_west, far_west),
+        latitude=46.5,
+        longitude=11.35,
+        destination=(38.1, 15.65),
+        radius_km=5.0,
+        limit=1,
+    )
+    assert total == 1
+    assert [c.station_id for c in candidates] == ["bz"]
+    assert candidates[0].distance_km is not None
+    assert candidates[0].distance_km == pytest.approx(4.9, abs=0.05)
+
+    # Invalid destination returns empty result cleanly.
+    assert find_nearby_stations_with_count(
+        (bolzano_west,),
+        latitude=46.5,
+        longitude=11.35,
+        destination=(95.0, 11.0),
+        radius_km=5,
+        limit=5,
+    ) == ((), 0)
+
+    # Area helper returns top-N with exact total count and honors exclude_station_ids + multi-word text.
+    top, total_area = find_stations_by_area_with_count(
+        (bolzano_west, far_west),
+        municipality="",
+        text_filter="ovest eni",
+        limit=1,
+        exclude_station_ids={"to"},
+    )
+    assert total_area == 1
+    assert [c.station_id for c in top] == ["bz"]

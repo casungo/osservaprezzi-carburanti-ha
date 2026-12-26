@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Iterator, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from statistics import mean
 from typing import TYPE_CHECKING, Any, cast
@@ -55,6 +56,7 @@ from .csv_manager import RegistryUnavailableError, get_shared_csv_manager
 from .data_helpers import (
     as_coordinate,
     fuel_display_name,
+    fuel_family,
     fuel_unit,
     matches_fuel_family,
     osservaprezzi_url,
@@ -64,7 +66,9 @@ from .data_helpers import (
 from .discovery import (
     brand_matches,
     find_nearby_stations,
+    find_nearby_stations_with_count,
     find_stations_by_area,
+    find_stations_by_area_with_count,
     haversine_distance_km,
     normalized_brands,
     station_type_matches,
@@ -80,6 +84,7 @@ from .runtime import get_domain_data
 from .schedule import (
     compute_next_change,
     has_valid_opening_hours,
+    is_self_service_h24_for_date,
     is_station_open,
     station_holidays,
 )
@@ -89,6 +94,8 @@ if TYPE_CHECKING:
 
     from .models import ProcessedPayload, ProcessedStationInfo
 
+_DEFAULT_FIND_NEARBY_STATIONS = find_nearby_stations
+_DEFAULT_FIND_STATIONS_BY_AREA = find_stations_by_area
 _LOGGER = logging.getLogger(__name__)
 
 _STATION_TARGET_KEYS = ("area_id", "device_id", "entity_id", "floor_id", "label_id")
@@ -255,6 +262,41 @@ def _resolve_origin_coordinates(
     return None
 
 
+_REFRESH_CONCURRENCY = 4
+
+
+async def _refresh_one_coordinator(
+    hass: HomeAssistant,
+    entry_id: str,
+    coordinator: CarburantiDataUpdateCoordinator,
+    action: str,
+    semaphore: asyncio.Semaphore,
+) -> str | None:
+    """Refresh one station under bounded concurrency, returning its ID on failure."""
+    async with semaphore:
+        if api_backoff_remaining_seconds(hass) > INTERACTIVE_MAX_WAIT_SECONDS:
+            _LOGGER.warning(
+                "Skipped station %s refresh during API backoff after %s",
+                coordinator.station_id,
+                action,
+            )
+            return coordinator.station_id
+        try:
+            await coordinator.async_request_manual_refresh()
+        except Exception:
+            _LOGGER.exception("Station refresh failed for entry %s after %s", entry_id, action)
+            return coordinator.station_id
+        if not coordinator.last_update_success or coordinator.last_refresh_from_cache:
+            _LOGGER.warning(
+                "Station refresh did not retrieve prices for entry %s after %s",
+                entry_id,
+                action,
+            )
+            return coordinator.station_id
+        _LOGGER.info("%s completed for entry %s", action, entry_id)
+        return None
+
+
 async def async_refresh_coordinators(
     hass: HomeAssistant,
     coordinators: list[tuple[str, CarburantiDataUpdateCoordinator]],
@@ -263,30 +305,14 @@ async def async_refresh_coordinators(
     continue_on_error: bool = False,
 ) -> list[str]:
     """Refresh each coordinator and return failed station IDs when requested."""
-    failed_station_ids: list[str] = []
-    for index, (entry_id, coordinator) in enumerate(coordinators):
-        if api_backoff_remaining_seconds(hass) > INTERACTIVE_MAX_WAIT_SECONDS:
-            skipped = [coord.station_id for _, coord in coordinators[index:]]
-            failed_station_ids.extend(skipped)
-            _LOGGER.warning(
-                "Skipped %d station refresh(es) during API backoff after %s", len(skipped), action
-            )
-            break
-        try:
-            await coordinator.async_request_manual_refresh()
-        except Exception:
-            failed_station_ids.append(coordinator.station_id)
-            _LOGGER.exception("Station refresh failed for entry %s after %s", entry_id, action)
-        else:
-            if not coordinator.last_update_success or coordinator.last_refresh_from_cache:
-                failed_station_ids.append(coordinator.station_id)
-                _LOGGER.warning(
-                    "Station refresh did not retrieve prices for entry %s after %s",
-                    entry_id,
-                    action,
-                )
-            else:
-                _LOGGER.info("%s completed for entry %s", action, entry_id)
+    semaphore = asyncio.Semaphore(_REFRESH_CONCURRENCY)
+    results = await asyncio.gather(
+        *(
+            _refresh_one_coordinator(hass, entry_id, coordinator, action, semaphore)
+            for entry_id, coordinator in coordinators
+        )
+    )
+    failed_station_ids = [station_id for station_id in results if station_id is not None]
 
     if failed_station_ids and not continue_on_error:
         raise HomeAssistantError(
@@ -487,13 +513,14 @@ def _comparison_fuels(
     configured_stale_hours = station_options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS)
     fuels: dict[str, dict[str, Any]] = {}
     for fuel_key, fuel_info in payload.get("fuels", {}).items():
+        fuel_name_raw = fuel_key.rsplit("_", 1)[0]
         meta = price_metadata(
             price=fuel_info.get("price"),
             previous_price=fuel_info.get("previous_price"),
             last_update=fuel_info.get("last_update"),
             stale_hours=configured_stale_hours,
+            fuel_name=fuel_name_raw,
         )
-        fuel_name_raw = fuel_key.rsplit("_", 1)[0]
         history_meta = price_history_metadata(
             fuel_info.get("price"), fuel_info.get("price_history")
         )
@@ -596,40 +623,66 @@ def _rank_station_fuels(
 
 
 def _matches_fuel_type(fuel_key: str, fuel_filter: str) -> bool:
-    display_fuel = fuel_display_name(fuel_key.rsplit("_", 1)[0])
-    return fuel_filter in fuel_key.casefold() or fuel_filter in display_fuel.casefold()
+    if not fuel_filter:
+        return True
+    fuel_name_raw = fuel_key.rsplit("_", 1)[0]
+    display_fuel = fuel_display_name(fuel_name_raw)
+    return fuel_filter in fuel_name_raw.casefold() or fuel_filter in display_fuel.casefold()
 
 
-def _open_long_enough(
-    coordinator: CarburantiDataUpdateCoordinator,
+def _evaluate_station_open_state(
     payload: ProcessedPayload,
+    now: datetime,
+    holidays: frozenset[str],
     minutes: int,
     only_open: bool,
-) -> bool:
-    if not (minutes or only_open):
-        return True
-    options = getattr(getattr(coordinator, "config_entry", None), "options", {})
-    holidays = station_holidays(options, coordinator.subentry.data)
-    now = dt_util.now()
+) -> tuple[bool | None, bool, bool]:
+    """Return (currently_open, passes_open_filter, self_only_open) in one schedule pass."""
     schedule = payload.get("opening_hours", [])
-    if not minutes:
-        return is_station_open(schedule, now, holidays)
-    change_type, change_time = compute_next_change(schedule, now, holidays)
-    return change_type == ScheduleChangeType.ALWAYS_OPEN or (
-        change_type == ScheduleChangeType.CLOSES_AT
-        and change_time is not None
-        and change_time.timestamp() - now.timestamp() >= timedelta(minutes=minutes).total_seconds()
-    )
+    has_hours = has_valid_opening_hours(payload)
+    if minutes:
+        change_type, change_time = compute_next_change(schedule, now, holidays)
+        is_open = change_type in (ScheduleChangeType.CLOSES_AT, ScheduleChangeType.ALWAYS_OPEN)
+        currently_open = is_open if has_hours else None
+        passes_staffed = change_type == ScheduleChangeType.ALWAYS_OPEN or (
+            change_type == ScheduleChangeType.CLOSES_AT
+            and change_time is not None
+            and change_time.timestamp() - now.timestamp()
+            >= timedelta(minutes=minutes).total_seconds()
+        )
+        if passes_staffed:
+            return currently_open, True, False
+        if is_self_service_h24_for_date(schedule, now.date(), holidays):
+            return currently_open, False, True
+        return currently_open, False, False
+
+    currently_open = is_station_open(schedule, now, holidays) if has_hours else None
+    if not only_open:
+        return currently_open, True, False
+    if currently_open is True:
+        return currently_open, True, False
+    if is_self_service_h24_for_date(schedule, now.date(), holidays):
+        return currently_open, False, True
+    return currently_open, False, False
 
 
 def _sort_comparison(ranking: list[dict[str, Any]], sort_by: str) -> None:
-    def sort_key(row: dict[str, Any]) -> tuple[float, float]:
+    def sort_key(row: dict[str, Any]) -> tuple[float, float, float, float, str]:
+        updated = parse_price_update(row["last_update"])
+        freshness = -updated.timestamp() if updated is not None else float("inf")
         if sort_by == "freshness":
-            updated = parse_price_update(row["last_update"])
-            value = -updated.timestamp() if updated is not None else None
+            primary = freshness
         else:
-            value = row.get(_SORT_FIELDS.get(sort_by, "price"))
-        return value if value is not None else float("inf"), row["price"]
+            raw = row.get(_SORT_FIELDS.get(sort_by, "price"))
+            primary = raw if raw is not None else float("inf")
+        distance = row.get("distance_km")
+        return (
+            primary,
+            row["price"],
+            freshness,
+            distance if distance is not None else float("inf"),
+            str(row.get("station_id") or ""),
+        )
 
     ranking.sort(key=sort_key)
 
@@ -699,13 +752,12 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
         options = getattr(getattr(coordinator, "config_entry", None), "options", {})
         subentry = getattr(coordinator, "subentry", None)
         holidays = station_holidays(options, subentry.data if subentry is not None else {})
-        currently_open = (
-            is_station_open(payload["opening_hours"], now, holidays)
-            if has_valid_opening_hours(payload)
-            else None
-        )
-        passes_open_filter = _open_long_enough(
-            coordinator, payload, data.get("open_for_minutes", 0), data.get("only_open", False)
+        currently_open, passes_open_filter, self_only_open = _evaluate_station_open_state(
+            payload,
+            now,
+            holidays,
+            data.get("open_for_minutes", 0),
+            data.get("only_open", False),
         )
         profile = options if data.get("use_vehicle_profile", False) else {}
         quantity = data.get("quantity", profile.get(CONF_DEFAULT_REFUEL_QUANTITY, 0.0))
@@ -722,7 +774,10 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
             service_mode=service_mode,
             fuel_family=data.get("fuel_family"),
         ):
-            if not passes_open_filter:
+            row_open = passes_open_filter or (
+                self_only_open and row["service_mode"] == ServiceMode.SELF
+            )
+            if not row_open:
                 counts["closed"] += 1
             elif data.get("exclude_stale") and row["price_is_stale"]:
                 counts["stale"] += 1
@@ -738,7 +793,12 @@ async def _handle_compare_stations(hass: HomeAssistant, call: ServiceCall) -> Se
                 ranking.append(row)
                 by_unit.setdefault(row["unit"], []).append(row)
 
-    for rows in by_unit.values():
+    savings_groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in ranking:
+        raw_fuel = row["fuel_key"].rsplit("_", 1)[0]
+        group_key = (row["unit"], fuel_family(raw_fuel))
+        savings_groups.setdefault(group_key, []).append(row)
+    for rows in savings_groups.values():
         reference = max(row["price"] for row in rows)
         for row in rows:
             quantity = quantities.get(row["subentry_id"], 0.0)
@@ -887,6 +947,19 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
         )
     municipality = str(call.data.get("municipality", ""))
     province = str(call.data.get("province", ""))
+    configured_station_ids = {
+        str(subentry.data[CONF_STATION_ID])
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        for subentry in entry.subentries.values()
+        if subentry.subentry_type == SUBENTRY_TYPE_STATION
+    }
+    limit = call.data.get("limit", 20)
+    exclude_ids = configured_station_ids if call.data.get("exclude_configured", False) else ()
+    stations = (
+        await manager.async_stations_for_province(snapshot, province)
+        if province
+        else snapshot.stations
+    )
     if origin is not None:
         radius_km = call.data.get("radius_km", 5.0)
         if "radius_km" not in call.data and "location" in call.data:
@@ -897,56 +970,87 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
                 and 0 < radius <= 200_000
             ):
                 radius_km = radius / 1000 or 5.0
-        search = partial(
-            find_nearby_stations,
-            snapshot.stations,
-            latitude=origin[0],
-            longitude=origin[1],
-            radius_km=corridor_width
-            if destination is not None and corridor_width is not None
-            else radius_km,
-            destination=_require_origin_coordinates(destination)
-            if destination is not None
-            else None,
-            municipality=municipality,
-            province=province,
-            text_filter=str(call.data.get("query", "")),
-            station_type=str(call.data.get("station_type", "")),
-            brands=call.data.get("brands", ()),
-            exclude_brands=call.data.get("exclude_brands", ()),
-            limit=None,
+        effective_radius = (
+            corridor_width if destination is not None and corridor_width is not None else radius_km
         )
+        resolved_destination = (
+            _require_origin_coordinates(destination) if destination is not None else None
+        )
+        if find_nearby_stations is _DEFAULT_FIND_NEARBY_STATIONS:
+            candidates, total_matches = await hass.async_add_executor_job(
+                partial(
+                    find_nearby_stations_with_count,
+                    stations,
+                    latitude=origin[0],
+                    longitude=origin[1],
+                    radius_km=effective_radius,
+                    destination=resolved_destination,
+                    municipality=municipality,
+                    province=province,
+                    text_filter=str(call.data.get("query", "")),
+                    station_type=str(call.data.get("station_type", "")),
+                    brands=call.data.get("brands", ()),
+                    exclude_brands=call.data.get("exclude_brands", ()),
+                    limit=limit,
+                    exclude_station_ids=exclude_ids,
+                )
+            )
+        else:
+            all_candidates = await hass.async_add_executor_job(
+                partial(
+                    find_nearby_stations,
+                    stations,
+                    latitude=origin[0],
+                    longitude=origin[1],
+                    radius_km=effective_radius,
+                    destination=resolved_destination,
+                    municipality=municipality,
+                    province=province,
+                    text_filter=str(call.data.get("query", "")),
+                    station_type=str(call.data.get("station_type", "")),
+                    brands=call.data.get("brands", ()),
+                    exclude_brands=call.data.get("exclude_brands", ()),
+                    limit=None,
+                )
+            )
+            if exclude_ids:
+                all_candidates = tuple(c for c in all_candidates if c.station_id not in exclude_ids)
+            total_matches = len(all_candidates)
+            candidates = all_candidates[:limit]
     else:
-        stations = (
-            await manager.async_stations_for_province(snapshot, province)
-            if province
-            else snapshot.stations
-        )
-        search = partial(
-            find_stations_by_area,
-            stations,
-            municipality=municipality,
-            province=province,
-            text_filter=str(call.data.get("query", "")),
-            station_type=str(call.data.get("station_type", "")),
-            brands=call.data.get("brands", ()),
-            exclude_brands=call.data.get("exclude_brands", ()),
-            limit=None,
-        )
-    candidates = await hass.async_add_executor_job(search)
-    configured_station_ids = {
-        str(subentry.data[CONF_STATION_ID])
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        for subentry in entry.subentries.values()
-        if subentry.subentry_type == SUBENTRY_TYPE_STATION
-    }
-    limit = call.data.get("limit", 20)
-    if call.data.get("exclude_configured", False):
-        candidates = tuple(
-            candidate
-            for candidate in candidates
-            if candidate.station_id not in configured_station_ids
-        )
+        if find_stations_by_area is _DEFAULT_FIND_STATIONS_BY_AREA:
+            candidates, total_matches = await hass.async_add_executor_job(
+                partial(
+                    find_stations_by_area_with_count,
+                    stations,
+                    municipality=municipality,
+                    province=province,
+                    text_filter=str(call.data.get("query", "")),
+                    station_type=str(call.data.get("station_type", "")),
+                    brands=call.data.get("brands", ()),
+                    exclude_brands=call.data.get("exclude_brands", ()),
+                    limit=limit,
+                    exclude_station_ids=exclude_ids,
+                )
+            )
+        else:
+            all_candidates = await hass.async_add_executor_job(
+                partial(
+                    find_stations_by_area,
+                    stations,
+                    municipality=municipality,
+                    province=province,
+                    text_filter=str(call.data.get("query", "")),
+                    station_type=str(call.data.get("station_type", "")),
+                    brands=call.data.get("brands", ()),
+                    exclude_brands=call.data.get("exclude_brands", ()),
+                    limit=None,
+                )
+            )
+            if exclude_ids:
+                all_candidates = tuple(c for c in all_candidates if c.station_id not in exclude_ids)
+            total_matches = len(all_candidates)
+            candidates = all_candidates[:limit]
     return {
         "results": [
             {
@@ -968,11 +1072,11 @@ async def _handle_search_registry(hass: HomeAssistant, call: ServiceCall) -> Ser
                     else {}
                 ),
             }
-            for candidate in candidates[:limit]
+            for candidate in candidates
         ],
-        "result_count": min(len(candidates), limit),
-        "total_matches": len(candidates),
-        "truncated": len(candidates) > limit,
+        "result_count": len(candidates),
+        "total_matches": total_matches,
+        "truncated": total_matches > len(candidates),
         "registry_updated": (
             snapshot.updated_at.isoformat() if snapshot.updated_at is not None else None
         ),

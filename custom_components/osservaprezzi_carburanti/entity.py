@@ -11,7 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_CUSTOM_NAME, CONF_STATION_ID, DOMAIN, HUB_UNIQUE_ID, ScheduleChangeType
 from .coordinator import CarburantiDataUpdateCoordinator
-from .data_helpers import station_detail_url, station_display_name
+from .data_helpers import clean_text, normalize_brand, station_detail_url, station_display_name
 from .schedule import compute_next_change, station_holidays
 
 if TYPE_CHECKING:
@@ -92,10 +92,8 @@ class OsservaprezziBaseEntity(CoordinatorEntity[CarburantiDataUpdateCoordinator]
         station_name = self._subentry.data.get(CONF_CUSTOM_NAME) or station_display_name(
             station_info, self._station_id
         )
-        brand = " ".join((station_info.get("brand") or "").split())
-        if brand.casefold() == "pompebianche":
-            brand = "Pompe Bianche"
-        station_type = " ".join((station_info.get("station_type") or "").split())
+        brand = normalize_brand(station_info.get("brand"))
+        station_type = clean_text(station_info.get("station_type"))
         if (
             _SUPPORTS_VIA_DEVICE_ID
             and (hub_device_id := self.coordinator.config_entry.runtime_data.hub_device_id)
@@ -134,6 +132,7 @@ class ScheduleAwareEntity(OsservaprezziBaseEntity):
         """Initialize the schedule-aware entity."""
         super().__init__(coordinator, subentry)
         self._time_listener: Callable[[], None] | None = None
+        self._scheduled_transition_utc: datetime | None = None
 
     async def async_added_to_hass(self) -> None:
         """Schedule the next opening-hours transition."""
@@ -149,13 +148,21 @@ class ScheduleAwareEntity(OsservaprezziBaseEntity):
     @callback
     def _schedule_transition(self, now: datetime | None = None) -> None:
         """Replace the timer with the next transition, if one exists."""
+        change_time = self._next_transition_time(now)
+        target_utc = dt_util.as_utc(change_time) if change_time is not None else None
+        if (
+            self._time_listener is not None
+            and target_utc is not None
+            and target_utc == self._scheduled_transition_utc
+        ):
+            return
         if self._time_listener:
             self._time_listener()
             self._time_listener = None
-        change_time = self._next_transition_time(now)
-        if change_time is not None:
+        self._scheduled_transition_utc = target_utc
+        if target_utc is not None:
             self._time_listener = async_track_point_in_utc_time(
-                self.hass, self._handle_time_tick, dt_util.as_utc(change_time)
+                self.hass, self._handle_time_tick, target_utc
             )
 
     async def async_will_remove_from_hass(self) -> None:
@@ -163,6 +170,7 @@ class ScheduleAwareEntity(OsservaprezziBaseEntity):
         if self._time_listener:
             self._time_listener()
             self._time_listener = None
+        self._scheduled_transition_utc = None
         await super().async_will_remove_from_hass()
 
     @callback
@@ -175,6 +183,7 @@ class ScheduleAwareEntity(OsservaprezziBaseEntity):
     def _handle_time_tick(self, now: datetime) -> None:
         """Update the state and schedule the following transition."""
         self._time_listener = None
+        self._scheduled_transition_utc = None
         self._schedule_transition(dt_util.as_local(now))
         self.async_write_ha_state()
 

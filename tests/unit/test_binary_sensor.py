@@ -205,13 +205,19 @@ def test_open_closed_sensor_caches_state_reschedules_and_checks_coordinator_avai
     asyncio.run(sensor.async_added_to_hass())
     assert len(scheduled) == 1
 
-    # Coordinator update replaces existing timer and refreshes cached open state.
+    # Unchanged coordinator update preserves the armed timer without churn.
+    sensor._handle_coordinator_update()
+    assert len(unsubs) == 0
+    assert len(scheduled) == 1
+
+    # Changed schedule replaces existing timer and refreshes cached open state.
+    coordinator.data["opening_hours"][0]["oraChiusuraOrarioContinuato"] = "21:00"
     sensor._handle_coordinator_update()
     assert len(unsubs) == 1
     assert len(scheduled) == 2
 
-    # Transition tick at 20:00 flips cached state to False without re-reading now() on is_on.
-    sensor._handle_time_tick(datetime(2026, 6, 1, 20, 0, tzinfo=UTC))
+    # Transition tick at 21:00 flips cached state to False without re-reading now() on is_on.
+    sensor._handle_time_tick(datetime(2026, 6, 1, 21, 0, tzinfo=UTC))
     assert sensor.is_on is False
     coordinator.hass.bus.async_fire.assert_called_once_with(
         binary_sensor_module.EVENT_STATION_OPENING_CHANGED,

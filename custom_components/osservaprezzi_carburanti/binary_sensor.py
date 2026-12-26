@@ -25,6 +25,7 @@ from .schedule import (
     find_schedule_for_day,
     has_valid_opening_hours,
     is_italian_holiday,
+    is_self_service_h24_row,
     is_station_open,
     schedule_intervals_for_date,
 )
@@ -60,7 +61,7 @@ def _has_open_closed_schedule(data: Mapping[str, Any] | None) -> bool:
 
 def _self_service_h24(schedule: dict[str, Any]) -> bool:
     """Recognize MIMIT's always-available self-service on staffed closure days."""
-    return bool(schedule.get("flagChiusura") and schedule.get("flagSelf"))
+    return is_self_service_h24_row(schedule)
 
 
 async def async_setup_entry(
@@ -211,6 +212,8 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
     _unrecorded_attributes = frozenset({MATCH_ALL})
     _open: bool | None = None
     _opening_state_known = False
+    _cached_weekly_rows: list[dict[str, Any]] | None = None
+    _cached_weekly_schedule: dict[str, dict[str, str | None]] | None = None
 
     def __init__(
         self, coordinator: CarburantiDataUpdateCoordinator, subentry: ConfigSubentry
@@ -221,6 +224,8 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
         self._attr_unique_id = f"{self._station_id}_open_closed"
         self._open = self._is_currently_open()
         self._opening_state_known = self.available
+        self._cached_weekly_rows = None
+        self._cached_weekly_schedule = None
 
     def _is_currently_open(self, now: datetime | None = None) -> bool:
         """Check if the station is currently open."""
@@ -270,15 +275,18 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
             return self._is_currently_open()
         return self._open
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """Return today's schedule and service availability."""
-        now = dt_util.now()
-        rows = self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
-        custom_holidays = self._custom_holidays()
-        schedule = find_schedule_for_day(rows, now.isoweekday(), now.date(), custom_holidays)
-        status, hours = _schedule_description(schedule, now)
-        weekly_schedule = {}
+    def _weekly_schedule(
+        self, rows: list[dict[str, Any]], now: datetime
+    ) -> dict[str, dict[str, str | None]]:
+        """Cache the parsed weekly schedule while the opening_hours list is unchanged."""
+        if self._cached_weekly_schedule is not None and rows is self._cached_weekly_rows:
+            return self._cached_weekly_schedule
+        by_day_id: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            day_id = row.get("giornoSettimanaId")
+            if isinstance(day_id, int) and not isinstance(day_id, bool) and day_id not in by_day_id:
+                by_day_id[day_id] = row
+        weekly_schedule: dict[str, dict[str, str | None]] = {}
         for day_id, day in enumerate(
             (
                 "monday",
@@ -292,9 +300,21 @@ class StationOpenClosedBinarySensor(ScheduleAwareEntity, BinarySensorEntity):
             ),
             start=1,
         ):
-            row = next((row for row in rows if row.get("giornoSettimanaId") == day_id), None)
-            day_status, day_hours = _schedule_description(row, now)
+            day_status, day_hours = _schedule_description(by_day_id.get(day_id), now)
             weekly_schedule[day] = {"status": day_status, "hours": day_hours}
+        self._cached_weekly_rows = rows
+        self._cached_weekly_schedule = weekly_schedule
+        return weekly_schedule
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return today's schedule and service availability."""
+        now = dt_util.now()
+        rows = self.coordinator.data.get("opening_hours", []) if self.coordinator.data else []
+        custom_holidays = self._custom_holidays()
+        schedule = find_schedule_for_day(rows, now.isoweekday(), now.date(), custom_holidays)
+        status, hours = _schedule_description(schedule, now)
+        weekly_schedule = self._weekly_schedule(rows, now)
         result: dict[str, Any] = {
             "self_service_available": None,
             "served_available": None,

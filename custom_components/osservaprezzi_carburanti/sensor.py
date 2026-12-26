@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.components.sensor import (
@@ -43,6 +44,7 @@ from .csv_manager import get_shared_csv_manager
 from .data_helpers import (
     as_coordinate,
     fuel_display_name,
+    fuel_family,
     fuel_unit,
     normalize_service_mode,
     station_detail_url,
@@ -75,6 +77,7 @@ from .market_summary import (
 )
 from .market_summary import _station_stale_hours
 from .price_metadata import (
+    finite_price,
     price_change_percentage,
     price_history_metadata,
     price_stale_at,
@@ -84,7 +87,6 @@ from .schedule import has_valid_opening_hours
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
-    from datetime import date, datetime
 
     from homeassistant.config_entries import ConfigSubentry
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -126,16 +128,7 @@ INFO_SENSOR_DESCRIPTORS: tuple[SensorEntityDescription, ...] = (
 
 def _fuel_icon_category(fuel_name: str) -> str:
     """Return the icon category for the fuel type."""
-    fuel_name = fuel_name.lower()
-    if "benzina" in fuel_name:
-        return "petrol"
-    if any(name in fuel_name for name in ("gasolio", "diesel", "hvo")):
-        return "diesel"
-    if "gpl" in fuel_name:
-        return "lpg"
-    if any(name in fuel_name for name in ("metano", "gnl", "lng", "cng", "l-gnc")):
-        return "methane"
-    return "other"
+    return fuel_family(fuel_name)
 
 
 def _tracked_fuel_keys(
@@ -473,6 +466,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         """Initialize the station fuel sensor."""
         super().__init__(coordinator, subentry)
         self._stale_listener: Callable[[], None] | None = None
+        self._scheduled_stale_utc: datetime | None = None
         self._fuel_key = fuel_key
         self._history_fuel: ProcessedFuel | None = None
         self._history_date: date | None = None
@@ -503,18 +497,35 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
 
     @callback
     def _schedule_stale(self) -> None:
+        deadline = self._stale_at()
+        target_utc = (
+            dt_util.as_utc(deadline)
+            if deadline is not None and deadline > dt_util.utcnow()
+            else None
+        )
+        if (
+            self._stale_listener is not None
+            and target_utc is not None
+            and target_utc == self._scheduled_stale_utc
+        ):
+            return
         if self._stale_listener:
             self._stale_listener()
             self._stale_listener = None
-        deadline = self._stale_at()
-        if deadline is not None and deadline > dt_util.utcnow():
+        self._scheduled_stale_utc = target_utc
+        if target_utc is not None:
             self._stale_listener = async_track_point_in_utc_time(
-                self.hass, self._stale_tick, dt_util.as_utc(deadline)
+                self.hass, self._stale_tick, target_utc
             )
 
     @callback
     def _stale_tick(self, now: datetime) -> None:
         self._stale_listener = None
+        self._scheduled_stale_utc = None
+        deadline = self._stale_at()
+        if deadline is not None and deadline > dt_util.utcnow():
+            self._schedule_stale()
+            return
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
@@ -525,6 +536,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         if self._stale_listener:
             self._stale_listener()
             self._stale_listener = None
+        self._scheduled_stale_utc = None
         await super().async_will_remove_from_hass()
 
     @callback
@@ -538,7 +550,11 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
         if not self.coordinator.data:
             return None
         fuel: Any = self.coordinator.data["fuels"].get(self._fuel_key, {})
-        return cast("StateType", fuel.get("price"))
+        price = fuel.get("price")
+        parsed = finite_price(price)
+        if parsed is None or parsed <= 0:
+            return None
+        return cast("StateType", price)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -570,6 +586,7 @@ class OsservaprezziStationSensor(OsservaprezziBaseEntity, SensorEntity):
                 previous_price=fuel_info.get("previous_price"),
                 last_update=fuel_info.get("last_update"),
                 stale_hours=self._stale_hours(),
+                fuel_name=self._fuel_name,
             )
         )
         today = dt_util.now().date()
@@ -708,10 +725,31 @@ class StationNextChangeSensor(ScheduleAwareEntity, SensorEntity):
         self._refresh_next_change()
         await super().async_added_to_hass()
 
+    def _all_days_always_open(self) -> bool:
+        """Return whether every weekday and holiday row declares unconditional 24/7 opening."""
+        rows = (self.coordinator.data or {}).get("opening_hours", [])
+        h24_days = {
+            row.get("giornoSettimanaId")
+            for row in rows
+            if isinstance(row, dict)
+            and row.get("flagH24")
+            and not row.get("flagChiusura")
+            and not row.get("flagNonComunicato")
+        }
+        return h24_days >= {1, 2, 3, 4, 5, 6, 7, 8}
+
     @callback
     def _next_transition_time(self, now: datetime | None = None) -> datetime | None:
-        """Reuse the cached next transition datetime instead of recomputing."""
-        return self._next_change[1]
+        """Reuse the cached next transition datetime, checking at midnight if a holiday may change it."""
+        change_type, change_time = self._next_change
+        if change_time is not None:
+            return change_time
+        if change_type == ScheduleChangeType.NO_OPENING or (
+            change_type == ScheduleChangeType.ALWAYS_OPEN and not self._all_days_always_open()
+        ):
+            current = now or self._next_change_now or dt_util.now()
+            return datetime.combine(current.date() + timedelta(days=1), time.min, current.tzinfo)
+        return None
 
     @callback
     def _handle_coordinator_update(self) -> None:

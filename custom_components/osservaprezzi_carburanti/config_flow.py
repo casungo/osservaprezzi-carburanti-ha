@@ -56,6 +56,7 @@ from .const import (
     CONF_MARKET_SUMMARY_AREAS,
     CONF_MARKET_SUMMARY_ENABLED,
     CONF_MARKET_SUMMARY_EXCLUDE_STALE,
+    CONF_MARKET_SUMMARY_EXCLUDE_SUSPECT,
     CONF_MARKET_SUMMARY_FUELS,
     CONF_MARKET_SUMMARY_LABELS,
     CONF_MARKET_SUMMARY_ONLY_OPEN,
@@ -69,6 +70,7 @@ from .const import (
     DEFAULT_CRON_EXPRESSION,
     DEFAULT_MARKET_SUMMARY_ENABLED,
     DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
+    DEFAULT_MARKET_SUMMARY_EXCLUDE_SUSPECT,
     DEFAULT_MARKET_SUMMARY_ONLY_OPEN,
     DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
     DEFAULT_PRICE_HISTORY_DAYS,
@@ -90,7 +92,13 @@ from .data_helpers import (
     normalize_service_mode,
     parse_coordinate,
 )
-from .discovery import StationCandidate, find_nearby_stations, find_stations_by_area
+from .discovery import (
+    StationCandidate,
+    find_nearby_stations,
+    find_nearby_stations_with_count,
+    find_stations_by_area,
+    find_stations_by_area_with_count,
+)
 from .runtime import (
     OsservaprezziConfigEntry,
     StationRuntimeData,
@@ -103,6 +111,8 @@ if TYPE_CHECKING:
 
 from .schema import flow_schema as vol
 
+_DEFAULT_FIND_NEARBY_STATIONS = find_nearby_stations
+_DEFAULT_FIND_STATIONS_BY_AREA = find_stations_by_area
 _LOGGER = logging.getLogger(__name__)
 
 CONF_RADIUS_KM = "radius_km"
@@ -553,19 +563,35 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                         if province
                         else snapshot.stations
                     )
-                    candidates = await self.hass.async_add_executor_job(
-                        partial(
-                            find_stations_by_area,
-                            stations,
-                            municipality=municipality,
-                            province=province,
-                            text_filter=text_filter,
-                            station_type=station_type,
-                            limit=None,
+                    if find_stations_by_area is _DEFAULT_FIND_STATIONS_BY_AREA:
+                        candidates, total_matches = await self.hass.async_add_executor_job(
+                            partial(
+                                find_stations_by_area_with_count,
+                                stations,
+                                municipality=municipality,
+                                province=province,
+                                text_filter=text_filter,
+                                station_type=station_type,
+                                limit=limit,
+                            )
                         )
-                    )
+                    else:
+                        candidates = await self.hass.async_add_executor_job(
+                            partial(
+                                find_stations_by_area,
+                                stations,
+                                municipality=municipality,
+                                province=province,
+                                text_filter=text_filter,
+                                station_type=station_type,
+                                limit=None,
+                            )
+                        )
+                        total_matches = len(candidates)
                     if candidates:
-                        self._store_search_results(candidates, snapshot, "area", limit)
+                        self._store_search_results(
+                            candidates, snapshot, "area", limit, total_matches=total_matches
+                        )
                         return await self._async_step_select_station()
                     errors["base"] = "no_stations_found"
             except RegistryUnavailableError:
@@ -612,21 +638,38 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
                 raise ValueError("Nearby search radius is out of range")
             limit, text_filter, station_type = self._search_filters(user_input)
             snapshot = await self._async_search_registry(user_input)
-            candidates = await self.hass.async_add_executor_job(
-                partial(
-                    find_nearby_stations,
-                    snapshot.stations,
-                    latitude=latitude,
-                    longitude=longitude,
-                    radius_km=radius_km,
-                    limit=None,
-                    text_filter=text_filter,
-                    station_type=station_type,
+            if find_nearby_stations is _DEFAULT_FIND_NEARBY_STATIONS:
+                candidates, total_matches = await self.hass.async_add_executor_job(
+                    partial(
+                        find_nearby_stations_with_count,
+                        snapshot.stations,
+                        latitude=latitude,
+                        longitude=longitude,
+                        radius_km=radius_km,
+                        limit=limit,
+                        text_filter=text_filter,
+                        station_type=station_type,
+                    )
                 )
-            )
+            else:
+                candidates = await self.hass.async_add_executor_job(
+                    partial(
+                        find_nearby_stations,
+                        snapshot.stations,
+                        latitude=latitude,
+                        longitude=longitude,
+                        radius_km=radius_km,
+                        limit=None,
+                        text_filter=text_filter,
+                        station_type=station_type,
+                    )
+                )
+                total_matches = len(candidates)
             if not candidates:
                 return None, "no_stations_found"
-            self._store_search_results(candidates, snapshot, source_step, limit)
+            self._store_search_results(
+                candidates, snapshot, source_step, limit, total_matches=total_matches
+            )
             return await self._async_step_select_station(), None
         except RegistryUnavailableError:
             return None, "registry_unavailable"
@@ -709,9 +752,11 @@ class _StationDiscoveryMixin[ContextT: FlowContext, ResultT: FlowResult[Any, Any
         snapshot: RegistrySnapshot,
         source_step: str,
         result_limit: int = DEFAULT_RESULT_LIMIT,
+        *,
+        total_matches: int | None = None,
     ) -> None:
         """Keep public station candidates and registry status for selection."""
-        self._total_matches = len(candidates)
+        self._total_matches = len(candidates) if total_matches is None else total_matches
         self._nearby_candidates = candidates[:result_limit]
         self._registry_updated = _format_datetime(snapshot.updated_at)
         self._search_step_id = source_step
@@ -1120,6 +1165,10 @@ class OsservaprezziOptionsFlow(config_entries.OptionsFlow):
                         ),
                         field(
                             CONF_MARKET_SUMMARY_EXCLUDE_STALE, DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE
+                        ): BooleanSelector(),
+                        field(
+                            CONF_MARKET_SUMMARY_EXCLUDE_SUSPECT,
+                            DEFAULT_MARKET_SUMMARY_EXCLUDE_SUSPECT,
                         ): BooleanSelector(),
                         field(
                             CONF_MARKET_SUMMARY_ONLY_OPEN, DEFAULT_MARKET_SUMMARY_ONLY_OPEN

@@ -797,7 +797,13 @@ def test_fuel_sensor_stale_timer_lifecycle(monkeypatch):
     asyncio.run(sensor.async_added_to_hass())
     assert len(scheduled) == 1
 
-    # Coordinator update cancels previous timer and schedules a fresh one.
+    # Unchanged coordinator update keeps the existing timer without churn.
+    sensor._handle_coordinator_update()
+    assert len(unsubs) == 0
+    assert len(scheduled) == 1
+
+    # Updated price timestamp cancels previous timer and schedules the new deadline.
+    coordinator.data["fuels"]["gasolio_self"]["last_update"] = "2026-06-01T07:00:00+00:00"
     sensor._handle_coordinator_update()
     assert len(unsubs) == 1
     assert len(scheduled) == 2
@@ -807,7 +813,7 @@ def test_fuel_sensor_stale_timer_lifecycle(monkeypatch):
     stale_tick(now_utc)
     assert sensor._stale_listener is None
     assert writes == [True]
-    assert now_utc == datetime(2026, 6, 2, 6, 1, tzinfo=UTC)
+    assert now_utc == datetime(2026, 6, 2, 7, 1, tzinfo=UTC)
 
     # Removing with an active listener unsubscribes it.
     now_utc -= timedelta(minutes=1)
@@ -1243,3 +1249,161 @@ def test_market_summary_area_and_label_filters(monkeypatch):
     state = _market_state([first, second], market_summary_areas=["cellar"])
     state.refresh()
     assert "benzina" not in state.entities
+
+
+def test_schedule_placeholder_zero_times_invalid_dot_holiday_fallback_and_dst():
+    from zoneinfo import ZoneInfo
+
+    from custom_components.osservaprezzi_carburanti.schedule import (
+        _parse_time,
+        find_schedule_for_day,
+        is_station_open,
+        schedule_intervals_for_date,
+    )
+
+    # 24.30 is invalid, while 00:00-00:00 placeholder must not become H24.
+    assert _parse_time("24.30") is None
+    morning_only = {
+        "giornoSettimanaId": 1,
+        "oraAperturaMattina": "08:00",
+        "oraChiusuraMattina": "13:00",
+        "oraAperturaPomeriggio": "00:00",
+        "oraChiusuraPomeriggio": "00:00",
+    }
+    intervals = schedule_intervals_for_date(morning_only, date(2026, 6, 1), UTC)
+    assert len(intervals) == 1
+    assert intervals[0] == (
+        datetime(2026, 6, 1, 8, 0, tzinfo=UTC),
+        datetime(2026, 6, 1, 13, 0, tzinfo=UTC),
+    )
+
+    # Explicit 00:00-24:00 still represents a full 24h window.
+    explicit_h24 = {
+        "giornoSettimanaId": 1,
+        "flagOrarioContinuato": True,
+        "oraAperturaOrarioContinuato": "00:00",
+        "oraChiusuraOrarioContinuato": "24:00",
+    }
+    assert len(schedule_intervals_for_date(explicit_h24, date(2026, 6, 1), UTC)) == 1
+
+    # Empty holiday row (all null times, not closed, not H24) falls back to Sunday.
+    sunday = {"giornoSettimanaId": 7, "flagH24": True}
+    empty_holiday = {"giornoSettimanaId": 8, "flagChiusura": False, "flagNonComunicato": False}
+    assert find_schedule_for_day([sunday, empty_holiday], 1, date(2026, 1, 1)) is sunday
+    assert find_schedule_for_day([sunday], 1, date(2026, 1, 1)) is sunday
+
+    # Autumn DST fold: overnight 22:00 -> 02:30 closes at 02:30 CEST (fold=0), so 02:15 CET (fold=1) is closed.
+    rome = ZoneInfo("Europe/Rome")
+    overnight = [
+        {
+            "giornoSettimanaId": 6,
+            "flagOrarioContinuato": True,
+            "oraAperturaOrarioContinuato": "22:00",
+            "oraChiusuraOrarioContinuato": "02:30",
+        }
+    ]
+    assert is_station_open(overnight, datetime(2026, 10, 25, 2, 15, tzinfo=rome, fold=0)) is True
+    assert is_station_open(overnight, datetime(2026, 10, 25, 2, 15, tzinfo=rome, fold=1)) is False
+
+
+def test_market_summary_custom_holidays_exclude_suspect_and_self_h24(monkeypatch):
+    from custom_components.osservaprezzi_carburanti import market_summary as ms_module
+
+    now = datetime(2026, 6, 29, 10, 0, tzinfo=UTC)
+    monkeypatch.setattr(ms_module.dt_util, "now", lambda: now)
+    monkeypatch.setattr(ms_module.dt_util, "as_utc", lambda dt: dt.astimezone(UTC))
+    monkeypatch.setattr(
+        ms_module, "async_track_point_in_utc_time", lambda hass, cb, when: lambda: None
+    )
+
+    # Closed on custom holiday 06-29 (holiday row has flagChiusura + flagSelf -> self H24).
+    station = SimpleNamespace(
+        config_entry=SimpleNamespace(options={"custom_holidays": ["06-29"]}),
+        subentry=SimpleNamespace(data={}, subentry_id="sub1"),
+        station_id="1",
+        data={
+            "station_info": {"id": "1", "name": "Roma Self", "brand": "Pompe Bianche"},
+            "opening_hours": [
+                {"giornoSettimanaId": 1, "flagH24": True},
+                {"giornoSettimanaId": 8, "flagChiusura": True, "flagSelf": True},
+            ],
+            "fuels": {
+                "Benzina_self": {"price": 1.80},
+                "Benzina_servito": {"price": 1.70},
+            },
+        },
+    )
+    suspect_station = SimpleNamespace(
+        config_entry=SimpleNamespace(options={}),
+        subentry=SimpleNamespace(data={}, subentry_id="sub2"),
+        station_id="2",
+        data={
+            "station_info": {"id": "2", "name": "Typo", "brand": "Eni"},
+            "opening_hours": [{"giornoSettimanaId": 1, "flagH24": True}],
+            "fuels": {"Benzina_self": {"price": 0.18}},
+        },
+    )
+    state = _market_state(
+        [station, suspect_station],
+        market_summary_only_open=True,
+        market_summary_exclude_suspect=True,
+    )
+    station.config_entry.options["custom_holidays"] = ["06-29"]
+    state.refresh()
+    cheapest = state.entities["benzina"][0]
+    # Suspect 0.18 excluded; served 1.70 excluded because staffed closed on custom holiday; self H24 included!
+    assert cheapest.native_value == 1.80
+    assert cheapest.extra_state_attributes["service_mode"] == "self"
+    assert cheapest.extra_state_attributes["is_open"] is False
+
+
+def test_fuel_sensor_hides_zero_price_and_rearms_early_stale_tick(monkeypatch):
+    scheduled = []
+    monkeypatch.setattr(
+        sensor_module,
+        "async_track_point_in_utc_time",
+        lambda hass, cb, when: scheduled.append((cb, when)) or (lambda: None),
+    )
+    monkeypatch.setattr(
+        sensor_module.dt_util, "parse_datetime", lambda v: datetime.fromisoformat(v) if v else None
+    )
+    monkeypatch.setattr(sensor_module.dt_util, "as_utc", lambda dt: dt.astimezone(UTC))
+    now_utc = datetime(2026, 6, 2, 6, 0, 59, tzinfo=UTC)
+    monkeypatch.setattr(sensor_module.dt_util, "utcnow", lambda: now_utc)
+    monkeypatch.setattr(sensor_module.dt_util, "now", lambda: now_utc)
+
+    coordinator = SimpleNamespace(
+        data={
+            "station_info": {"id": "12345"},
+            "fuels": {"benzina_self": {"price": 0.0, "last_update": "2026-06-01T06:00:00+00:00"}},
+        },
+        hass="hass",
+        last_update_success=True,
+    )
+    entry = SimpleNamespace(data={CONF_STATION_ID: "12345", "price_stale_hours": 24})
+    sensor = OsservaprezziStationSensor(coordinator, entry, "benzina_self")
+    writes = []
+    sensor.async_write_ha_state = lambda: writes.append(True)
+
+    assert sensor.native_value is None
+    # Firing 1s before deadline re-arms timer instead of dropping it.
+    sensor._stale_tick(now_utc)
+    assert writes == []
+    assert len(scheduled) == 1
+
+
+def test_next_change_arms_midnight_rollover_when_holiday_is_not_h24():
+    coordinator = SimpleNamespace(
+        data={
+            "opening_hours": [{"giornoSettimanaId": d, "flagH24": True} for d in range(1, 8)]
+            + [{"giornoSettimanaId": 8, "flagChiusura": True}]
+        },
+        hass="hass",
+        last_update_success=True,
+    )
+    entry = SimpleNamespace(data={CONF_STATION_ID: "12345"})
+    sensor = StationNextChangeSensor(coordinator, entry)
+    now = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+    sensor._refresh_next_change(now)
+    assert sensor._next_change == ("always_open", None)
+    assert sensor._next_transition_time(now) == datetime(2026, 6, 11, 0, 0, tzinfo=UTC)

@@ -160,3 +160,46 @@ def test_history_metadata_respects_dates_and_window(monkeypatch):
     assert window["max_60d"] == 2.0
     assert window["avg_60d"] == 1.8
     assert window["min_30d"] == 1.6
+
+
+def test_window_min_max_deduplicates_dates_and_honors_intraday_extrema(monkeypatch):
+    monkeypatch.setattr(
+        metadata_module.dt_util, "now", lambda: datetime(2026, 6, 1, 10, tzinfo=UTC)
+    )
+    history = [
+        {"date": "2026-06-01", "price": 1.8, "min_price": 1.5, "max_price": 2.1},
+        {"date": "2026-06-01", "price": 1.8},
+        {"date": "2026-05-31", "price": 1.7},
+    ]
+    result = metadata_module.price_history_metadata(1.8, history, days=60)
+    assert result["min_30d"] == 1.5
+    assert result["min_60d"] == 1.5
+    assert result["max_30d"] == 2.1
+    assert result["max_60d"] == 2.1
+    assert result["avg_30d"] == 1.75
+    assert result["avg_60d"] == 1.75
+
+    single_day = metadata_module.price_history_metadata(1.8, [{"date": "2026-06-01", "price": 1.8}])
+    assert single_day["best_weekday_30d"] is None
+
+
+@pytest.mark.parametrize(
+    ("fuel_name", "price", "expected_suspect"),
+    [
+        ("Benzina", 1.8, False),
+        ("Benzina", 4.5, True),
+        ("Metano", 4.5, False),
+        ("Metano", 6.5, True),
+        ("H2", 15.0, False),
+        ("H2", 1.5, True),
+    ],
+)
+def test_price_is_suspect_respects_fuel_unit(fuel_name, price, expected_suspect):
+    result = metadata_module.price_metadata(
+        price=price,
+        previous_price=None,
+        last_update=None,
+        stale_hours=24,
+        fuel_name=fuel_name,
+    )
+    assert result["price_is_suspect"] is expected_suspect

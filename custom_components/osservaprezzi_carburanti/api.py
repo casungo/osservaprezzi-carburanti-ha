@@ -25,6 +25,7 @@ from .const import (
     DEFAULT_HEADERS,
     STATION_ENDPOINT,
 )
+from .data_helpers import clean_text
 from .runtime import get_domain_data
 
 if TYPE_CHECKING:
@@ -68,15 +69,21 @@ def normalize_station_data(data: object, station_id: str) -> StationPayload:
         elif not isinstance(value, list):
             raise InvalidStationPayloadError(f"station response {key} is not a list")
 
+    normalized_fuels: list[dict[str, object]] = []
     for fuel in normalized["fuels"]:
         if (
             not isinstance(fuel, dict)
             or not fuel.keys() >= REQUIRED_FUEL_FIELDS
             or not isinstance(fuel.get("name"), str)
+            or (cleaned_name := clean_text(fuel.get("name"))) is None
             or not isinstance(fuel.get("isSelf"), bool)
             or not _is_valid_fuel_price(fuel.get("price"))
         ):
             raise InvalidStationPayloadError("station response contains an invalid fuel")
+        normalized_fuels.append(
+            fuel if fuel["name"] == cleaned_name else {**fuel, "name": cleaned_name}
+        )
+    normalized["fuels"] = normalized_fuels
     if not all(isinstance(item, dict) for item in normalized["orariapertura"]):
         raise InvalidStationPayloadError("station response contains invalid opening hours")
     if not all(
@@ -160,7 +167,11 @@ async def fetch_station_data(
     async with session.get(
         url,
         headers=DEFAULT_HEADERS,
-        timeout=aiohttp.ClientTimeout(total=timeout),
+        timeout=aiohttp.ClientTimeout(
+            total=timeout,
+            connect=min(10, timeout),
+            sock_read=min(20, timeout),
+        ),
     ) as response:
         _LOGGER.debug("Station API response for %s: status=%s", station_id, response.status)
 
@@ -171,20 +182,21 @@ async def fetch_station_data(
                 raise InvalidStationPayloadError(
                     f"Invalid JSON in station response: {err}"
                 ) from err
-            values = data.values() if isinstance(data, dict) else (data,)
-            collection_counts = {
-                "lists": sum(isinstance(value, list) for value in values),
-                "mappings": sum(isinstance(value, dict) for value in values),
-            }
-            _LOGGER.debug(
-                "Station API response for %s: status=%s, payload_type=%s, "
-                "field_count=%s, collection_counts=%s",
-                station_id,
-                response.status,
-                type(data).__name__,
-                len(data) if isinstance(data, dict) else "n/a",
-                collection_counts,
-            )
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                values = data.values() if isinstance(data, dict) else (data,)
+                collection_counts = {
+                    "lists": sum(isinstance(value, list) for value in values),
+                    "mappings": sum(isinstance(value, dict) for value in values),
+                }
+                _LOGGER.debug(
+                    "Station API response for %s: status=%s, payload_type=%s, "
+                    "field_count=%s, collection_counts=%s",
+                    station_id,
+                    response.status,
+                    type(data).__name__,
+                    len(data) if isinstance(data, dict) else "n/a",
+                    collection_counts,
+                )
             try:
                 return normalize_station_data(data, station_id)
             except InvalidStationPayloadError as err:
@@ -224,6 +236,7 @@ class _RequestLimit:
 
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
+        self.slot_lock = asyncio.Lock()
         self.next_allowed = 0.0
         self.backoff_until = 0.0
         self.rate_limit_429_count = 0
@@ -268,41 +281,53 @@ async def _apply_rate_limit_backoff(hass: HomeAssistant, delay_seconds: float) -
         limit.next_allowed = max(limit.next_allowed, limit.backoff_until)
 
 
+def _rate_limit_exceeded_error(url: str) -> aiohttp.ClientResponseError:
+    """Build a synthetic 429 error when waiting would exceed max_wait."""
+    request_url = URL(url)
+    return aiohttp.ClientResponseError(
+        request_info=aiohttp.RequestInfo(
+            url=request_url,
+            method="GET",
+            headers=CIMultiDictProxy(CIMultiDict(DEFAULT_HEADERS)),
+            real_url=request_url,
+        ),
+        history=(),
+        status=429,
+        message="Rate limit exceeded. Please try again later.",
+    )
+
+
 async def _wait_for_request_slot(
     hass: HomeAssistant, url: str, *, max_wait: float | None = None
 ) -> None:
-    """Reserve an outbound request slot without holding the lock during I/O."""
+    """Reserve an outbound request slot in FIFO order without holding locks during I/O."""
     limit = _request_limit(hass)
-    while True:
-        async with limit.lock:
-            now = time.monotonic()
-            wait_time = limit.next_allowed - now
-            if wait_time <= 0:
-                limit.next_allowed = now + API_REQUEST_INTERVAL_SECONDS
-                return
-        if max_wait is not None and wait_time > max_wait:
+    if (
+        max_wait is not None
+        and limit.backoff_until > 0.0
+        and limit.backoff_remaining_seconds > max_wait
+    ):
+        raise _rate_limit_exceeded_error(url)
+    async with limit.slot_lock:
+        while True:
+            async with limit.lock:
+                now = time.monotonic()
+                wait_time = limit.next_allowed - now
+                if wait_time <= 0:
+                    limit.next_allowed = now + API_REQUEST_INTERVAL_SECONDS
+                    return
+            if max_wait is not None and wait_time > max_wait:
+                _LOGGER.debug(
+                    "Skipping station API request to %s: %.2fs wait exceeds %.2fs limit",
+                    url,
+                    wait_time,
+                    max_wait,
+                )
+                raise _rate_limit_exceeded_error(url)
             _LOGGER.debug(
-                "Skipping station API request to %s: %.2fs wait exceeds %.2fs limit",
-                url,
+                "Waiting %.2fs before requesting %s to avoid API bursts",
                 wait_time,
-                max_wait,
+                url,
             )
-            request_url = URL(url)
-            raise aiohttp.ClientResponseError(
-                request_info=aiohttp.RequestInfo(
-                    url=request_url,
-                    method="GET",
-                    headers=CIMultiDictProxy(CIMultiDict(DEFAULT_HEADERS)),
-                    real_url=request_url,
-                ),
-                history=(),
-                status=429,
-                message="Rate limit exceeded. Please try again later.",
-            )
-        _LOGGER.debug(
-            "Waiting %.2fs before requesting %s to avoid API bursts",
-            wait_time,
-            url,
-        )
-        # Recheck the deadline after sleeping in case a 429 extended it.
-        await asyncio.sleep(wait_time)
+            # Recheck the deadline after sleeping in case a 429 extended it.
+            await asyncio.sleep(wait_time)

@@ -6,10 +6,16 @@ import pytest
 
 from custom_components.osservaprezzi_carburanti.data_helpers import (
     as_coordinate,
+    clean_text,
     fuel_display_name,
+    fuel_family,
     fuel_unit,
+    is_suspect_price,
+    matches_fuel_family,
+    normalize_brand,
     normalize_service_mode,
     parse_coordinate,
+    station_detail_url,
     station_display_name,
 )
 
@@ -94,3 +100,41 @@ def test_fuel_unit(name, expected):
 )
 def test_normalize_service_mode(mode, expected):
     assert normalize_service_mode(mode) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected_family"),
+    [
+        ("HVO100", "diesel"),
+        ("DieselMax", "diesel"),
+        ("V-Power Diesel", "diesel"),
+        ("Super Diesel", "diesel"),
+        ("B100", "diesel"),
+        ("XTL", "diesel"),
+        ("GTL", "diesel"),
+        ("V-Power", "petrol"),
+        ("Blue Super", "petrol"),
+        ("SSP", "petrol"),
+        ("E85", "petrol"),
+        ("L-GNC", "methane"),
+        ("GPL", "lpg"),
+        ("AdBlue", "other"),
+    ],
+)
+def test_fuel_family_classification(name, expected_family):
+    assert fuel_family(name) == expected_family
+    if expected_family != "other":
+        assert matches_fuel_family(name, expected_family) is True
+    assert matches_fuel_family("V-Power Diesel", "petrol") is False
+
+
+def test_text_brand_acronyms_suspect_and_detail_url():
+    assert clean_text("  Via   Roma  1 ") == "Via Roma 1"
+    assert clean_text("NULL") is None
+    assert normalize_brand("PompeBianche") == "Pompe Bianche"
+    assert fuel_display_name("HVO100 DieselMax Benzina WR 100 HiQ") == (
+        "HVO100 DieselMax Benzina WR 100 HiQ"
+    )
+    assert is_suspect_price(15.0, "H2") is False
+    assert is_suspect_price(15.0, "Benzina") is True
+    assert station_detail_url("12/34").endswith("/12%2F34")

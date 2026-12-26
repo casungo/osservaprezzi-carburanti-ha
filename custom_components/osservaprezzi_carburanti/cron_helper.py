@@ -1,12 +1,31 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+import calendar
+from datetime import date, datetime, timedelta
 from itertools import pairwise
 
 from cronsim import CronSim
 from cronsim import CronSimError as CronSimError
 
 from homeassistant.util import dt as dt_util
+
+# All 14 unique Gregorian calendar templates: 7 non-leap (Jan 1 Mon..Sun) + 7 leap (Jan 1 Mon..Sun).
+_CALENDAR_TEMPLATE_YEARS: tuple[int, ...] = (
+    2001,
+    2002,
+    2003,
+    2009,
+    2010,
+    2005,
+    2006,
+    2024,
+    2008,
+    2020,
+    2004,
+    2016,
+    2000,
+    2012,
+)
 
 
 def validate_cron_expression(cron_expr: str) -> bool:
@@ -33,14 +52,18 @@ def cron_has_short_interval(cron_expr: str, minimum: timedelta) -> bool:
     if 86400 + times[0] - times[-1] >= seconds:
         return False
 
-    # A Gregorian calendar repeats every 400 years. Iterate at most one run per day.
-    midnight = CronSim("0 0 0 " + " ".join(cron.parts[3:]), datetime(2000, 1, 1, tzinfo=UTC))
-    for day in midnight:
-        if day.year >= 2400:
-            break
-        previous = day.date() - timedelta(days=1)
-        if previous.month in cron.months and cron.match_day(previous):
-            return True
+    months = cron.months
+    match_day = cron.match_day
+    for year in _CALENDAR_TEMPLATE_YEARS:
+        for month in months:
+            days_in_month = calendar.monthrange(year, month)[1]
+            for day_num in range(1, days_in_month + 1):
+                current = date(year, month, day_num)
+                if not match_day(current):
+                    continue
+                previous = current - timedelta(days=1)
+                if previous.month in months and match_day(previous):
+                    return True
     return False
 
 

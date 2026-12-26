@@ -754,7 +754,7 @@ def test_invalid_price_transition_skips_events_and_history(invalid_price):
     coordinator.hass.bus.async_fire.reset_mock()
 
     assert update(invalid_price) == [{"date": "2025-03-01", "price": 1.8}]
-    assert update(1.7) == [{"date": "2025-03-01", "price": 1.7}]
+    assert update(1.7) == [{"date": "2025-03-01", "price": 1.7, "max_price": 1.8}]
     coordinator.hass.bus.async_fire.assert_not_called()
 
 
@@ -824,3 +824,93 @@ def test_shutdown_interrupts_scheduled_retry(monkeypatch):
 
     asyncio.run(run())
     fetch.assert_awaited_once_with(coordinator.hass, "123")
+
+
+def test_process_station_data_deduplicates_cleans_and_reuses_unchanged_objects():
+    coordinator = _make_coordinator()
+    coordinator.csv_manager.get_station_by_id.return_value = {
+        "brand": "PompeBianche",
+        "address": "Via  Roma   10",
+        "operator": "Gestore  SRL",
+        "station_type": "Stradale",
+        "municipality": "Roma",
+        "province": "RM",
+        "latitude": 41.9,
+        "longitude": 12.5,
+    }
+    payload = {
+        "id": 123,
+        "name": "  Stazione   Nord  ",
+        "brand": "   ",
+        "address": "NULL",
+        "phoneNumber": "   ",
+        "email": "info@example.test",
+        "fuels": [
+            {
+                "name": "Benzina",
+                "isSelf": True,
+                "price": 1.75,
+                "fuelId": 1,
+                "serviceAreaId": 123,
+                "insertDate": "2025-03-01T08:00:00Z",
+            },
+            {
+                "name": "  Benzina ",
+                "isSelf": True,
+                "price": 1.79,
+                "fuelId": 1,
+                "serviceAreaId": 123,
+                "insertDate": "2025-03-01T10:00:00Z",
+            },
+            {
+                "name": "Benzina",
+                "isSelf": True,
+                "price": 0.0,
+                "fuelId": 1,
+                "serviceAreaId": 123,
+                "insertDate": "2025-03-01T11:00:00Z",
+            },
+            {
+                "name": "Gasolio",
+                "isSelf": True,
+                "price": 18.5,
+                "fuelId": 2,
+                "serviceAreaId": 123,
+            },
+            {
+                "name": "H2",
+                "isSelf": True,
+                "price": 14.5,
+                "fuelId": 3,
+                "serviceAreaId": 123,
+            },
+        ],
+        "orariapertura": [{"giornoSettimanaId": 1, "flagH24": True}],
+    }
+
+    first = coordinator._process_station_data(payload)
+    assert first["station_info"]["name"] == "Stazione Nord"
+    assert first["station_info"]["brand"] == "Pompe Bianche"
+    assert first["station_info"]["address"] == "Via Roma 10"
+    assert first["station_info"]["phoneNumber"] is None
+    assert first["station_info"]["email"] == "info@example.test"
+    # Positive + newest insertDate wins over older 1.75 and 0.0 row.
+    assert first["fuels"]["Benzina_self"]["price"] == 1.79
+    assert first["fuels"]["Benzina_self"]["price_history"] == [
+        {"date": "2025-03-01", "price": 1.79}
+    ]
+    # Suspect diesel price is not recorded in history, while plausible H2 €/kg price is.
+    assert first["fuels"]["Gasolio_self"]["price_history"] == []
+    assert first["fuels"]["H2_self"]["price_history"] == [{"date": "2025-03-01", "price": 14.5}]
+
+    # Identical second refresh reuses fuel and opening_hours references to avoid cache misses.
+    coordinator.data = first
+    second = coordinator._process_station_data(payload)
+    assert second["fuels"]["Benzina_self"] is first["fuels"]["Benzina_self"]
+    assert second["opening_hours"] is first["opening_hours"]
+
+
+def test_get_station_coordinates_rejects_null_island():
+    coordinator = _make_coordinator()
+    coordinator.csv_manager.get_station_by_id.return_value = {"latitude": 0.0, "longitude": 0.0}
+    assert coordinator._get_station_coordinates("123") is None

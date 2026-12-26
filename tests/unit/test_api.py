@@ -178,11 +178,20 @@ _VALID_FUEL = {"name": "Benzina", "price": 1.8, "fuelId": 1, "isSelf": True, "se
         _VALID_STATION | {"fuels": [_VALID_FUEL | {"price": math.inf}]},
         _VALID_STATION | {"fuels": [_VALID_FUEL | {"isSelf": 1}]},
         _VALID_STATION | {"fuels": [_VALID_FUEL | {"name": None}]},
+        _VALID_STATION | {"fuels": [_VALID_FUEL | {"name": "   "}]},
     ],
 )
 def test_normalize_station_data_rejects_invalid_payloads(payload: Any) -> None:
     with pytest.raises(InvalidStationPayloadError):
         normalize_station_data(payload, "123")
+
+
+def test_normalize_station_data_trims_fuel_name() -> None:
+    result = normalize_station_data(
+        _VALID_STATION | {"fuels": [_VALID_FUEL | {"name": "  Benzina   Speciale "}]},
+        "123",
+    )
+    assert result["fuels"][0]["name"] == "Benzina Speciale"
 
 
 @pytest.mark.parametrize("service", [{"name": "bar"}, 7, "car-wash"])

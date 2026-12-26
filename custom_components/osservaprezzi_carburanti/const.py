@@ -121,6 +121,7 @@ CONF_MARKET_SUMMARY_ENABLED = "market_summary_enabled"
 CONF_MARKET_SUMMARY_FUELS = "market_summary_fuels"
 CONF_MARKET_SUMMARY_SERVICE_MODE = "market_summary_service_mode"
 CONF_MARKET_SUMMARY_EXCLUDE_STALE = "market_summary_exclude_stale"
+CONF_MARKET_SUMMARY_EXCLUDE_SUSPECT = "market_summary_exclude_suspect"
 CONF_MARKET_SUMMARY_STATION_TYPE = "market_summary_station_type"
 CONF_MARKET_SUMMARY_ONLY_OPEN = "market_summary_only_open"
 DEFAULT_MARKET_SUMMARY_ONLY_OPEN = False
@@ -129,6 +130,7 @@ CONF_MARKET_SUMMARY_LABELS = "market_summary_labels"
 DEFAULT_MARKET_SUMMARY_ENABLED = True
 DEFAULT_MARKET_SUMMARY_SERVICE_MODE = ServiceMode.ANY
 DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE = False
+DEFAULT_MARKET_SUMMARY_EXCLUDE_SUSPECT = True
 MARKET_SUMMARY_FUELS = {
     "benzina": "Benzina",
     "gasolio": "Gasolio",

@@ -23,6 +23,7 @@ from .const import (
     ATTR_STATION_ADDRESS,
     CONF_MARKET_SUMMARY_AREAS,
     CONF_MARKET_SUMMARY_EXCLUDE_STALE,
+    CONF_MARKET_SUMMARY_EXCLUDE_SUSPECT,
     CONF_MARKET_SUMMARY_FUELS,
     CONF_MARKET_SUMMARY_LABELS,
     CONF_MARKET_SUMMARY_ONLY_OPEN,
@@ -30,6 +31,7 @@ from .const import (
     CONF_MARKET_SUMMARY_STATION_TYPE,
     CONF_PRICE_STALE_HOURS,
     DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE,
+    DEFAULT_MARKET_SUMMARY_EXCLUDE_SUSPECT,
     DEFAULT_MARKET_SUMMARY_ONLY_OPEN,
     DEFAULT_MARKET_SUMMARY_SERVICE_MODE,
     DEFAULT_PRICE_STALE_HOURS,
@@ -42,6 +44,7 @@ from .const import (
 from .data_helpers import (
     fuel_display_name,
     fuel_unit,
+    is_suspect_price,
     market_fuel_slug,
     normalize_service_mode,
     station_detail_url,
@@ -58,6 +61,7 @@ from .price_metadata import price_metadata as _price_metadata
 from .schedule import (
     compute_next_change,
     has_valid_opening_hours,
+    is_self_service_h24_for_date,
     is_station_open,
     station_holidays,
 )
@@ -87,6 +91,7 @@ class MarketPrice:
     updated: str | None
     subentry_id: str | None
     opening_hours: list[dict[str, Any]]
+    custom_holidays: frozenset[str] = frozenset()
 
     def sort_key(self) -> tuple[float, float, str]:
         """Prefer the newest observation, then a stable station ID."""
@@ -134,6 +139,9 @@ class MarketSummaryState:
         self.exclude_stale = entry.options.get(
             CONF_MARKET_SUMMARY_EXCLUDE_STALE, DEFAULT_MARKET_SUMMARY_EXCLUDE_STALE
         )
+        self.exclude_suspect = entry.options.get(
+            CONF_MARKET_SUMMARY_EXCLUDE_SUSPECT, DEFAULT_MARKET_SUMMARY_EXCLUDE_SUSPECT
+        )
         self.only_open = entry.options.get(
             CONF_MARKET_SUMMARY_ONLY_OPEN, DEFAULT_MARKET_SUMMARY_ONLY_OPEN
         )
@@ -142,6 +150,7 @@ class MarketSummaryState:
         self.labels = frozenset(entry.options.get(CONF_MARKET_SUMMARY_LABELS, ()))
         self.summaries: dict[str, MarketFuelSummary] = {}
         self.stale_excluded_counts: dict[str, int] = {}
+        self.suspect_excluded_counts: dict[str, int] = {}
         self.entities: dict[str, tuple[MarketSummarySensor, MarketSummarySensor]] = {}
         self._expiry_listener: Callable[[], None] | None = None
         self._pending_refresh: asyncio.Handle | None = None
@@ -192,12 +201,13 @@ class MarketSummaryState:
         coordinator: CarburantiDataUpdateCoordinator,
         station: Mapping[str, Any],
         opening_hours: list[dict[str, Any]],
+        holidays: frozenset[str],
         next_expiry: datetime | None,
         now: datetime | None,
-    ) -> tuple[bool, datetime | None]:
-        """Apply station-level Market Summary filters and track schedule transitions."""
+    ) -> tuple[bool, bool, datetime | None]:
+        """Apply station-level filters and return (included, self_only_open, next_expiry)."""
         if not station_type_matches(station.get("station_type"), self.station_type):
-            return False, next_expiry
+            return False, False, next_expiry
         if self.areas or self.labels:
             device = dr.async_get(self.hass).async_get_device(
                 identifiers={(DOMAIN, coordinator.station_id)}
@@ -206,17 +216,23 @@ class MarketSummaryState:
                 (self.areas and device.area_id not in self.areas)
                 or (self.labels and self.labels.isdisjoint(device.labels))
             ):
-                return False, next_expiry
+                return False, False, next_expiry
         if now is not None:
-            holidays = station_holidays(coordinator.config_entry.options, coordinator.subentry.data)
             change, transition = compute_next_change(opening_hours, now, holidays)
+            next_midnight = datetime.combine(now.date() + timedelta(days=1), time.min, now.tzinfo)
             if transition is None and change == ScheduleChangeType.ALWAYS_OPEN:
-                transition = datetime.combine(now.date() + timedelta(days=1), time.min, now.tzinfo)
+                transition = next_midnight
             if transition is not None and (next_expiry is None or transition < next_expiry):
                 next_expiry = transition
             if change not in (ScheduleChangeType.CLOSES_AT, ScheduleChangeType.ALWAYS_OPEN):
-                return False, next_expiry
-        return True, next_expiry
+                if self.service_mode != ServiceMode.SERVED and is_self_service_h24_for_date(
+                    opening_hours, now.date(), holidays
+                ):
+                    if next_expiry is None or next_midnight < next_expiry:
+                        next_expiry = next_midnight
+                    return True, True, next_expiry
+                return False, False, next_expiry
+        return True, False, next_expiry
 
     def _collect_station_prices(
         self,
@@ -233,15 +249,16 @@ class MarketSummaryState:
             return {}, next_expiry
         station_info = data.get("station_info")
         station = station_info if isinstance(station_info, dict) else {}
-        included, next_expiry = self._station_included(
-            coordinator, station, data.get("opening_hours", []), next_expiry, now
+        hub_options = getattr(getattr(coordinator, "config_entry", None), "options", {})
+        subentry_data = getattr(getattr(coordinator, "subentry", None), "data", {})
+        holidays = station_holidays(hub_options, subentry_data)
+        opening_hours = data.get("opening_hours", [])
+        included, self_only_open, next_expiry = self._station_included(
+            coordinator, station, opening_hours, holidays, next_expiry, now
         )
         if not included:
             return {}, next_expiry
-        station_options = {
-            **getattr(getattr(coordinator, "config_entry", None), "options", {}),
-            **getattr(getattr(coordinator, "subentry", None), "data", {}),
-        }
+        station_options = {**hub_options, **subentry_data}
         stale_hours = _station_stale_hours(station_options)
         station_prices: dict[str, MarketPrice] = {}
         for key, info in fuels.items():
@@ -251,17 +268,23 @@ class MarketSummaryState:
             ):
                 continue
             fuel, mode = fuel_and_mode
+            if self_only_open and mode != ServiceMode.SELF:
+                continue
             price = finite_price(info.get("price"))
             if price is None or price <= 0:
                 continue
             updated = info.get("last_update")
             discovered.setdefault(fuel, allowed_fuels[fuel])
+            if self.exclude_suspect and is_suspect_price(price, allowed_fuels[fuel]):
+                self.suspect_excluded_counts[fuel] = self.suspect_excluded_counts.get(fuel, 0) + 1
+                continue
             if self.exclude_stale:
                 metadata = _price_metadata(
                     price=price,
                     previous_price=None,
                     last_update=updated,
                     stale_hours=stale_hours,
+                    fuel_name=allowed_fuels[fuel],
                 )
                 if metadata[ATTR_PRICE_IS_STALE]:
                     self.stale_excluded_counts[fuel] = self.stale_excluded_counts.get(fuel, 0) + 1
@@ -276,7 +299,8 @@ class MarketSummaryState:
                 mode,
                 updated,
                 getattr(getattr(coordinator, "subentry", None), "subentry_id", None),
-                data.get("opening_hours", []),
+                opening_hours,
+                holidays,
             )
             if current is None or candidate.sort_key() < current.sort_key():
                 station_prices[fuel] = candidate
@@ -328,6 +352,7 @@ class MarketSummaryState:
         self._pending_refresh = None
         self.cancel_expiry()
         self.stale_excluded_counts.clear()
+        self.suspect_excluded_counts.clear()
         next_expiry = None
         allowed_fuels = self.selected_fuels or MARKET_SUMMARY_FUELS
         discovered = dict(self.selected_fuels)
@@ -354,7 +379,9 @@ class MarketSummaryState:
                 median=round(median(amounts), 3),
                 second_cheapest=amounts[1] if len(amounts) > 1 else None,
             )
-            _, transition = compute_next_change(ordered[0].opening_hours, now)
+            _, transition = compute_next_change(
+                ordered[0].opening_hours, now, ordered[0].custom_holidays
+            )
             if transition is not None and (next_expiry is None or transition < next_expiry):
                 next_expiry = transition
         for pair in self.entities.values():
@@ -441,12 +468,14 @@ class OsservaprezziCheapestFuelSensor(MarketSummarySensor):
             ATTR_LATITUDE: cheapest.station.get(ATTR_LATITUDE),
             ATTR_LONGITUDE: cheapest.station.get(ATTR_LONGITUDE),
             "municipality": cheapest.station.get("municipality"),
-            "is_open": is_station_open(cheapest.opening_hours, dt_util.now())
+            "is_open": is_station_open(
+                cheapest.opening_hours, dt_util.now(), cheapest.custom_holidays
+            )
             if has_valid_opening_hours({"opening_hours": cheapest.opening_hours})
             else None,
             "osservaprezzi_url": station_detail_url(str(raw_id)) if raw_id is not None else None,
             "second_cheapest_price": summary.second_cheapest,
-            "savings_vs_average": round(summary.average - cheapest.price, 3),
+            "savings_vs_average": round(summary.average - round(cheapest.price, 3), 3),
         }
 
 

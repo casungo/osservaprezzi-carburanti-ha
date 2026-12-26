@@ -29,9 +29,23 @@ from .const import (
     PriceDirection,
     ServiceMode,
 )
-from .data_helpers import fuel_display_name, fuel_unit, normalize_service_mode, parse_coordinate
-from .models import ProcessedFuel, ProcessedPayload, ProcessedStationInfo, StationPayload
-from .price_metadata import finite_price, price_history_metadata
+from .data_helpers import (
+    clean_text,
+    fuel_display_name,
+    fuel_unit,
+    is_suspect_price,
+    normalize_brand,
+    normalize_service_mode,
+    parse_coordinate,
+)
+from .models import (
+    FuelPayload,
+    ProcessedFuel,
+    ProcessedPayload,
+    ProcessedStationInfo,
+    StationPayload,
+)
+from .price_metadata import finite_price, parse_price_update, price_history_metadata
 from .runtime import OsservaprezziConfigEntry, take_validated_station
 
 if TYPE_CHECKING:
@@ -361,7 +375,11 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
 
         parsed_latitude = parse_coordinate(latitude, -90, 90)
         parsed_longitude = parse_coordinate(longitude, -180, 180)
-        if parsed_latitude is None or parsed_longitude is None:
+        if (
+            parsed_latitude is None
+            or parsed_longitude is None
+            or (parsed_latitude == 0.0 and parsed_longitude == 0.0)
+        ):
             _LOGGER.warning("Station %s has invalid CSV coordinates", station_id)
             return None
 
@@ -397,6 +415,80 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             parsed_dt = parsed_dt.replace(tzinfo=local_timezone)
         return parsed_dt.replace(microsecond=0).isoformat()
 
+    def _deduplicate_fuels(
+        self, fuels: list[FuelPayload]
+    ) -> list[tuple[str, str, str, FuelPayload]]:
+        """Deduplicate fuel rows per key, preferring positive prices and newest insertDate."""
+        selected: dict[str, tuple[tuple[int, float, int], str, str, FuelPayload]] = {}
+        for index, fuel in enumerate(fuels):
+            fuel_name = clean_text(fuel.get("name")) or "Unknown"
+            # Preserve the "servito" suffix in stored fuel keys and entity IDs.
+            service_type = ServiceMode.SELF if fuel.get("isSelf") else "servito"
+            fuel_key = f"{fuel_name}_{service_type}"
+            price = finite_price(fuel.get("price"))
+            has_positive_price = 1 if price is not None and price > 0 else 0
+            insert_iso = self._parse_iso_datetime(fuel.get("insertDate"))
+            insert_dt = parse_price_update(insert_iso) if insert_iso is not None else None
+            insert_ts = insert_dt.timestamp() if insert_dt is not None else float("-inf")
+            rank = (has_positive_price, insert_ts, index)
+            existing = selected.get(fuel_key)
+            if existing is None or rank >= existing[0]:
+                selected[fuel_key] = (rank, fuel_name, service_type, fuel)
+        return [
+            (fuel_key, fuel_name, service_type, fuel)
+            for fuel_key, (_, fuel_name, service_type, fuel) in selected.items()
+        ]
+
+    @staticmethod
+    def _update_fuel_history(
+        old_history: object,
+        *,
+        history_cutoff: str,
+        today: str,
+        fuel_name: str,
+        finite_new_price: float | None,
+    ) -> list[dict[str, Any]]:
+        """Prune old observations and append today's plausible price."""
+        history_by_date: dict[str, dict[str, Any]] = {}
+        for item in old_history if isinstance(old_history, list) else []:
+            if isinstance(item, dict) and isinstance(item.get("date"), str):
+                try:
+                    recorded_date = date.fromisoformat(item["date"])
+                except ValueError:
+                    continue
+                if recorded_date.isoformat() != item["date"] or item["date"] < history_cutoff:
+                    continue
+                recorded_price = finite_price(item.get("price"))
+                if recorded_price is not None and recorded_price > 0:
+                    entry: dict[str, Any] = {
+                        "date": item["date"],
+                        "price": recorded_price,
+                    }
+                    recorded_minimum = finite_price(item.get("min_price"))
+                    if recorded_minimum is not None and 0 < recorded_minimum < recorded_price:
+                        entry["min_price"] = recorded_minimum
+                    recorded_maximum = finite_price(item.get("max_price"))
+                    if recorded_maximum is not None and recorded_maximum > recorded_price:
+                        entry["max_price"] = recorded_maximum
+                    history_by_date[item["date"]] = entry
+        if (
+            finite_new_price is not None
+            and finite_new_price > 0
+            and not is_suspect_price(finite_new_price, fuel_name)
+        ):
+            old_sample = history_by_date.get(today, {})
+            sample: dict[str, Any] = {"date": today, "price": finite_new_price}
+            if (
+                old_minimum := old_sample.get("min_price", old_sample.get("price"))
+            ) is not None and old_minimum < finite_new_price:
+                sample["min_price"] = old_minimum
+            if (
+                old_maximum := old_sample.get("max_price", old_sample.get("price"))
+            ) is not None and old_maximum > finite_new_price:
+                sample["max_price"] = old_maximum
+            history_by_date[today] = sample
+        return [history_by_date[day] for day in sorted(history_by_date)]
+
     def _process_station_data(self, data: StationPayload) -> ProcessedPayload:
         """Process the raw data from a single station API call."""
         station_id = data.get("id")
@@ -416,29 +508,35 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
 
         station_info: ProcessedStationInfo = {
             "id": station_id_str,
-            "name": data.get("name"),
-            "nomeImpianto": data.get("nomeImpianto"),
-            "address": data.get("address"),
-            "brand": data.get("brand"),
-            "company": data.get("company"),
-            "phoneNumber": data.get("phoneNumber"),
-            "email": data.get("email"),
-            "website": data.get("website"),
+            "name": clean_text(data.get("name")),
+            "nomeImpianto": clean_text(data.get("nomeImpianto")),
+            "address": clean_text(data.get("address"))
+            or (clean_text(csv_station.get("address")) if csv_station else None),
+            "brand": normalize_brand(data.get("brand"))
+            or (normalize_brand(csv_station.get("brand")) if csv_station else None),
+            "company": clean_text(data.get("company")),
+            "phoneNumber": clean_text(data.get("phoneNumber")),
+            "email": clean_text(data.get("email")),
+            "website": clean_text(data.get("website")),
             "latitude": cast("float", coordinates["latitude"]) if coordinates else None,
             "longitude": cast("float", coordinates["longitude"]) if coordinates else None,
-            "operator": csv_station.get("operator") if csv_station else None,
-            "station_type": csv_station.get("station_type") if csv_station else None,
-            "municipality": csv_station.get("municipality") if csv_station else None,
-            "province": csv_station.get("province") if csv_station else None,
+            "operator": clean_text(csv_station.get("operator")) if csv_station else None,
+            "station_type": clean_text(csv_station.get("station_type")) if csv_station else None,
+            "municipality": clean_text(csv_station.get("municipality")) if csv_station else None,
+            "province": clean_text(csv_station.get("province")) if csv_station else None,
             "coordinate_source": cast("str", coordinates.get("source")) if coordinates else None,
         }
+        opening_hours = data.get("orariapertura", [])
+        existing_opening_hours = (self.data or {}).get("opening_hours")
+        if existing_opening_hours is not None and opening_hours == existing_opening_hours:
+            opening_hours = existing_opening_hours
         processed_data = cast(
             "ProcessedPayload",
             {
                 "station_info": station_info,
                 "fuels": {},
                 "services": data.get("services", []),
-                "opening_hours": data.get("orariapertura", []),
+                "opening_hours": opening_hours,
                 "last_update": now_iso,
             },
         )
@@ -453,51 +551,42 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
             normalize_service_mode(mode)
             for mode in station_options.get(CONF_TRACKED_SERVICE_MODES, [])
         }
+        today_iso = now.date().isoformat()
+        existing_fuels = (self.data or {}).get("fuels", {})
 
-        for fuel in data.get("fuels", []):
-            fuel_name = fuel.get("name", "Unknown")
-            # Preserve the "servito" suffix in stored fuel keys and entity IDs.
-            service_type = ServiceMode.SELF if fuel.get("isSelf") else "servito"
+        for fuel_key, fuel_name, service_type, fuel in self._deduplicate_fuels(
+            data.get("fuels", [])
+        ):
             service_mode = normalize_service_mode(service_type)
-            fuel_key = f"{fuel_name}_{service_type}"
             new_price = fuel.get("price")
             finite_new_price = finite_price(new_price)
-            existing_fuel = (self.data or {}).get("fuels", {}).get(fuel_key)
-            if existing_fuel and new_price == existing_fuel.get("price"):
+            existing_fuel = existing_fuels.get(fuel_key)
+            if existing_fuel and (
+                new_price == existing_fuel.get("price")
+                or finite_new_price is None
+                or finite_new_price <= 0
+            ):
                 previous_price = existing_fuel.get("previous_price")
                 price_changed_at = existing_fuel.get("price_changed_at")
             else:
-                previous_price = existing_fuel.get("price") if existing_fuel else None
-                price_changed_at = now_iso if previous_price is not None else None
-            old_history = existing_fuel.get("price_history") if existing_fuel else None
-            history_by_date: dict[str, dict[str, Any]] = {}
-            for item in old_history if isinstance(old_history, list) else []:
-                if isinstance(item, dict) and isinstance(item.get("date"), str):
-                    try:
-                        recorded_date = date.fromisoformat(item["date"])
-                    except ValueError:
-                        continue
-                    if recorded_date.isoformat() != item["date"] or item["date"] < history_cutoff:
-                        continue
-                    recorded_price = finite_price(item.get("price"))
-                    if recorded_price is not None and recorded_price > 0:
-                        history_by_date[item["date"]] = {
-                            "date": item["date"],
-                            "price": recorded_price,
-                        }
-                        recorded_minimum = finite_price(item.get("min_price"))
-                        if recorded_minimum is not None and 0 < recorded_minimum < recorded_price:
-                            history_by_date[item["date"]]["min_price"] = recorded_minimum
-            if finite_new_price is not None and finite_new_price > 0:
-                today = now.date().isoformat()
-                old_sample = history_by_date.get(today, {})
-                sample = {"date": today, "price": finite_new_price}
-                if (
-                    old_minimum := old_sample.get("min_price", old_sample.get("price"))
-                ) is not None and old_minimum < finite_new_price:
-                    sample["min_price"] = old_minimum
-                history_by_date[today] = sample
-            history = [history_by_date[day] for day in sorted(history_by_date)]
+                existing_price = existing_fuel.get("price") if existing_fuel else None
+                finite_existing = finite_price(existing_price)
+                if finite_existing is not None and finite_existing > 0:
+                    previous_price = existing_price
+                    price_changed_at = now_iso
+                else:
+                    previous_price = existing_fuel.get("previous_price") if existing_fuel else None
+                    price_changed_at = (
+                        existing_fuel.get("price_changed_at") if existing_fuel else None
+                    )
+
+            history = self._update_fuel_history(
+                existing_fuel.get("price_history") if existing_fuel else None,
+                history_cutoff=history_cutoff,
+                today=today_iso,
+                fuel_name=fuel_name,
+                finite_new_price=finite_new_price,
+            )
 
             finite_previous_price = (
                 finite_price(existing_fuel.get("price")) if existing_fuel else None
@@ -523,7 +612,8 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                     {
                         "station_id": str(station_id),
                         "subentry_id": self.subentry.subentry_id,
-                        "station_name": data.get("name") or data.get("nomeImpianto"),
+                        "station_name": station_info.get("name")
+                        or station_info.get("nomeImpianto"),
                         "fuel": fuel_name,
                         "fuel_name": fuel_display_name(fuel_name),
                         "unit": fuel_unit(fuel_name),
@@ -551,6 +641,8 @@ class CarburantiDataUpdateCoordinator(DataUpdateCoordinator[ProcessedPayload]):
                 "price_changed_at": price_changed_at,
                 "price_history": history,
             }
+            if existing_fuel is not None and processed_fuel == existing_fuel:
+                processed_fuel = existing_fuel
             processed_data["fuels"][fuel_key] = processed_fuel
 
         return processed_data

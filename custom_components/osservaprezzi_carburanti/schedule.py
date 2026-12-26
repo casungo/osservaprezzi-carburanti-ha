@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, time, timedelta, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from .const import CONF_CUSTOM_HOLIDAYS, ScheduleChangeType
@@ -48,6 +49,7 @@ def is_italian_holiday(check_date: date) -> bool:
     return check_date in (easter, easter + timedelta(days=1))
 
 
+@lru_cache(maxsize=16)
 def _compute_easter(year: int) -> date:
     """Compute Easter Sunday using the Anonymous Gregorian algorithm."""
     a = year % 19
@@ -65,6 +67,14 @@ def _compute_easter(year: int) -> date:
     month = (h + weekday_offset - 7 * m + 114) // 31
     day = ((h + weekday_offset - 7 * m + 114) % 31) + 1
     return date(year, month, day)
+
+
+def _is_24_hour_end(raw: object) -> bool:
+    """Return whether a raw closing time string explicitly denotes 24:00."""
+    if not isinstance(raw, str):
+        return False
+    cleaned = raw.strip()
+    return cleaned in {"24", "24:", "24.", "24:0", "24:00", "24:00:00", "24.0", "24.00"}
 
 
 def _parse_time(time_str: str | None) -> time | None:
@@ -88,13 +98,36 @@ def _parse_time(time_str: str | None) -> time | None:
             hour_str, minute_str = time_str_clean.split(".")
             hour = int(hour_str)
             minute = int(minute_str) if minute_str else 0
-            return time(0 if hour == 24 else hour, minute)
+            if hour == 24 and minute == 0:
+                return time(0, 0)
+            return time(hour, minute)
 
         hour = int(time_str_clean)
         return time(0 if hour == 24 else hour, 0)
     except (TypeError, ValueError) as err:
         _LOGGER.warning("Failed to parse time string '%s': %s", time_str, err)
         return None
+
+
+def is_self_service_h24_row(schedule: Mapping[str, Any] | None) -> bool:
+    """Recognize MIMIT's always-available self-service on staffed closure days."""
+    return bool(schedule and schedule.get("flagChiusura") and schedule.get("flagSelf"))
+
+
+def _has_reported_schedule_row(day: Mapping[str, Any]) -> bool:
+    """Return whether a schedule row declares closure, H24, or at least one time window."""
+    if day.get("flagNonComunicato"):
+        return False
+    if day.get("flagChiusura") or day.get("flagH24"):
+        return True
+    if day.get("flagOrarioContinuato"):
+        return bool(
+            day.get("oraAperturaOrarioContinuato") and day.get("oraChiusuraOrarioContinuato")
+        )
+    return bool(
+        (day.get("oraAperturaMattina") and day.get("oraChiusuraMattina"))
+        or (day.get("oraAperturaPomeriggio") and day.get("oraChiusuraPomeriggio"))
+    )
 
 
 def has_valid_opening_hours(data: Mapping[str, Any] | None) -> bool:
@@ -118,29 +151,54 @@ def has_valid_opening_hours(data: Mapping[str, Any] | None) -> bool:
     return False
 
 
+def _index_opening_hours(opening_hours: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """Map weekday IDs (1..8) to their first schedule row."""
+    indexed: dict[int, dict[str, Any]] = {}
+    for day in opening_hours:
+        day_id = day.get("giornoSettimanaId")
+        if isinstance(day_id, int) and not isinstance(day_id, bool) and day_id not in indexed:
+            indexed[day_id] = day
+    return indexed
+
+
 def find_schedule_for_day(
     opening_hours: list[dict[str, Any]],
     weekday: int,
     check_date: date,
     custom_holidays: frozenset[str] = frozenset(),
+    *,
+    by_day_id: Mapping[int, dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Find the schedule entry for a given weekday, considering holidays."""
+    lookup = by_day_id if by_day_id is not None else _index_opening_hours(opening_hours)
     if check_date.isoformat()[5:] in custom_holidays or is_italian_holiday(check_date):
-        holiday_unreported = False
-        for day in opening_hours:
-            if day.get("giornoSettimanaId") == HOLIDAY_SCHEDULE_ID:
-                if not day.get("flagNonComunicato"):
-                    return day
-                holiday_unreported = True
-        if holiday_unreported:
-            for day in opening_hours:
-                if day.get("giornoSettimanaId") == 7 and not day.get("flagNonComunicato"):
-                    return day
+        holiday = lookup.get(HOLIDAY_SCHEDULE_ID)
+        if holiday is not None and _has_reported_schedule_row(holiday):
+            return holiday
+        sunday = lookup.get(7)
+        if sunday is not None and not sunday.get("flagNonComunicato"):
+            return sunday
 
-    for day in opening_hours:
-        if day.get("giornoSettimanaId") == weekday:
-            return day
-    return None
+    return lookup.get(weekday)
+
+
+def is_self_service_h24_for_date(
+    opening_hours: list[dict[str, Any]],
+    check_date: date,
+    custom_holidays: frozenset[str] = frozenset(),
+) -> bool:
+    """Return whether the station offers 24/7 self-service on a staffed closure day."""
+    if not opening_hours:
+        return False
+    schedule = find_schedule_for_day(
+        opening_hours, check_date.isoweekday(), check_date, custom_holidays
+    )
+    return is_self_service_h24_row(schedule)
+
+
+def _to_comparable(value: datetime) -> datetime:
+    """Normalize tz-aware datetimes to UTC so DST fold comparisons reflect elapsed time."""
+    return value.astimezone(UTC) if value.tzinfo is not None else value
 
 
 def schedule_intervals_for_date(
@@ -166,9 +224,14 @@ def schedule_intervals_for_date(
     )
     intervals: list[tuple[datetime, datetime]] = []
     for open_key, close_key in pairs:
-        open_time = _parse_time(schedule.get(open_key))
-        close_time = _parse_time(schedule.get(close_key))
+        raw_open = schedule.get(open_key)
+        raw_close = schedule.get(close_key)
+        open_time = _parse_time(raw_open)
+        close_time = _parse_time(raw_close)
         if open_time is None or close_time is None:
+            continue
+        # Ignore empty 00:00-00:00 form placeholders; allow explicit 00:00-24:00 windows.
+        if open_time == time.min and close_time == time.min and not _is_24_hour_end(raw_close):
             continue
         opens_at = datetime.combine(local_date, open_time, timezone)
         close_date = local_date + timedelta(days=close_time <= open_time)
@@ -186,6 +249,7 @@ def compute_next_change(
     if not opening_hours:
         return ScheduleChangeType.NO_SCHEDULE, None
 
+    by_day_id = _index_opening_hours(opening_hours)
     intervals: list[tuple[datetime, datetime]] = []
     for day_offset in range(-1, 8):
         local_date = now.date() + timedelta(days=day_offset)
@@ -194,27 +258,36 @@ def compute_next_change(
             local_date.weekday() + 1,
             local_date,
             custom_holidays,
+            by_day_id=by_day_id,
         )
         intervals.extend(schedule_intervals_for_date(schedule, local_date, now.tzinfo))
 
     merged: list[list[datetime]] = []
-    for opens_at, closes_at in sorted(intervals):
-        if merged and opens_at <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], closes_at)
+    for opens_at, closes_at in sorted(
+        intervals, key=lambda pair: (_to_comparable(pair[0]), _to_comparable(pair[1]))
+    ):
+        if merged and _to_comparable(opens_at) <= _to_comparable(merged[-1][1]):
+            if _to_comparable(closes_at) > _to_comparable(merged[-1][1]):
+                merged[-1][1] = closes_at
         else:
             merged.append([opens_at, closes_at])
 
-    horizon_end = datetime.combine(
-        now.date() + timedelta(days=8),
-        time.min,
-        now.tzinfo,
+    horizon_end = _to_comparable(
+        datetime.combine(
+            now.date() + timedelta(days=8),
+            time.min,
+            now.tzinfo,
+        )
     )
+    now_cmp = _to_comparable(now)
     for opens_at, closes_at in merged:
-        if opens_at <= now < closes_at:
-            if closes_at >= horizon_end:
+        opens_cmp = _to_comparable(opens_at)
+        closes_cmp = _to_comparable(closes_at)
+        if opens_cmp <= now_cmp < closes_cmp:
+            if closes_cmp >= horizon_end:
                 return ScheduleChangeType.ALWAYS_OPEN, None
             return ScheduleChangeType.CLOSES_AT, closes_at
-        if opens_at > now:
+        if opens_cmp > now_cmp:
             return ScheduleChangeType.OPENS_AT, opens_at
     return ScheduleChangeType.NO_OPENING, None
 
@@ -228,6 +301,8 @@ def is_station_open(
     if not opening_hours:
         return False
 
+    by_day_id = _index_opening_hours(opening_hours)
+    now_cmp = _to_comparable(now)
     for day_offset in (-1, 0):
         local_date = now.date() + timedelta(days=day_offset)
         schedule = find_schedule_for_day(
@@ -235,9 +310,10 @@ def is_station_open(
             local_date.weekday() + 1,
             local_date,
             custom_holidays,
+            by_day_id=by_day_id,
         )
         if any(
-            opens_at <= now < closes_at
+            _to_comparable(opens_at) <= now_cmp < _to_comparable(closes_at)
             for opens_at, closes_at in schedule_intervals_for_date(schedule, local_date, now.tzinfo)
         ):
             return True

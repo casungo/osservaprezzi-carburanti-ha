@@ -11,8 +11,10 @@ from homeassistant.helpers import selector
 from homeassistant.util import dt as dt_util
 
 from .binary_sensor import SERVICE_BINARY_SENSOR_DESCRIPTIONS
-from .const import CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS, DOMAIN
+from .const import DOMAIN
+from .data_helpers import is_fuel_tracked, parse_fuel_key
 from .entity import _get_available_service_ids, station_id_for_device
+from .options_helpers import effective_station_options
 from .price_metadata import finite_price, price_stale_at
 from .schedule import has_valid_opening_hours, is_station_open, station_holidays
 
@@ -68,16 +70,21 @@ async def async_get_condition_capabilities(
 
 
 def _has_prices(coordinator: CarburantiDataUpdateCoordinator, condition_type: str) -> bool:
-    """Check all valid prices against the station's freshness threshold."""
+    """Check tracked valid prices against the station's freshness threshold."""
     if coordinator.data is None:
         return False
-    options = {**coordinator.config_entry.options, **coordinator.subentry.data}
-    stale_hours = int(options.get(CONF_PRICE_STALE_HOURS, DEFAULT_PRICE_STALE_HOURS))
+    station_options = effective_station_options(coordinator.config_entry, coordinator.subentry)
+    stale_hours = int(station_options.stale_hours)
+    tracked_fuels, tracked_modes = station_options.fuel_filters()
     now = dt_util.now()
     deadlines = [
         price_stale_at(fuel.get("last_update"), stale_hours)
-        for fuel in coordinator.data.get("fuels", {}).values()
-        if (price := finite_price(fuel.get("price"))) is not None and price > 0
+        for key, fuel in coordinator.data.get("fuels", {}).items()
+        if isinstance(key, str)
+        and isinstance(fuel, dict)
+        and is_fuel_tracked(*parse_fuel_key(key), tracked_fuels, tracked_modes)
+        and (price := finite_price(fuel.get("price"))) is not None
+        and price > 0
     ]
     if condition_type == "is_price_stale":
         return any(deadline is not None and now >= deadline for deadline in deadlines)

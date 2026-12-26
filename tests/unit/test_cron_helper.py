@@ -29,6 +29,11 @@ def test_cron_has_short_interval_detects_intraday_and_midnight_wraps() -> None:
     assert cron_has_short_interval("0 0,23 * * *", timedelta(minutes=90)) is True
     # Midnight wrap on non-consecutive days (Mon & Wed: 23:00 Mon -> 00:00 Wed is 25h)
     assert cron_has_short_interval("0 0,23 * * 1,3", timedelta(minutes=90)) is False
+    # Fast template check for non-consecutive vs consecutive days and year/leap boundaries
+    assert cron_has_short_interval("0,55 0,23 * * 1,3,5", timedelta(minutes=15)) is False
+    assert cron_has_short_interval("0,55 0,23 * * 5,6", timedelta(minutes=15)) is True
+    assert cron_has_short_interval("0,55 0,23 28,29 2 *", timedelta(minutes=15)) is True
+    assert cron_has_short_interval("0,55 0,23 31 12 *", timedelta(minutes=15)) is False
 
 
 def test_get_next_run_time_respects_base_time_and_default() -> None:

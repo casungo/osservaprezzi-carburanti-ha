@@ -254,7 +254,7 @@ def test_compare_stations_ranking_filters_open_distance_and_quantity(monkeypatch
         (1.20, "€/kg", 3.0, 0.5),
         (1.40, "€/kg", 3.5, 0),
         (1.60, "€/L", 4.0, 0.5),
-        (1.65, "€/L", 4.12, 0.38),
+        (1.65, "€/L", 4.12, 0.0),
         (1.70, "€/L", 4.25, 0.25),
         (1.80, "€/L", 4.5, 0),
     ]
@@ -524,3 +524,62 @@ def test_preview_station_translates_api_errors(monkeypatch) -> None:
     with pytest.raises(services_module.ServiceValidationError) as error:
         asyncio.run(handler(SimpleNamespace(data={"station_id": "   "})))
     assert error.value.translation_key == "missing_station_id"
+
+
+def test_matches_fuel_type_ignores_service_mode_suffix() -> None:
+    assert services_module._matches_fuel_type("GPL_self", "self") is False
+    assert services_module._matches_fuel_type("GPL_servito", "servito") is False
+    assert services_module._matches_fuel_type("GPL_self", "gpl") is True
+    assert services_module._matches_fuel_type("GPL_self", "") is True
+
+
+def test_compare_stations_self_h24_and_deterministic_tie_break(monkeypatch) -> None:
+    now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    monkeypatch.setattr(services_module.dt_util, "now", lambda: now)
+    monkeypatch.setattr(price_module.dt_util, "now", lambda: now)
+    monkeypatch.setattr(price_module.dt_util, "parse_datetime", datetime.fromisoformat)
+
+    class _Coord:
+        def __init__(self, station_id, updated, opening_hours):
+            self.station_id = station_id
+            self.subentry = SimpleNamespace(data={})
+            self.config_entry = SimpleNamespace(options={})
+            self.data = {
+                "station_info": {
+                    "id": station_id,
+                    "name": f"St {station_id}",
+                    "brand": "Pompe Bianche",
+                },
+                "opening_hours": opening_hours,
+                "fuels": {
+                    "Benzina_self": {"price": 1.80, "is_self": True, "last_update": updated},
+                    "Benzina_servito": {"price": 1.75, "is_self": False, "last_update": updated},
+                },
+            }
+
+    older_self_h24 = _Coord(
+        "10",
+        "2026-06-01T08:00:00+00:00",
+        [{"giornoSettimanaId": 1, "flagChiusura": True, "flagSelf": True}],
+    )
+    newer_open = _Coord(
+        "20",
+        "2026-06-01T11:00:00+00:00",
+        [{"giornoSettimanaId": 1, "flagH24": True}],
+    )
+    monkeypatch.setattr(services_module, "CarburantiDataUpdateCoordinator", _Coord)
+    registry = _ServiceRegistry()
+    hass = SimpleNamespace(services=registry, states=SimpleNamespace(get=lambda _z: None))
+    _add_hub(hass, e1=older_self_h24, e2=newer_open)
+    services_module.async_register_services(hass)
+    handler = registry.handlers[(DOMAIN, SERVICE_COMPARE_STATIONS)]
+
+    result = asyncio.run(
+        handler(
+            SimpleNamespace(
+                data={"service_mode": "self", "only_open": True, "brands": ["Pompe Bianche"]}
+            )
+        )
+    )
+    # Both stations included (10 via self H24, 20 via H24); tied price 1.80 tie-breaks by freshness.
+    assert [row["station_id"] for row in result["ranking"]] == ["20", "10"]

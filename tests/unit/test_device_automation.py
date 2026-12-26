@@ -75,3 +75,25 @@ def test_condition_uses_current_loaded_station(hass, monkeypatch, condition_type
 
     hass.config_entries.async_loaded_entries.return_value = []
     assert check(hass, None) is False
+
+
+def test_price_stale_condition_filters_to_tracked_fuels(hass, monkeypatch):
+    from custom_components.osservaprezzi_carburanti import price_metadata as pm
+
+    now = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
+    monkeypatch.setattr(device_condition.dt_util, "now", lambda: now)
+    monkeypatch.setattr(pm.dt_util, "parse_datetime", datetime.fromisoformat)
+    coordinator = SimpleNamespace(
+        data={
+            "fuels": {
+                "Benzina_self": {"price": 1.80, "last_update": "2026-06-10T10:00:00+00:00"},
+                "Gasolio_servito": {"price": 1.90, "last_update": "2026-05-01T10:00:00+00:00"},
+            }
+        },
+        config_entry=SimpleNamespace(
+            options={"tracked_fuels": ["Benzina"], "tracked_service_modes": ["self"]}
+        ),
+        subentry=SimpleNamespace(data={}),
+    )
+    assert device_condition._has_prices(coordinator, "is_price_stale") is False
+    assert device_condition._has_prices(coordinator, "has_fresh_prices") is True

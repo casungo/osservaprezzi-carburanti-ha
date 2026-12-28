@@ -45,6 +45,9 @@ def is_italian_holiday(check_date: date) -> bool:
     if (check_date.month, check_date.day) in FIXED_HOLIDAYS:
         return True
 
+    if check_date.year >= 2026 and (check_date.month, check_date.day) == (10, 4):
+        return True
+
     easter = _compute_easter(check_date.year)
     return check_date in (easter, easter + timedelta(days=1))
 

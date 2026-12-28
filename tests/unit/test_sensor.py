@@ -256,6 +256,11 @@ def test_compute_easter(year, expected):
         (date(2025, 5, 1), True),
         (date(2025, 6, 2), True),
         (date(2025, 8, 15), True),
+        (date(2025, 10, 4), False),
+        (date(2026, 10, 3), False),
+        (date(2026, 10, 4), True),
+        (date(2026, 10, 5), False),
+        (date(2027, 10, 4), True),
         (date(2025, 11, 1), True),
         (date(2025, 12, 8), True),
         (date(2025, 12, 25), True),
@@ -327,6 +332,18 @@ class TestFindScheduleForDay:
         result = find_schedule_for_day(opening_hours, 1, date(2025, 1, 1))
         assert result is not None
         assert result["giornoSettimanaId"] == HOLIDAY_SCHEDULE_ID
+
+    @pytest.mark.parametrize("day", [date(2026, 10, 4), date(2027, 10, 4)])
+    def test_uses_holiday_schedule_on_saint_francis_day(self, day):
+        monday = {"giornoSettimanaId": 1, "flagH24": True}
+        sunday = {"giornoSettimanaId": 7, "flagChiusura": True}
+        holiday = {
+            "giornoSettimanaId": HOLIDAY_SCHEDULE_ID,
+            "flagOrarioContinuato": True,
+            "oraAperturaOrarioContinuato": "08:00",
+            "oraChiusuraOrarioContinuato": "13:00",
+        }
+        assert find_schedule_for_day([monday, sunday, holiday], day.isoweekday(), day) is holiday
 
     @pytest.mark.parametrize("sunday_reported", [True, False])
     def test_unreported_holiday_falls_back_to_regular_hours(self, sunday_reported):

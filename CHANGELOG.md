@@ -14,6 +14,10 @@ Linee guida per chi aggiorna questo file e le release notes su GitHub:
 - Nel titolo della release su GitHub non ripetere il numero di versione o il tag (sono già mostrati da GitHub e Home Assistant).
 -->
 
+## [Unreleased]
+
+- Gli orari festivi delle stazioni si applicano anche al 4 ottobre a partire dal 2026, per la festa nazionale di San Francesco d’Assisi.
+
 ## [3.1.1] - 2026-12-26
 
 Aggiornamento di manutenzione dedicato ad accuratezza dei dati, pulizia delle informazioni delle stazioni e rapidità di ricerca.

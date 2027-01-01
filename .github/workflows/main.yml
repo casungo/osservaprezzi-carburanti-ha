@@ -253,6 +253,18 @@ jobs:
       (github.event_name != 'schedule' || github.event.schedule == '13 3 1,15 * *')
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: upgrade-v2.8.0
+            args: --profile upgrade --upgrade-from v2.8.0 --workers 1
+          - name: upgrade-v3.0.0
+            args: --profile upgrade --upgrade-from v3.0.0 --workers 1
+          - name: fresh
+            args: --profile fresh --workers 1
+          - name: lived-recovery
+            args: --profile lived --workers 1
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -268,8 +280,8 @@ jobs:
       - name: Pull Home Assistant Docker image
         run: docker pull ghcr.io/home-assistant/home-assistant:stable
 
-      - name: Run real Home Assistant Docker regression
-        run: uv run --no-project --python "$(cat .python-version)" scripts/ha_docker_regression.py
+      - name: Run real Home Assistant Docker regression (${{ matrix.name }})
+        run: uv run --no-project --python "$(cat .python-version)" scripts/ha_docker_regression.py ${{ matrix.args }}
 
       - name: Diagnose upstream connectivity after failure
         if: failure()

@@ -187,3 +187,61 @@ def test_upgrade_sources_get_separate_profiles(
         (tmp_path / "upgrade-2" / "lived-config", "upgrade"),
         (tmp_path / "fresh", "fresh"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("profile", "extra_flags", "expected_tags", "expected_builds", "expected_runs"),
+    [
+        ("upgrade", ["--upgrade-from", "v3.0.0"], ("v3.0.0",), [True], ["upgrade"]),
+        ("fresh", [], (), [], ["fresh"]),
+        ("lived", [], (), [False], ["lived", "outage", "recovery"]),
+    ],
+)
+def test_profile_runs_single_branch(
+    regression_script: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    profile: str,
+    extra_flags: list[str],
+    expected_tags: tuple[str, ...],
+    expected_builds: list[bool],
+    expected_runs: list[str],
+) -> None:
+    def build_profile(repo_root, output, *args, integration_root=None):
+        config_dir = output / "lived-config"
+        config_dir.mkdir(exist_ok=True)
+        return config_dir, {}, {}
+
+    sources = [tmp_path / f"source-{i}" for i in range(1, len(expected_tags) + 1)]
+    extract = Mock(side_effect=sources)
+    build = Mock(side_effect=build_profile)
+    run_profile = Mock()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["ha_docker_regression.py", "--profile", profile, "--workers", "1", *extra_flags],
+    )
+    monkeypatch.setattr(regression_script.tempfile, "mkdtemp", lambda **kwargs: str(tmp_path))
+    monkeypatch.setattr(regression_script, "_run", Mock(return_value=SimpleNamespace(returncode=0)))
+    monkeypatch.setattr(regression_script, "_extract_tagged_integration", extract)
+    monkeypatch.setattr(regression_script, "_build_lived_profile", build)
+    monkeypatch.setattr(regression_script, "_run_profile", run_profile)
+    for function in (
+        "_replace_integration",
+        "_copy_probe",
+        "_copy_integration",
+        "_restore_config_ownership",
+        "_assert_persisted_profile",
+        "_assert_aged_profile",
+        "_checkpoint_recorder_database",
+        "_write_ha_config",
+    ):
+        monkeypatch.setattr(regression_script, function, Mock())
+    monkeypatch.setattr(regression_script, "_integration_version", lambda path: "3.0.0")
+
+    assert regression_script.main() == 0
+    assert [entry.args[2] for entry in extract.call_args_list] == list(expected_tags)
+    assert [entry.kwargs.get("integration_root") is not None for entry in build.call_args_list] == (
+        expected_builds
+    )
+    assert [entry.args[1] for entry in run_profile.call_args_list] == expected_runs

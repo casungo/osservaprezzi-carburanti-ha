@@ -800,6 +800,7 @@ def run_regression(
     station_ids: list[str],
     workers: int = 2,
     upgrade_tags: tuple[str, ...] = DEFAULT_UPGRADE_TAGS,
+    profile: str = "all",
 ) -> None:
     """Run the Docker regression workflow."""
     docker_env = os.environ.copy()
@@ -819,12 +820,16 @@ def run_regression(
     container_names: list[str] = []
     try:
         current_version = _integration_version(repo_root)
-        previous_sources = [
-            (tag, _extract_tagged_integration(repo_root, temp_dir / f"source-{index}", tag))
-            for index, tag in enumerate(dict.fromkeys(upgrade_tags), start=1)
-        ]
+        previous_sources = (
+            [
+                (tag, _extract_tagged_integration(repo_root, temp_dir / f"source-{index}", tag))
+                for index, tag in enumerate(dict.fromkeys(upgrade_tags), start=1)
+            ]
+            if profile in {"all", "upgrade"}
+            else []
+        )
 
-        def upgrade_and_fresh() -> None:
+        def run_upgrades() -> None:
             for index, (tag, previous_source) in enumerate(previous_sources, start=1):
                 previous_version = _integration_version(previous_source)
                 upgrade_output = temp_dir / f"upgrade-{index}"
@@ -857,6 +862,8 @@ def run_regression(
                     keep,
                 )
                 print(f"Upgrade profile before run: {upgrade_persisted}, {upgrade_aged}")
+
+        def run_fresh() -> None:
             fresh_dir = temp_dir / "fresh"
             fresh_dir.mkdir()
             _copy_integration(repo_root, fresh_dir)
@@ -864,6 +871,10 @@ def run_regression(
             _run_profile(
                 fresh_dir, "fresh", image, timeout, station_ids, docker_env, container_names, keep
             )
+
+        def upgrade_and_fresh() -> None:
+            run_upgrades()
+            run_fresh()
 
         def lived_and_recovery() -> None:
             lived_dir, persisted_summary, aged_summary = _build_lived_profile(
@@ -908,7 +919,13 @@ def run_regression(
             print(f"Exported profile used for lived run: {lived_dir}")
             print(f"Lived profile before run: {persisted_summary}, {aged_summary}")
 
-        if keep or workers == 1:
+        if profile == "upgrade":
+            run_upgrades()
+        elif profile == "fresh":
+            run_fresh()
+        elif profile == "lived":
+            lived_and_recovery()
+        elif keep or workers == 1:
             upgrade_and_fresh()
             lived_and_recovery()
         else:
@@ -951,6 +968,12 @@ def main() -> int:
         help="Build a persisted profile from this tag; repeat to select multiple source tags "
         "(default: v2.8.0 and v3.0.0)",
     )
+    parser.add_argument(
+        "--profile",
+        choices=("all", "upgrade", "fresh", "lived"),
+        default="all",
+        help="Run a single profile branch to avoid repeated upstream downloads on one runner",
+    )
     parser.add_argument("--workers", type=int, default=2, help="Parallel profile branches")
     args = parser.parse_args()
     if args.workers < 1:
@@ -965,6 +988,7 @@ def main() -> int:
             station_ids,
             args.workers,
             tuple(args.upgrade_from) if args.upgrade_from else DEFAULT_UPGRADE_TAGS,
+            args.profile,
         )
     except Exception as err:
         print(f"Home Assistant Docker regression failed: {err}", file=sys.stderr)

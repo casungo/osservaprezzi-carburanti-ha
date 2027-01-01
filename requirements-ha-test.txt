@@ -2,5 +2,5 @@
 pytest-homeassistant-custom-component==0.13.375
 # Match Home Assistant 2026.10.4 bluetooth manifest; habluetooth>=10 removes
 # habluetooth.util.recover_adapter patched by pytest-homeassistant-custom-component.
-habluetooth==7.1.2
+habluetooth==10.0.1
 pytest-xdist

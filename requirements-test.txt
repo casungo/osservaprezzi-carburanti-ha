@@ -2,7 +2,7 @@ actionlint-py
 aiohttp
 codespell
 coverage
-cronsim>=2.7
+cronsim>=2.9
 mypy
 pytest
 PyYAML

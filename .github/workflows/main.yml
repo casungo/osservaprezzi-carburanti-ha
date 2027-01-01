@@ -251,7 +251,7 @@ jobs:
       !contains(fromJSON('["failure", "cancelled"]'), needs.static.result) &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       (github.event_name != 'schedule' || github.event.schedule == '13 3 1,15 * *')
-    runs-on: [self-hosted, linux, x64, casungo-server]
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - name: Check out the repository
@@ -309,7 +309,7 @@ jobs:
       !contains(fromJSON('["failure", "cancelled"]'), needs.static.result) &&
       github.event_name != 'schedule' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, linux, x64, casungo-server]
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - name: Check out code and release tags
